@@ -52,8 +52,8 @@ android {
         release {
             check(keyProps.isNotEmpty()) { "Release signing key not found: ~/Android/keys/key.properties" }
             signingConfig = signingConfigs.getByName("release")
-            isMinifyEnabled = true
-            isShrinkResources = true
+            isMinifyEnabled = false
+            isShrinkResources = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }

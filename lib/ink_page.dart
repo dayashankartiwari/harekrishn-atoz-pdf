@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart' hide Ink;
 import 'package:google_mlkit_digital_ink_recognition/google_mlkit_digital_ink_recognition.dart';
+import 'l10n.dart';
 
 const inkLanguages = {
   'en-US': 'English',
@@ -15,7 +16,7 @@ const inkLanguages = {
 
 /// Write with a finger or stylus and get typed text. Pops with the chosen text.
 class InkPage extends StatefulWidget {
-  const InkPage({super.key, this.language = 'en-US', this.title = 'Handwriting to text'});
+  const InkPage({super.key, this.language = 'en-US', this.title = ''});
 
   final String language;
   final String title;
@@ -74,7 +75,7 @@ class _InkPageState extends State<InkPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(widget.title), actions: [
+        appBar: AppBar(title: Text(widget.title == 'write' ? t('write') : t('handwriting')), actions: [
           DropdownButton<String>(
             value: _lang,
             underline: const SizedBox(),
@@ -131,7 +132,7 @@ class _InkPageState extends State<InkPage> {
                             _times.removeLast();
                             _candidates = [];
                           }),
-                  child: const Text('Undo')),
+                  child: Text(t('undo'))),
               OutlinedButton(
                   onPressed: () => setState(() {
                         _strokes.clear();
@@ -139,8 +140,8 @@ class _InkPageState extends State<InkPage> {
                         _candidates = [];
                         _status = '';
                       }),
-                  child: const Text('Clear')),
-              FilledButton(onPressed: _busy ? null : _recognize, child: const Text('Read')),
+                  child: Text(t('clear'))),
+              FilledButton(onPressed: _busy ? null : _recognize, child: Text(t('read'))),
             ]),
           ),
         ]),

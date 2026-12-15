@@ -10,6 +10,7 @@ import 'imaging.dart';
 
 /// Renders every page of a PDF into a JPG. Asks for the password when the PDF needs one.
 Future<List<Uint8List>> pdfToPages(BuildContext context, String path) async {
+  await pdfrxFlutterInitialize(); // only needed here, so it is not run at app start
   final doc = await PdfDocument.openFile(path, passwordProvider: () async {
     final c = TextEditingController();
     final pw = await showDialog<String>(
@@ -49,20 +50,26 @@ Future<List<Uint8List>> pdfToPages(BuildContext context, String path) async {
 }
 
 /// Lets the user pick JPG, PNG and PDF files (device storage, Google Drive, iCloud Drive)
-/// and returns every page as a normalised JPG.
-Future<List<Uint8List>> pickFilesAsPages(BuildContext context) async {
+/// and returns every page as a normalised JPG. Pictures go through [cropImages] when given
+/// (PDF pages are left as they are).
+Future<List<Uint8List>> pickFilesAsPages(BuildContext context,
+    {Future<List<Uint8List>> Function(List<Uint8List>)? cropImages}) async {
   final files = await FilePicker.pickFiles(
       type: FileType.custom, allowedExtensions: ['jpg', 'jpeg', 'png', 'pdf']);
-  final pages = <Uint8List>[];
+  final items = <List<Uint8List>?>[]; // null marks a picture, a list holds PDF pages
+  final pictures = <Uint8List>[];
   for (final f in files) {
     final p = f.path;
     if (p == null) throw StateError('Could not read ${f.name}');
     if (p.toLowerCase().endsWith('.pdf')) {
       if (!context.mounted) throw StateError('Screen closed while importing');
-      pages.addAll(await pdfToPages(context, p));
+      items.add(await pdfToPages(context, p));
     } else {
-      pages.add(await normalizeImage(await File(p).readAsBytes()));
+      items.add(null);
+      pictures.add(await normalizeImage(await File(p).readAsBytes()));
     }
   }
-  return pages;
+  final ready = cropImages == null || pictures.isEmpty ? pictures : await cropImages(pictures);
+  var next = 0;
+  return [for (final it in items) ...(it ?? [ready[next++]])];
 }

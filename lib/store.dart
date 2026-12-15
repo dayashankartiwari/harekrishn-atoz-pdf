@@ -52,10 +52,14 @@ class PageSave {
 class Store {
   static late Directory root;
 
+  /// Folder that needs fingerprint, face or PIN to open. Kept out of search and Recent.
+  static const safeFolder = 'Safe';
+
   static Future<void> init() async {
     final base = await getApplicationDocumentsDirectory();
     root = Directory('${base.path}/scans');
     await root.create(recursive: true);
+    await Directory('${root.path}/$safeFolder').create();
   }
 
   static Directory _folderDir(String folder) =>
@@ -95,7 +99,7 @@ class Store {
 
   static List<ScanDoc> all() => [
         ...list(''),
-        for (final f in folders()) ...list(f),
+        for (final f in folders().where((f) => f != safeFolder)) ...list(f),
       ];
 
   /// Writes pages, builds the PDF (with a hidden text layer when [ocr] given)
@@ -182,7 +186,9 @@ class Store {
   static Future<Uint8List> renderPage(PageSave p,
       {required bool masked, bool watermark = true}) async {
     final keep = p.overlays.where((o) => (masked || !o.mask) && (watermark || !o.watermark)).toList();
-    if (identical(p.base, p.finalJpg) && p.overlays.isEmpty) return p.finalJpg;
+    // Nothing is left out, so the saved page is already exactly what is wanted.
+    if (keep.length == p.overlays.length) return p.finalJpg;
+    if (identical(p.base, p.finalJpg)) return p.finalJpg;
     return bakeOverlays(await applyFilter(p.base, p.filter), keep);
   }
 

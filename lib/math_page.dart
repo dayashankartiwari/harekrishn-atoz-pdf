@@ -4,6 +4,7 @@ import 'package:image_picker/image_picker.dart';
 
 import 'ink_page.dart';
 import 'math_solve.dart';
+import 'l10n.dart';
 
 /// Type, write or photograph a sum or an equation and get the answer.
 /// Always check the text box: reading handwriting and print is not perfect.
@@ -27,7 +28,7 @@ class _MathPageState extends State<MathPage> {
 
   Future<void> _write() async {
     final t = await Navigator.push<String>(
-        context, MaterialPageRoute(builder: (_) => const InkPage(title: 'Write the maths')));
+        context, MaterialPageRoute(builder: (_) => const InkPage(title: 'write')));
     if (t != null) setState(() => _text.text = t);
   }
 
@@ -59,7 +60,7 @@ class _MathPageState extends State<MathPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Math solver')),
+        appBar: AppBar(title: Text(t('math'))),
         body: ListView(padding: const EdgeInsets.all(16), children: [
           TextField(
             controller: _text,
@@ -69,18 +70,18 @@ class _MathPageState extends State<MathPage> {
           ),
           const SizedBox(height: 12),
           Wrap(spacing: 8, children: [
-            OutlinedButton.icon(onPressed: _write, icon: const Icon(Icons.draw), label: const Text('Write')),
+            OutlinedButton.icon(onPressed: _write, icon: const Icon(Icons.draw), label: Text(t('write'))),
             OutlinedButton.icon(
                 onPressed: () => _photo(ImageSource.camera),
                 icon: const Icon(Icons.photo_camera),
-                label: const Text('Camera')),
+                label: Text(t('camera'))),
             OutlinedButton.icon(
                 onPressed: () => _photo(ImageSource.gallery),
                 icon: const Icon(Icons.photo_library),
-                label: const Text('Gallery')),
+                label: Text(t('photos'))),
           ]),
           const SizedBox(height: 12),
-          FilledButton(onPressed: _solve, child: const Text('Solve')),
+          FilledButton(onPressed: _solve, child: Text(t('solve'))),
           if (_answer.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 16),

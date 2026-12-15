@@ -2,7 +2,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
 
-enum PageFilter { original, magic, grayscale, blackWhite }
+import 'doc_detect.dart';
+
+enum PageFilter { original, magic, grayscale, blackWhite, clean }
 
 /// Keeps the picture exactly as it is. Only a photo that carries a "turn me"
 /// tag is turned and saved again, at the highest JPEG quality. Never resized.
@@ -22,27 +24,195 @@ Uint8List _rotate(Uint8List bytes) =>
     img.encodeJpg(img.copyRotate(img.decodeImage(bytes)!, angle: 90),
         quality: 100);
 
+/// Small copy for fast on-screen editing (long side at most [side] pixels, never enlarged).
+Future<Uint8List> makePreview(Uint8List bytes, [int side = 1100]) => compute(_preview, (bytes, side));
+
+Uint8List _preview((Uint8List, int) a) {
+  final im = img.decodeImage(a.$1)!;
+  final m = im.width > im.height ? im.width : im.height;
+  if (m <= a.$2) return a.$1;
+  final k = a.$2 / m;
+  return img.encodeJpg(
+      img.copyResize(im, width: (im.width * k).round(), height: (im.height * k).round(), interpolation: img.Interpolation.average),
+      quality: 92);
+}
+
+/// Turns the photo [turns] times 90 degrees clockwise, in one decode and one encode.
+Future<Uint8List> rotateTurns(Uint8List bytes, int turns) =>
+    turns % 4 == 0 ? Future.value(bytes) : compute(_turns, (bytes, turns % 4));
+
+Uint8List _turns((Uint8List, int) a) =>
+    img.encodeJpg(img.copyRotate(img.decodeImage(a.$1)!, angle: 90.0 * a.$2), quality: 100);
+
 Future<Uint8List> applyFilter(Uint8List bytes, PageFilter f) =>
     f == PageFilter.original ? Future.value(bytes) : compute(_filter, (bytes, f));
 
 Uint8List _filter((Uint8List, PageFilter) a) {
-  var im = img.decodeImage(a.$1)!;
+  final im = img.decodeImage(a.$1)!;
+  final w = im.width, h = im.height;
+  final px = im.getBytes(order: img.ChannelOrder.rgb); // r, g, b, r, g, b ...
   switch (a.$2) {
     case PageFilter.original:
       break;
     case PageFilter.magic:
-      im = img.adjustColor(im, contrast: 1.35, brightness: 1.08, saturation: 1.15);
+      // More contrast and a little brighter and more colourful. One tight loop, no per-pixel objects.
+      final lut = Uint8List(256);
+      for (var v = 0; v < 256; v++) {
+        lut[v] = (((v - 128) * 1.35 + 128) * 1.08).round().clamp(0, 255);
+      }
+      for (var k = 0; k < px.length; k += 3) {
+        final r = lut[px[k]], g = lut[px[k + 1]], b = lut[px[k + 2]];
+        final gray = 0.299 * r + 0.587 * g + 0.114 * b;
+        px[k] = (gray + (r - gray) * 1.15).round().clamp(0, 255);
+        px[k + 1] = (gray + (g - gray) * 1.15).round().clamp(0, 255);
+        px[k + 2] = (gray + (b - gray) * 1.15).round().clamp(0, 255);
+      }
     case PageFilter.grayscale:
-      im = img.grayscale(im);
+      for (var k = 0; k < px.length; k += 3) {
+        final gray = (0.299 * px[k] + 0.587 * px[k + 1] + 0.114 * px[k + 2]).round();
+        px[k] = px[k + 1] = px[k + 2] = gray;
+      }
+    case PageFilter.clean:
+      _flattenPaper(px, w, h);
+      _sharpen(px, w, h);
     case PageFilter.blackWhite:
-      im = img.luminanceThreshold(img.grayscale(img.adjustColor(im, contrast: 1.3)),
-          threshold: 0.55);
+      for (var k = 0; k < px.length; k += 3) {
+        final gray = 0.299 * px[k] + 0.587 * px[k + 1] + 0.114 * px[k + 2];
+        final v = ((gray - 128) * 1.3 + 128) > 140 ? 255 : 0;
+        px[k] = px[k + 1] = px[k + 2] = v;
+      }
   }
-  return img.encodeJpg(im, quality: 100);
+  return img.encodeJpg(img.Image.fromBytes(width: w, height: h, bytes: px.buffer, numChannels: 3), quality: 100);
 }
 
-/// A picture (signature, text, highlight) placed on a page.
-/// [fx], [fy] are the top-left corner and [fw] the width, all as fractions of the page.
+/// Makes the paper white and even: finds the paper colour in every area (shadows, yellow tint),
+/// divides it out, then deepens the ink a little. Looks like a document made on a computer.
+void _flattenPaper(Uint8List px, int w, int h) {
+  const k = 8;
+  final sw = (w + k - 1) ~/ k, sh = (h + k - 1) ~/ k;
+  // Brightest part of each block, per colour: text is dark, so this is the paper.
+  final bg = List.generate(3, (_) => Float32List(sw * sh));
+  for (var by = 0; by < sh; by++) {
+    for (var bx = 0; bx < sw; bx++) {
+      final x0 = bx * k, y0 = by * k, x1 = x0 + k < w ? x0 + k : w, y1 = y0 + k < h ? y0 + k : h;
+      for (var c = 0; c < 3; c++) {
+        var best = 0;
+        // Looks at every 2nd pixel: enough to find the paper, and faster.
+        for (var y = y0; y < y1; y += 2) {
+          for (var x = x0; x < x1; x += 2) {
+            final v = px[(y * w + x) * 3 + c];
+            if (v > best) best = v;
+          }
+        }
+        bg[c][by * sw + bx] = best.toDouble();
+      }
+    }
+  }
+  // Smooth the paper map so there are no block edges.
+  for (var c = 0; c < 3; c++) {
+    var src = bg[c];
+    for (var pass = 0; pass < 2; pass++) {
+      final dst = Float32List(sw * sh);
+      for (var y = 0; y < sh; y++) {
+        for (var x = 0; x < sw; x++) {
+          var sum = 0.0, n = 0;
+          for (var dy = -1; dy <= 1; dy++) {
+            for (var dx = -1; dx <= 1; dx++) {
+              final yy = y + dy, xx = x + dx;
+              if (yy < 0 || xx < 0 || yy >= sh || xx >= sw) continue;
+              sum += src[yy * sw + xx];
+              n++;
+            }
+          }
+          dst[y * sw + x] = sum / n;
+        }
+      }
+      src = dst;
+    }
+    bg[c] = src;
+  }
+  final lut = Uint8List(256);
+  for (var v = 0; v < 256; v++) {
+    lut[v] = ((v - 25) * 255 / 205).round().clamp(0, 255);
+  }
+  for (var y = 0; y < h; y++) {
+    final fy = (y + 0.5) / k - 0.5;
+    final y0 = fy.floor().clamp(0, sh - 1), y1 = (y0 + 1).clamp(0, sh - 1), ty = (fy - y0).clamp(0.0, 1.0);
+    for (var x = 0; x < w; x++) {
+      final fx = (x + 0.5) / k - 0.5;
+      final x0 = fx.floor().clamp(0, sw - 1), x1 = (x0 + 1).clamp(0, sw - 1), tx = (fx - x0).clamp(0.0, 1.0);
+      final i = (y * w + x) * 3;
+      for (var c = 0; c < 3; c++) {
+        final b = bg[c];
+        final top = b[y0 * sw + x0] * (1 - tx) + b[y0 * sw + x1] * tx;
+        final bot = b[y1 * sw + x0] * (1 - tx) + b[y1 * sw + x1] * tx;
+        final paper = top * (1 - ty) + bot * ty;
+        final v = paper < 40 ? px[i + c] : (px[i + c] * 255 / paper).round().clamp(0, 255);
+        px[i + c] = lut[v];
+      }
+    }
+  }
+}
+
+/// Gentle sharpening (half strength) so small print stays crisp, like text made on a computer.
+void _sharpen(Uint8List px, int w, int h) {
+  final src = Uint8List.fromList(px);
+  final row = w * 3;
+  for (var y = 1; y < h - 1; y++) {
+    for (var x = 1; x < w - 1; x++) {
+      final i = y * row + x * 3;
+      for (var c = 0; c < 3; c++) {
+        final j = i + c;
+        final v = 5 * src[j] - src[j - 3] - src[j + 3] - src[j - row] - src[j + row];
+        final o = src[j] + ((v - src[j]) >> 1);
+        px[j] = o < 0 ? 0 : (o > 255 ? 255 : o);
+      }
+    }
+  }
+}
+
+/// Plain colour picture, stretched to any box. Used to cover old text.
+Uint8List solidPng(int r, int g, int b) {
+  final im = img.Image(width: 4, height: 4, numChannels: 4);
+  img.fill(im, color: img.ColorRgba8(r, g, b, 255));
+  return img.encodePng(im);
+}
+
+/// Paper colour (around the box) and ink colour (darkest part inside the box) of a text line, in pixels.
+Future<(List<int>, List<int>)> sampleLineColours(Uint8List jpg, double l, double t, double r, double b) =>
+    compute(_sampleColours, (jpg, l, t, r, b));
+
+(List<int>, List<int>) _sampleColours((Uint8List, double, double, double, double) a) {
+  final im = img.decodeImage(a.$1)!;
+  int cl(double v, int max) => v.round().clamp(0, max);
+  final l = cl(a.$2, im.width - 1), t = cl(a.$3, im.height - 1), r = cl(a.$4, im.width - 1), b = cl(a.$5, im.height - 1);
+  final paper = <List<int>>[], ink = <(double, List<int>)>[];
+  for (var y = t; y <= b; y++) {
+    for (var x = l; x <= r; x++) {
+      final p = im.getPixel(x, y);
+      final rgb = [p.r.toInt(), p.g.toInt(), p.b.toInt()];
+      final lum = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
+      ink.add((lum, rgb));
+    }
+  }
+  // Paper: a thin ring just outside the box.
+  for (var x = l; x <= r; x += 2) {
+    for (final y in [t - 3, b + 3]) {
+      if (y < 0 || y >= im.height) continue;
+      final p = im.getPixel(x, y);
+      paper.add([p.r.toInt(), p.g.toInt(), p.b.toInt()]);
+    }
+  }
+  List<int> avg(List<List<int>> v, List<int> fallback) {
+    if (v.isEmpty) return fallback;
+    return [for (var c = 0; c < 3; c++) v.map((e) => e[c]).reduce((x, y) => x + y) ~/ v.length];
+  }
+  ink.sort((x, y) => x.$1.compareTo(y.$1));
+  final darkest = ink.take((ink.length * 0.08).ceil().clamp(1, ink.length)).map((e) => e.$2).toList();
+  final lightest = ink.reversed.take((ink.length * 0.3).ceil().clamp(1, ink.length)).map((e) => e.$2).toList();
+  return (avg(paper.isEmpty ? lightest : paper, [255, 255, 255]), avg(darkest, [0, 0, 0]));
+}
+
 /// A [mask] overlay is a black box that hides a field. It is left out of the
 /// "unmasked" copy of a document.
 class PageOverlay {
@@ -129,3 +299,17 @@ Uint8List _recompress((Uint8List, double, int) a) {
 Future<Uint8List> jpgToPng(Uint8List jpg) => compute(_toPng, jpg);
 
 Uint8List _toPng(Uint8List jpg) => img.encodePng(img.decodeImage(jpg)!);
+
+/// Looks for the document in a photo. Null when there is no clear one.
+Future<Quad?> detectQuad(Uint8List jpg) => compute(_detect, jpg);
+
+Quad? _detect(Uint8List jpg) => detectDocument(img.decodeImage(jpg)!);
+
+/// Cuts the photo to the four corners and straightens it. Saved at JPEG quality 100.
+Future<Uint8List> cropToQuad(Uint8List jpg, Quad q) {
+  if (q.isFull) return Future.value(jpg);
+  return compute(_crop, (jpg, q));
+}
+
+Uint8List _crop((Uint8List, Quad) a) =>
+    img.encodeJpg(warpQuad(img.decodeImage(a.$1)!, a.$2), quality: 100);

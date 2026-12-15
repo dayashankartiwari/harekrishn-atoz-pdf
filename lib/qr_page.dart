@@ -4,6 +4,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'l10n.dart';
 
 /// Reads QR codes and barcodes with the camera or from a picture in the gallery.
 class QrPage extends StatefulWidget {
@@ -40,18 +41,18 @@ class _QrPageState extends State<QrPage> {
           Wrap(spacing: 8, children: [
             OutlinedButton.icon(
               icon: const Icon(Icons.copy),
-              label: const Text('Copy'),
+              label: Text(t('copy')),
               onPressed: () => Clipboard.setData(ClipboardData(text: value)),
             ),
             OutlinedButton.icon(
               icon: const Icon(Icons.share),
-              label: const Text('Share'),
+              label: Text(t('shareBtn')),
               onPressed: () => SharePlus.instance.share(ShareParams(text: value)),
             ),
             if (isLink)
               FilledButton.icon(
                 icon: const Icon(Icons.open_in_browser),
-                label: const Text('Open link'),
+                label: Text(t('openLink')),
                 onPressed: () async {
                   if (!await launchUrl(uri, mode: LaunchMode.externalApplication) && ctx.mounted) {
                     ScaffoldMessenger.of(ctx)
@@ -83,11 +84,11 @@ class _QrPageState extends State<QrPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('QR / barcode reader'), actions: [
+        appBar: AppBar(title: Text(t('qr')), actions: [
           IconButton(
-              tooltip: 'Torch', icon: const Icon(Icons.flashlight_on), onPressed: _controller.toggleTorch),
+              tooltip: t('torch'), icon: const Icon(Icons.flashlight_on), onPressed: _controller.toggleTorch),
           IconButton(
-              tooltip: 'Read from gallery',
+              tooltip: t('readGallery'),
               icon: const Icon(Icons.photo_library),
               onPressed: _fromGallery),
         ]),

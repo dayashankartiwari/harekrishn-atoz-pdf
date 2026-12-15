@@ -8,7 +8,12 @@ import 'package:image_picker/image_picker.dart';
 import 'dart:math' as math;
 import 'package:signature/signature.dart';
 
+import 'camera_page.dart';
+import 'crop_flow.dart';
+import 'crop_page.dart';
+import 'export_dialog.dart';
 import 'imaging.dart';
+import 'l10n.dart';
 import 'mask_match.dart';
 import 'ocr.dart';
 import 'pick_words_page.dart';
@@ -16,11 +21,13 @@ import 'pickers.dart';
 import 'store.dart';
 
 class _Page {
-  _Page(this.base, this.shown, this.aspect, this.filter, List<PageOverlay> overlays)
+  _Page(this.base, this.prev, this.shown, this.aspect, this.filter, List<PageOverlay> overlays)
       : overlays = [...overlays];
 
-  Uint8List base; // after rotation, before filter
-  Uint8List shown; // base with filter applied
+  Uint8List base; // full size, before the pending turns and the filter
+  int turns = 0; // pending clockwise quarter turns, applied to the full size at save
+  Uint8List prev; // small copy of base with the turns applied
+  Uint8List shown; // prev with filter applied (what the screen shows)
   double aspect; // height / width
   PageFilter filter;
   final List<PageOverlay> overlays;
@@ -38,7 +45,12 @@ Future<Uint8List> _pngOf(ui.Picture pic, int w, int h) async {
 }
 
 class EditPage extends StatefulWidget {
-  const EditPage({super.key, this.doc, this.initial = const [], this.folder = ''});
+  const EditPage({super.key, this.doc, this.initial = const [], this.folder = '', this.startTool = '', this.cleanLook = false});
+
+  /// New photos start with the Clean filter (white, even paper). One tap on Original undoes it.
+  final bool cleanLook;
+
+  final String startTool; // sign, text, mask, watermark, rotate or crop: opens that tool at once
 
   final ScanDoc? doc;
   final List<Uint8List> initial; // already normalised page JPGs
@@ -54,6 +66,7 @@ class _EditPageState extends State<EditPage> {
   int? _selOverlay;
   bool _busy = false;
   bool _runOcr = true;
+  bool _filterAll = true; // filters go to every page unless switched to this page only
   OcrScript _script = OcrScript.latin;
   late final TextEditingController _name;
 
@@ -64,7 +77,25 @@ class _EditPageState extends State<EditPage> {
     _name = TextEditingController(
         text: d?.name ?? 'Scan ${DateTime.now().toString().substring(0, 16)}');
     loadOcrScript().then((v) => mounted ? setState(() => _script = v) : null);
-    _load(d != null ? Store.loadPages(d) : [for (final b in widget.initial) PageSave(b)]);
+    _load(d != null ? Store.loadPages(d) : [for (final b in widget.initial) PageSave(b, filter: widget.cleanLook ? PageFilter.clean : PageFilter.original)]).then((_) {
+      if (!mounted || _pages.isEmpty) return;
+      switch (widget.startTool) {
+        case 'sign':
+          _sign();
+        case 'text':
+          _addText();
+        case 'mask':
+          _addMask();
+        case 'watermark':
+          _watermark();
+        case 'rotate':
+          _rotate();
+        case 'crop':
+          _cropPage();
+        case 'edittext':
+          _editText();
+      }
+    });
   }
 
   @override
@@ -75,8 +106,9 @@ class _EditPageState extends State<EditPage> {
 
   Future<void> _load(List<PageSave> saved) async {
     for (final s in saved) {
-      final shown = await applyFilter(s.base, s.filter);
-      _pages.add(_Page(s.base, shown, await _aspectOf(shown), s.filter, s.overlays));
+      final prev = await makePreview(s.base);
+      final shown = await applyFilter(prev, s.filter);
+      _pages.add(_Page(s.base, prev, shown, await _aspectOf(shown), s.filter, s.overlays));
     }
     if (mounted) setState(() {});
   }
@@ -98,7 +130,7 @@ class _EditPageState extends State<EditPage> {
   Future<void> _addJpgs(Future<List<Uint8List>> Function() job) => _guard(() async {
         final jpgs = await job();
         if (jpgs.isEmpty) return;
-        await _load([for (final b in jpgs) PageSave(b)]);
+        await _load([for (final b in jpgs) PageSave(b, filter: widget.cleanLook ? PageFilter.clean : PageFilter.original)]);
         setState(() => _sel = _pages.length - 1);
       });
 
@@ -112,39 +144,127 @@ class _EditPageState extends State<EditPage> {
   }
 
   Future<void> _takePhoto() async {
-    final f = await ImagePicker().pickImage(source: ImageSource.camera);
-    if (f != null) await _addJpgs(() => _normalizePaths([f.path]));
+    final paths = await Navigator.push<List<String>>(
+        context, MaterialPageRoute(builder: (_) => const CameraPage()));
+    if (paths == null || paths.isEmpty) return;
+    await _addJpgs(() async => cropFlow(context, await _normalizePaths(paths)));
   }
 
   Future<void> _gallery() async {
     final f = await ImagePicker().pickMultiImage();
-    await _addJpgs(() => _normalizePaths(f.map((x) => x.path).toList()));
+    if (f.isEmpty) return;
+    await _addJpgs(() async => cropFlow(context, await _normalizePaths(f.map((x) => x.path).toList())));
   }
 
-  Future<void> _files() => _addJpgs(() => pickFilesAsPages(context));
+  Future<void> _files() => _addJpgs(
+      () => pickFilesAsPages(context, cropImages: (pics) => cropFlow(context, pics)));
 
   _Page get _cur => _pages[_sel];
 
   Future<void> _setFilter(PageFilter f) => _guard(() async {
-        final p = _cur;
-        p.filter = f;
-        p.shown = await applyFilter(p.base, f);
+        for (final p in _filterAll ? _pages : [_cur]) {
+          p.filter = f;
+          p.shown = await applyFilter(p.prev, f);
+        }
         setState(() {});
       });
 
-  Future<void> _turn(_Page p) async {
-    final before = p.aspect;
-    final turned = [for (final o in p.overlays) await rotateOverlay(o, before)];
-    p.overlays
-      ..clear()
-      ..addAll(turned);
-    p.base = await rotate90(p.base);
-    p.shown = await applyFilter(p.base, p.filter);
-    p.aspect = await _aspectOf(p.shown);
+  /// Turns the small copy now; the full size is turned once at save. [times] clockwise quarter turns.
+  Future<void> _turn(_Page p, [int times = 1]) async {
+    for (var k = 0; k < times; k++) {
+      final before = p.aspect;
+      final turned = [for (final o in p.overlays) await rotateOverlay(o, before)];
+      p.overlays
+        ..clear()
+        ..addAll(turned);
+      p.prev = await rotate90(p.prev);
+      p.turns = (p.turns + 1) % 4;
+      p.aspect = before == 0 ? 1 : 1 / before;
+    }
+    p.shown = await applyFilter(p.prev, p.filter);
   }
 
-  Future<void> _rotate() => _guard(() async {
-        await _turn(_cur);
+  /// Changes a line of text on the page: the old line is covered with the paper colour and the
+  /// new text is drawn in the same place, size and ink colour. Works on printed text.
+  Future<void> _editText() => _guard(() async {
+        final p = _cur;
+        final (w, h, lines) = await recognizeWordLines(p.shown, _script);
+        if (lines.isEmpty) {
+          _msg(t('noLines'));
+          return;
+        }
+        if (!mounted) return;
+        final line = await showDialog<TextLineOfWords>(
+          context: context,
+          builder: (ctx) => SimpleDialog(title: Text(t('tapLine')), children: [
+            for (final l in lines)
+              SimpleDialogOption(
+                  onPressed: () => Navigator.pop(ctx, l),
+                  child: Text(l.words.map((x) => x.text).join(' '), maxLines: 2, overflow: TextOverflow.ellipsis)),
+          ]),
+        );
+        if (line == null || !mounted) return;
+        final box = line.words.map((x) => x.box).reduce((a, b) => a.union(b));
+        final old = line.words.map((x) => x.text).join(' ');
+        final c = TextEditingController(text: old);
+        final replacement = await showDialog<String>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text(t('editText')),
+            content: TextField(controller: c, autofocus: true, maxLines: null),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: Text(t('cancel'))),
+              FilledButton(onPressed: () => Navigator.pop(ctx, c.text), child: Text(t('apply'))),
+            ],
+          ),
+        );
+        c.dispose();
+        if (replacement == null || replacement == old) return;
+        final (paper, ink) = await sampleLineColours(p.shown, box.left, box.top, box.right, box.bottom);
+        const pad = 3.0;
+        final cw = box.width + 2 * pad, ch = box.height + 2 * pad;
+        p.overlays.add(PageOverlay(solidPng(paper[0], paper[1], paper[2]), (box.left - pad) / w,
+            (box.top - pad) / h, cw / w, ch / cw));
+        // Draw the new text to a picture the same height as the old line.
+        final fontSize = box.height * 0.8;
+        final tp = TextPainter(
+          text: TextSpan(
+              text: replacement, style: TextStyle(fontSize: fontSize, color: Color.fromARGB(255, ink[0], ink[1], ink[2]))),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        final tw = tp.width.ceil(), th = (box.height).ceil();
+        final rec = ui.PictureRecorder();
+        tp.paint(ui.Canvas(rec), Offset(0, (th - tp.height) / 2));
+        final png = await _pngOf(rec.endRecording(), tw < 1 ? 1 : tw, th < 1 ? 1 : th);
+        final maxW = (w - box.left).clamp(10.0, w.toDouble());
+        final fw = (tw > maxW ? maxW : tw.toDouble()) / w;
+        p.overlays.add(PageOverlay(png, box.left / w, box.top / h, fw, th / (tw < 1 ? 1 : tw)));
+        _selOverlay = p.overlays.length - 1;
+        setState(() {});
+      });
+
+  /// Crops the current page again. Items placed on it (signature, text, masks) are removed.
+  Future<void> _cropPage() async {
+    final p = _cur;
+    final r = await Navigator.push<CropDecision>(
+        context, MaterialPageRoute(builder: (_) => CropPage(image: p.prev)));
+    final q = r?.quad;
+    if (q == null || r?.back == true) return;
+    await _guard(() async {
+      p.overlays.clear();
+      _selOverlay = null;
+      p.base = await cropToQuad(await rotateTurns(p.base, p.turns), q);
+      p.turns = 0;
+      p.prev = await makePreview(p.base);
+      p.shown = await applyFilter(p.prev, p.filter);
+      p.aspect = await _aspectOf(p.shown);
+      setState(() {});
+      _msg('Cropped. Signatures, text and masks on this page were removed, add them again.');
+    });
+  }
+
+  Future<void> _rotate([int times = 1]) => _guard(() async {
+        await _turn(_cur, times);
         _selOverlay = null;
         setState(() {});
       });
@@ -186,23 +306,23 @@ class _EditPageState extends State<EditPage> {
       context: context,
       builder: (_) => StatefulBuilder(
         builder: (ctx, set) => AlertDialog(
-          title: const Text('Mask these fields'),
+          title: Text(t('maskFields')),
           content: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               for (final p in MaskPreset.values)
                 CheckboxListTile(
                   dense: true,
-                  title: Text(p.label),
+                  title: Text(t('mp${p.index + 1}')),
                   value: presets.contains(p),
                   onChanged: (v) => set(() => v! ? presets.add(p) : presets.remove(p)),
                 ),
               TextField(
                   controller: custom,
-                  decoration: const InputDecoration(
-                      labelText: 'Also hide these words', helperText: 'Separate with commas')),
+                  decoration: InputDecoration(
+                      labelText: t('alsoHide'), helperText: t('separateCommas'))),
               const SizedBox(height: 8),
               Row(children: [
-                const Expanded(child: Text('Keep last digits visible')),
+                Expanded(child: Text(t('keepDigits'))),
                 DropdownButton<int>(
                   value: keep,
                   items: [for (final n in [0, 2, 4]) DropdownMenuItem(value: n, child: Text('$n'))],
@@ -212,8 +332,8 @@ class _EditPageState extends State<EditPage> {
             ]),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Find and mask')),
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(t('cancel'))),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(t('findAndMask'))),
           ],
         ),
       ),
@@ -260,19 +380,19 @@ class _EditPageState extends State<EditPage> {
       context: context,
       builder: (_) => StatefulBuilder(
         builder: (ctx, set) => AlertDialog(
-          title: const Text('Add watermark'),
+          title: Text(t('addWatermark')),
           content: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               SegmentedButton<bool>(
-                segments: const [
-                  ButtonSegment(value: false, label: Text('Text')),
-                  ButtonSegment(value: true, label: Text('Logo picture')),
+                segments: [
+                  ButtonSegment(value: false, label: Text(t('textTool'))),
+                  ButtonSegment(value: true, label: Text(t('logoPicture'))),
                 ],
                 selected: {useLogo},
                 onSelectionChanged: (v) => set(() => useLogo = v.first),
               ),
               if (!useLogo) ...[
-                TextField(controller: text, decoration: const InputDecoration(labelText: 'Text')),
+                TextField(controller: text, decoration: InputDecoration(labelText: t('textTool'))),
                 Wrap(spacing: 8, children: [
                   for (final c in [Colors.grey, Colors.red, Colors.blue, Colors.black])
                     ChoiceChip(
@@ -286,26 +406,26 @@ class _EditPageState extends State<EditPage> {
                 ]),
               ],
               Row(children: [
-                const Text('Strength'),
+                Text(t('strength')),
                 Expanded(
                     child: Slider(
                         min: 0.1, max: 0.6, value: opacity, onChanged: (v) => set(() => opacity = v))),
               ]),
               SwitchListTile(
                   dense: true,
-                  title: const Text('All pages'),
+                  title: Text(t('allPages')),
                   value: allPages,
                   onChanged: (v) => set(() => allPages = v)),
             ]),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(t('cancel'))),
             FilledButton(
               onPressed: () {
                 if (!useLogo && text.text.trim().isEmpty) return;
                 Navigator.pop(ctx, true);
               },
-              child: const Text('Add'),
+              child: Text(t('add')),
             ),
           ],
         ),
@@ -374,15 +494,15 @@ class _EditPageState extends State<EditPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
-        title: const Text('Draw signature'),
+        title: Text(t('drawSignature')),
         content: Container(
           decoration: BoxDecoration(border: Border.all()),
           child: Signature(controller: c, width: 280, height: 140, backgroundColor: Colors.white),
         ),
         actions: [
-          TextButton(onPressed: c.clear, child: const Text('Clear')),
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Add')),
+          TextButton(onPressed: c.clear, child: Text(t('clear'))),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(t('cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(t('add'))),
         ],
       ),
     );
@@ -396,19 +516,19 @@ class _EditPageState extends State<EditPage> {
   }
 
   Future<void> _addText() async {
-    final t = TextEditingController();
+    final tc = TextEditingController();
     final text = await showDialog<String>(
       context: context,
       builder: (_) => AlertDialog(
-        title: const Text('Add text'),
-        content: TextField(controller: t, autofocus: true),
+        title: Text(t('addText')),
+        content: TextField(controller: tc, autofocus: true),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, t.text), child: const Text('Add')),
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(t('cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(context, tc.text), child: Text(t('add'))),
         ],
       ),
     );
-    t.dispose();
+    tc.dispose();
     if (text == null || text.trim().isEmpty) return;
     final tp = TextPainter(
       text: TextSpan(text: text, style: const TextStyle(color: Colors.black, fontSize: 64)),
@@ -429,14 +549,17 @@ class _EditPageState extends State<EditPage> {
 
   Future<void> _save() => _guard(() async {
         if (_pages.isEmpty) throw StateError('Add at least one page');
-        final jpgs = <Uint8List>[
-          for (final p in _pages) await bakeOverlays(p.shown, p.overlays)
-        ];
-        final saves = [
-          for (var i = 0; i < _pages.length; i++)
-            PageSave(jpgs[i],
-                base: _pages[i].base, filter: _pages[i].filter, overlays: _pages[i].overlays)
-        ];
+        // Full size work happens once, here: turns, filter, then the items placed on the page.
+        final jpgs = <Uint8List>[];
+        final saves = <PageSave>[];
+        for (final p in _pages) {
+          p.base = await rotateTurns(p.base, p.turns);
+          p.turns = 0;
+          final full = await applyFilter(p.base, p.filter);
+          final jpg = await bakeOverlays(full, p.overlays);
+          jpgs.add(jpg);
+          saves.add(PageSave(jpg, base: p.base, filter: p.filter, overlays: p.overlays));
+        }
         final ocr = _runOcr ? await recognizePages(jpgs, _script) : null;
         final doc = await Store.save(
           existing: widget.doc,
@@ -447,6 +570,8 @@ class _EditPageState extends State<EditPage> {
           // Without OCR there is no text. Old text could still hold words that are now masked.
           text: ocr?.map((p) => p.text).join('\n\n') ?? '',
         );
+        // The tick also puts a copy on the phone: the dialog offers Save to phone and Share.
+        if (mounted) await exportDialog(context, doc);
         if (mounted) Navigator.pop(context, doc);
       });
 
@@ -456,17 +581,17 @@ class _EditPageState extends State<EditPage> {
       appBar: AppBar(
         title: TextField(
           controller: _name,
-          decoration: const InputDecoration(border: InputBorder.none, hintText: 'Name'),
+          decoration: InputDecoration(border: InputBorder.none, hintText: t('name')),
         ),
         actions: [
           IconButton(
-              tooltip: 'Save',
+              tooltip: t('save'),
               icon: const Icon(Icons.check),
               onPressed: _busy ? null : _save),
         ],
       ),
       body: _pages.isEmpty
-          ? Center(child: _busy ? const CircularProgressIndicator() : const Text('No pages'))
+          ? Center(child: _busy ? const CircularProgressIndicator() : Text(t('noPages')))
           : Column(children: [
               if (_busy) const LinearProgressIndicator(),
               Expanded(child: _preview()),
@@ -487,7 +612,15 @@ class _EditPageState extends State<EditPage> {
           h = box.maxHeight;
           w = h / p.aspect;
         }
-        return Center(
+        return GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          // Swipe left for the next page, right for the previous one.
+          onHorizontalDragEnd: (d) {
+            final v = d.primaryVelocity ?? 0;
+            final n = v < -300 ? _sel + 1 : (v > 300 ? _sel - 1 : _sel);
+            if (n != _sel && n >= 0 && n < _pages.length) setState(() { _sel = n; _selOverlay = null; });
+          },
+          child: Center(
           child: SizedBox(
             width: w,
             height: h,
@@ -517,6 +650,7 @@ class _EditPageState extends State<EditPage> {
                 ),
             ]),
           ),
+          ),
         );
       }),
     );
@@ -530,6 +664,18 @@ class _EditPageState extends State<EditPage> {
     return Material(
       elevation: 2,
       child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+          child: SegmentedButton<bool>(
+            showSelectedIcon: false,
+            segments: [
+              ButtonSegment(value: true, label: Text(t('filterAll'))),
+              ButtonSegment(value: false, label: Text(t('thisPageOnly'))),
+            ],
+            selected: {_filterAll},
+            onSelectionChanged: (v) => setState(() => _filterAll = v.first),
+          ),
+        ),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -538,11 +684,12 @@ class _EditPageState extends State<EditPage> {
               Padding(
                 padding: const EdgeInsets.only(right: 6),
                 child: ChoiceChip(
-                  label: Text(const {
-                    PageFilter.original: 'Original',
-                    PageFilter.magic: 'Magic colour',
-                    PageFilter.grayscale: 'Grayscale',
-                    PageFilter.blackWhite: 'Black & white',
+                  label: Text({
+                    PageFilter.original: t('pOriginal'),
+                    PageFilter.magic: t('pMagic'),
+                    PageFilter.grayscale: t('pGray'),
+                    PageFilter.blackWhite: t('pBW'),
+                    PageFilter.clean: t('pClean'),
                   }[f]!),
                   selected: p.filter == f,
                   onSelected: _busy ? null : (_) => _setFilter(f),
@@ -553,30 +700,33 @@ class _EditPageState extends State<EditPage> {
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(children: [
-            _tool(Icons.rotate_right, 'Rotate page', _rotate),
-            _tool(Icons.screen_rotation, 'Rotate all', _rotateAll),
-            _tool(Icons.draw, 'Sign', _sign),
-            _tool(Icons.text_fields, 'Text', _addText),
-            _tool(Icons.highlight, 'Highlight', _highlight),
-            _tool(Icons.hide_source, 'Mask box', _addMask),
-            _tool(Icons.branding_watermark, 'Add watermark', _watermark),
+            _tool(Icons.crop, t('crop'), _cropPage),
+            _tool(Icons.rotate_left, t('rotateLeft'), () => _rotate(3)),
+            _tool(Icons.rotate_right, t('rotateRight'), _rotate),
+            _tool(Icons.screen_rotation, t('rotateAll'), _rotateAll),
+            _tool(Icons.draw, t('sign'), _sign),
+            _tool(Icons.text_fields, t('textTool'), _addText),
+            _tool(Icons.highlight, t('highlight'), _highlight),
+            _tool(Icons.hide_source, t('maskBox'), _addMask),
+            _tool(Icons.branding_watermark, t('addWatermark'), _watermark),
             if (_pages.any((p) => p.overlays.any((o) => o.watermark)))
-              _tool(Icons.hide_image, 'Remove watermark', _removeWatermarks),
-            _tool(Icons.auto_fix_high, 'Smart mask', _smartMask),
-            _tool(Icons.touch_app, 'Pick words', _pickWords),
+              _tool(Icons.hide_image, t('removeWatermark'), _removeWatermarks),
+            _tool(Icons.auto_fix_high, t('smartMask'), _smartMask),
+            _tool(Icons.touch_app, t('pickWords'), _pickWords),
+            _tool(Icons.edit_note, t('editText'), _editText),
             if (o != null) ...[
-              _tool(Icons.zoom_in, 'Bigger', () => setState(() => o.fw = (o.fw + 0.05).clamp(0.05, 1.0 - o.fx))),
-              _tool(Icons.zoom_out, 'Smaller', () => setState(() => o.fw = (o.fw - 0.05).clamp(0.05, 1.0))),
+              _tool(Icons.zoom_in, t('bigger'), () => setState(() => o.fw = (o.fw + 0.05).clamp(0.05, 1.0 - o.fx))),
+              _tool(Icons.zoom_out, t('smaller'), () => setState(() => o.fw = (o.fw - 0.05).clamp(0.05, 1.0))),
               if (o.mask) ...[
-                _tool(Icons.height, 'Taller', () => setState(() => o.aspect = (o.aspect + 0.03).clamp(0.02, 3.0))),
-                _tool(Icons.compress, 'Shorter', () => setState(() => o.aspect = (o.aspect - 0.03).clamp(0.02, 3.0))),
+                _tool(Icons.height, t('taller'), () => setState(() => o.aspect = (o.aspect + 0.03).clamp(0.02, 3.0))),
+                _tool(Icons.compress, t('shorter'), () => setState(() => o.aspect = (o.aspect - 0.03).clamp(0.02, 3.0))),
               ],
-              _tool(Icons.layers_clear, 'Remove', () => setState(() {
+              _tool(Icons.layers_clear, t('remove'), () => setState(() {
                     p.overlays.remove(o);
                     _selOverlay = null;
                   })),
             ],
-            _tool(Icons.delete_outline, 'Delete page', () {
+            _tool(Icons.delete_outline, t('deletePage'), () {
               setState(() {
                 _pages.removeAt(_sel);
                 _sel = _sel.clamp(0, _pages.isEmpty ? 0 : _pages.length - 1);
@@ -587,7 +737,7 @@ class _EditPageState extends State<EditPage> {
         ),
         SwitchListTile(
           dense: true,
-          title: const Text('Recognise text (OCR, searchable PDF)'),
+          title: Text(t('ocrTitle')),
           value: _runOcr,
           onChanged: (v) => setState(() => _runOcr = v),
         ),
@@ -595,7 +745,7 @@ class _EditPageState extends State<EditPage> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(children: [
-              const Text('Text language  '),
+              Text('${t('textLanguage')}  '),
               DropdownButton<OcrScript>(
                 value: _script,
                 items: [for (final o in OcrScript.values) DropdownMenuItem(value: o, child: Text(o.label))],
@@ -646,13 +796,13 @@ class _EditPageState extends State<EditPage> {
           ),
           PopupMenuButton<VoidCallback>(
             icon: const Icon(Icons.add_photo_alternate),
-            tooltip: 'Add pages',
+            tooltip: t('addPages'),
             onSelected: (f) => f(),
             itemBuilder: (_) => [
-              PopupMenuItem(value: _scanMore, child: const Text('Scan with camera')),
-              PopupMenuItem(value: _takePhoto, child: const Text('Take photo (full quality)')),
-              PopupMenuItem(value: _gallery, child: const Text('From gallery')),
-              PopupMenuItem(value: _files, child: const Text('From Drive / Files')),
+              PopupMenuItem(value: _scanMore, child: Text(t('scanCamera'))),
+              PopupMenuItem(value: _takePhoto, child: Text(t('camera'))),
+              PopupMenuItem(value: _gallery, child: Text(t('fromGallery'))),
+              PopupMenuItem(value: _files, child: Text(t('fromDrive'))),
             ],
           ),
         ]),

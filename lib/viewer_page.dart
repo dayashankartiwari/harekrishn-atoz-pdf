@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:pdfrx/pdfrx.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'export_dialog.dart';
 import 'translate_page.dart';
 import 'store.dart';
+import 'l10n.dart';
 
 class ViewerPage extends StatefulWidget {
   const ViewerPage({super.key, required this.doc});
@@ -24,28 +24,28 @@ class _ViewerPageState extends State<ViewerPage> {
       context: context,
       builder: (_) => StatefulBuilder(
         builder: (_, set) => AlertDialog(
-          title: const Text('Pages for the new document'),
+          title: Text(t('pagesForNew')),
           content: SizedBox(
             width: 300,
             child: ListView(shrinkWrap: true, children: [
               for (var i = 0; i < d.pages; i++)
                 CheckboxListTile(
-                  title: Text('Page ${i + 1}'),
+                  title: Text('${t('page')} ${i + 1}'),
                   value: chosen.contains(i),
                   onChanged: (v) => set(() => v! ? chosen.add(i) : chosen.remove(i)),
                 ),
             ]),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Split')),
+            TextButton(onPressed: () => Navigator.pop(context, false), child: Text(t('cancel'))),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(t('split'))),
           ],
         ),
       ),
     );
     if (ok != true) return;
     if (chosen.isEmpty || chosen.length == d.pages) {
-      _msg('Choose some pages, but not all');
+      _msg(t('chooseSomePages'));
       return;
     }
     final order = chosen.toList()..sort();
@@ -76,21 +76,32 @@ class _ViewerPageState extends State<ViewerPage> {
           bottom: const TabBar(tabs: [Tab(text: 'PDF'), Tab(text: 'Text')]),
           actions: [
             IconButton(
-              tooltip: 'Share or export',
+              tooltip: t('shareBtn'),
               icon: const Icon(Icons.share),
               onPressed: () => exportDialog(context, d).catchError((Object e) => _msg('Could not share: $e')),
             ),
             IconButton(
-              tooltip: 'Split pages into a new document',
+              tooltip: t('split'),
               icon: const Icon(Icons.call_split),
               onPressed: d.pages > 1 ? _split : null,
             ),
           ],
         ),
         body: TabBarView(children: [
-          PdfViewer.file(d.pdf.path),
+          PageView.builder(
+            itemCount: d.pages,
+            itemBuilder: (_, i) => Column(children: [
+              Expanded(
+                child: InteractiveViewer(
+                  maxScale: 6,
+                  child: Center(child: Image.file(d.page(i), fit: BoxFit.contain)),
+                ),
+              ),
+              Padding(padding: const EdgeInsets.all(6), child: Text('${t('page')} ${i + 1} / ${d.pages}')),
+            ]),
+          ),
           d.text.trim().isEmpty
-              ? const Center(child: Text('No text. Save with OCR switched on.'))
+              ? Center(child: Text(t('noText')))
               : Column(children: [
                   Expanded(child: SingleChildScrollView(
                     padding: const EdgeInsets.all(16),
@@ -101,23 +112,23 @@ class _ViewerPageState extends State<ViewerPage> {
                     child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                       OutlinedButton.icon(
                         icon: const Icon(Icons.copy),
-                        label: const Text('Copy'),
+                        label: Text(t('copy')),
                         onPressed: () {
                           Clipboard.setData(ClipboardData(text: d.text));
-                          _msg('Copied');
+                          _msg(t('copied'));
                         },
                       ),
                       const SizedBox(width: 12),
                       OutlinedButton.icon(
                         icon: const Icon(Icons.translate),
-                        label: const Text('Translate'),
+                        label: Text(t('translate')),
                         onPressed: () => Navigator.push(context,
                             MaterialPageRoute(builder: (_) => TranslatePage(text: d.text))),
                       ),
                       const SizedBox(width: 12),
                       OutlinedButton.icon(
                         icon: const Icon(Icons.share),
-                        label: const Text('Share text'),
+                        label: Text(t('shareText')),
                         onPressed: () =>
                             SharePlus.instance.share(ShareParams(text: d.text)),
                       ),

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:google_mlkit_language_id/google_mlkit_language_id.dart';
 import 'package:google_mlkit_translation/google_mlkit_translation.dart';
 import 'package:share_plus/share_plus.dart';
+import 'l10n.dart';
 
 String _name(TranslateLanguage l) => l.name[0].toUpperCase() + l.name.substring(1);
 
@@ -79,7 +80,7 @@ class _TranslatePageState extends State<TranslatePage> {
         isExpanded: true,
         value: v,
         items: [
-          if (detect) const DropdownMenuItem(value: null, child: Text('Detect automatically')),
+          if (detect) DropdownMenuItem(value: null, child: Text(t('detectAuto'))),
           for (final l in TranslateLanguage.values) DropdownMenuItem(value: l, child: Text(_name(l))),
         ],
         onChanged: _busy ? null : on,
@@ -87,15 +88,15 @@ class _TranslatePageState extends State<TranslatePage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Translate')),
+        appBar: AppBar(title: Text(t('translate'))),
         body: ListView(padding: const EdgeInsets.all(16), children: [
-          const Text('From'),
+          Text(t('from')),
           _drop(_source, (v) => setState(() => _source = v), detect: true),
-          const Text('To'),
+          Text(t('to')),
           _drop(_target, (v) => setState(() => _target = v!)),
           const SizedBox(height: 8),
           FilledButton.icon(
-              onPressed: _busy ? null : _translate, icon: const Icon(Icons.translate), label: const Text('Translate')),
+              onPressed: _busy ? null : _translate, icon: const Icon(Icons.translate), label: Text(t('translate'))),
           if (_busy) const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator()),
           if (_status.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_status)),
           if (_result.isNotEmpty) ...[
@@ -105,12 +106,12 @@ class _TranslatePageState extends State<TranslatePage> {
             Wrap(spacing: 8, children: [
               OutlinedButton.icon(
                 icon: const Icon(Icons.copy),
-                label: const Text('Copy'),
+                label: Text(t('copy')),
                 onPressed: () => Clipboard.setData(ClipboardData(text: _result)),
               ),
               OutlinedButton.icon(
                 icon: const Icon(Icons.share),
-                label: const Text('Share'),
+                label: Text(t('shareBtn')),
                 onPressed: () => SharePlus.instance.share(ShareParams(text: _result)),
               ),
             ]),
