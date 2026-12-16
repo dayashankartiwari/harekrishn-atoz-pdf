@@ -1,25 +1,19 @@
-# Harekrishn AtoZ PDF — Redesign & Revision 02 Status
+# Harekrishn AtoZ PDF — Redesign & Revision 03 Status
 
-Branch: `feature/ui-ux-redesign`
+Branch: `feature/ui-ux-redesign` (checkpointed `ui-revision-02` at `9023d58`, Revision 03 uncommitted for review)
 
-## Revision 02 Completed
-- [x] **P0 — Uninterrupted Import → Crop → Edit & Safe Areas**:
-  - `lib/screens/import_session.dart`: Opaque full-screen `#161920` session handling picker → crop → processing → preloaded `EditPage` handoff with zero Home/dock/`No pages` flash.
-  - `lib/crop_page.dart`: Refactored `CropView` on `#161920` canvas with `Detect edges`, `Whole photo`, `Rotate`, `Auto-crop rest`, and `"Drag the corners to fit your page."`.
-  - `SafeArea(bottom: false)` added to `HomeScreen`, `FilesScreen`, `ToolsScreen`, `SearchScreen` to prevent status-bar overlaps.
-- [x] **P1 — Document-First Editor with Real Filter Previews**:
-  - `lib/imaging.dart`: Softened `PageFilter.clean` LUT to preserve faint text; added `applyFilterAndAdjust` (brightness/contrast off UI thread).
-  - `lib/edit_page.dart`: Opaque `#161920` canvas, floating `1/N` page pill, press-and-hold Original compare, contextual `Crop`/`Filters`/`Rotate`/`Mark up`/`More` bar, dedicated Filter Tray with real `64×76dp` cached `PageFilter` thumbnails, `This page ▾` / `All pages` scope, `Left`/`Right`/`Adjust` sliders + Reset, and `Done`.
-- [x] **P2 — Simpler App Shell, Home & Tools**:
-  - `lib/design/tokens.dart` & `lib/ui.dart`: Revision 02 palette (`#0D1119` / `#F6F7FA`), removed decorative blobs behind content.
-  - `lib/design/document_row.dart`: Proper `"1 page"` / `"N pages"` pluralization and flat divider rows for Home.
-  - `lib/screens/home_screen.dart`: Removed duplicate search bar, single row of 4 customizable shortcuts, single `Import` action sheet, flat `Recent` list.
-  - `lib/screens/tools_screen.dart`: Replaced chip rail & Pinned card list with open 3/2/4-column icon grid and `"Jump to"` section menu.
-- [x] **P3 — First-Use ToolGuide**:
-  - `lib/tools/tool_guide.dart`: Persistent once-per-tool contextual guidance, Skip/CTA, global disable, `"How to use"`, and `Settings → Help → Show tips again`.
-- [x] **P4 — Adaptive Export Sheet & Native Launch**:
-  - `lib/export_dialog.dart`: Adaptive bottom sheet (phones) / bounded panel (tablets), editable filename, format chips, KB/MB target size presets, on-demand `"Protect with password"` switch, aligned `Save to device` & `Share`.
-  - `lib/design/brand_mark.dart`, `lib/onboarding.dart`, Android `launch_background.xml`, iOS `LaunchScreen.storyboard`: `#151924` graphite launch background and folded-corner PDF mark.
+## Revision 03 Completed
+- [x] **Launch Straight into Home & Native Icon Splash**:
+  - `lib/main.dart`: Removed onboarding gate on startup; launches directly into `LockGate` -> `LibraryPage` with Retry on `StartupError`.
+  - `lib/lock.dart`: `#151924` lock screen displaying `assets/icon.png` without leaking file names/thumbnails.
+  - Android (`launch_background.xml`, `drawable-v21/launch_background.xml`, `values-v31/styles.xml`) & iOS (`LaunchImage.imageset`, `LaunchScreen.storyboard`): Centred app icon on `#151924`.
+- [x] **Shared Illustrated SVG Icon Family**:
+  - Declared `flutter_svg: ^2.5.1` in `pubspec.yaml`, created 34 original 2-tone SVG assets in `assets/icons/`, and added `lib/tools/tool_icon.dart` shared across Home, Tools, Search, and ToolGuide.
+- [x] **Home 2×4 Shortcuts & Grouped Recent Panel**:
+  - `lib/design/tokens.dart`: Revision 03 palette (`#0E111A` / `#F5F7FB`, `#1E2433` / `#FFFFFF`, `#242B3C` / `#E8EEF8`).
+  - `lib/screens/home_screen.dart`: Compact icon + `Home` title + Edit + Settings header; 2×4 illustrated shortcut circles with workflow deduplication (`resolveSecondaryHomeShortcuts`); grouped Recent panel (`22px` corners) with `BoxFit.contain` previews, plurals, Share + overflow, and empty state.
+- [x] **Illustrated Rounded Tools Catalogue**:
+  - `lib/screens/tools_screen.dart`: 3/2/4-column rounded tiles (`#1E2433` / `#FFFFFF`) with `ToolIcon`, equal row heights, `Jump to` navigation, and `Pin to Home` / `How to use`.
 - [x] **Verification**:
-  - `flutter analyze` on all 16 modified/new Dart targets: **0 issues**.
-  - `flutter test`: **10/10 tests passing** (including `ImportSessionPage` intermediate-frame test and `ToolGuide` persistence).
+  - `flutter analyze` on all modified/new targets: **0 issues**.
+  - `flutter test`: **13/13 tests passing**.

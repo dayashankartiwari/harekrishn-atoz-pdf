@@ -450,6 +450,19 @@ Future<List<File>> _prepare(
     return [f];
   }
 
+  // Fast path: reuse saved doc.pdf directly for ordinary unmodified PDF exports.
+  if (format == ExportFormat.pdf &&
+      password.isEmpty &&
+      (!d.hasMask || masked) &&
+      (!d.hasWatermark || watermark) &&
+      d.pdf.existsSync()) {
+    status.value = 'Preparing PDF…';
+    final tags = [if (tag.isNotEmpty) tag];
+    final out = File('${dir.path}/$safe${tags.isEmpty ? '' : ' (${tags.join(', ')})'}.pdf');
+    await d.pdf.copy(out.path);
+    return [out];
+  }
+
   final saves = Store.loadPages(d);
   final pages = <Uint8List>[];
   for (var i = 0; i < saves.length; i++) {

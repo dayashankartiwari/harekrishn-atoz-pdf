@@ -110,40 +110,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: AppSpace.s20),
 
-          _SectionLabel(t('scanDefaults')),
-          GlassSurface(
-            padding: const EdgeInsets.all(AppSpace.s16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(Icons.auto_awesome_outlined, color: tk.capture),
-                    const SizedBox(width: AppSpace.s12),
-                    Expanded(child: Text(t('lookTitle'), style: AppType.toolTitle(context))),
-                  ],
-                ),
-                const SizedBox(height: AppSpace.s12),
-                ValueListenableBuilder<bool>(
-                  valueListenable: freshLook,
-                  builder: (_, fresh, _) => SizedBox(
-                    width: double.infinity,
-                    child: SegmentedButton<bool>(
-                      showSelectedIcon: false,
-                      segments: [
-                        ButtonSegment(value: true, label: Text(t('fresh'))),
-                        ButtonSegment(value: false, label: Text(t('asIs'))),
-                      ],
-                      selected: {fresh},
-                      onSelectionChanged: (v) => setFreshLook(v.first),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: AppSpace.s20),
-
           _SectionLabel(t('extractTextTitle')),
           GlassSurface(
             child: ListTile(

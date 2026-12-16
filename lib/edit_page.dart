@@ -11,6 +11,7 @@ import 'package:signature/signature.dart';
 import 'camera_page.dart';
 import 'crop_flow.dart';
 import 'crop_page.dart';
+import 'design/progress_sheet.dart';
 import 'screens/import_session.dart';
 import 'export_dialog.dart';
 import 'imaging.dart';
@@ -141,7 +142,7 @@ class _EditPageState extends State<EditPage> {
   }
   int? _selOverlay;
   bool _busy = false;
-  bool _runOcr = true;
+  bool _runOcr = false; // OCR is opt-in ("Make PDF searchable") so ordinary saves are fast & crash-safe
   bool _filterAll = false; // default edits to this page; user can switch to All pages
   bool _filterMode = false;
   bool _showAdjust = false;
@@ -226,7 +227,7 @@ class _EditPageState extends State<EditPage> {
   Future<void> _addJpgs(Future<List<Uint8List>> Function() job) => _guard(() async {
         final jpgs = await job();
         if (jpgs.isEmpty) return;
-        await _load([for (final b in jpgs) PageSave(b, filter: widget.cleanLook ? PageFilter.clean : PageFilter.original)]);
+        await _load([for (final b in jpgs) PageSave(b, filter: PageFilter.original)]);
         setState(() => _sel = _pages.length - 1);
       });
 
@@ -717,38 +718,158 @@ class _EditPageState extends State<EditPage> {
     _addOverlay(await _pngOf(rec.endRecording(), 600, 80), 80 / 600, 0.5);
   }
 
-  Future<void> _save() => _guard(() async {
-        if (_pages.isEmpty) throw StateError('Add at least one page');
-        // Full size work happens once, here: turns, filter, then the items placed on the page.
-        final jpgs = <Uint8List>[];
-        final saves = <PageSave>[];
-        for (final p in _pages) {
-          p.base = await rotateTurns(p.base, p.turns);
-          p.turns = 0;
-          final full = await applyFilterAndAdjust(
-            p.base,
-            p.filter,
-            brightness: p.brightness,
-            contrast: p.contrast,
-          );
-          final jpg = await bakeOverlays(full, p.overlays);
-          jpgs.add(jpg);
-          saves.add(PageSave(jpg, base: p.base, filter: p.filter, overlays: p.overlays));
+  Future<void> _save() async {
+    if (_busy) return;
+    await _guard(() async {
+      if (_pages.isEmpty) throw StateError('Add at least one page');
+      final docName = _name.text.trim().isEmpty ? 'Scan' : _name.text.trim();
+      final docFolder = widget.doc?.folder ?? widget.folder;
+
+      final jpgs = <Uint8List>[];
+      final saves = <PageSave>[];
+      var pixelsChanged = widget.doc == null || _pages.length != widget.doc!.pages;
+      for (final p in _pages) {
+        if (p.turns != 0 ||
+            p.filter != PageFilter.original ||
+            p.brightness.abs() >= 0.005 ||
+            (p.contrast - 1.0).abs() >= 0.005 ||
+            p.overlays.isNotEmpty) {
+          pixelsChanged = true;
         }
-        final ocr = _runOcr ? await recognizePages(jpgs, _script) : null;
-        final doc = await Store.save(
-          existing: widget.doc,
-          name: _name.text.trim().isEmpty ? 'Scan' : _name.text.trim(),
-          folder: widget.doc?.folder ?? widget.folder,
+        p.base = p.turns == 0 ? p.base : await rotateTurns(p.base, p.turns);
+        p.turns = 0;
+        final full = await applyFilterAndAdjust(
+          p.base,
+          p.filter,
+          brightness: p.brightness,
+          contrast: p.contrast,
+        );
+        final jpg = p.overlays.isEmpty ? full : await bakeOverlays(full, p.overlays);
+        jpgs.add(jpg);
+        saves.add(PageSave(jpg, base: p.base, filter: p.filter, overlays: p.overlays));
+      }
+
+      // Reuse existing OCR only when editing an existing doc with no pixel/mask changes.
+      final existingOcr = (!pixelsChanged && widget.doc != null) ? Store.loadOcr(widget.doc!) : null;
+
+      // 1. Always persist the edited document safely BEFORE running optional OCR.
+      var savedDoc = await Store.save(
+        existing: widget.doc,
+        name: docName,
+        folder: docFolder,
+        pages: saves,
+        ocr: existingOcr,
+        text: existingOcr?.map((p) => p.text).join('\n\n') ?? '',
+      );
+
+      if (_runOcr) {
+        if (!mounted) return;
+        savedDoc = await _runOcrAndUpdate(savedDoc, docName, docFolder, saves, jpgs);
+      }
+
+      if (!mounted) return;
+      await exportDialog(context, savedDoc);
+      if (!mounted) return;
+      Navigator.pop(context, savedDoc);
+    });
+  }
+
+  Future<ScanDoc> _runOcrAndUpdate(
+    ScanDoc baseDoc,
+    String docName,
+    String docFolder,
+    List<PageSave> saves,
+    List<Uint8List> jpgs,
+  ) async {
+    while (mounted) {
+      final status = ValueNotifier<String>(
+        t('ocrProgress').replaceAll('{current}', '1').replaceAll('{total}', '${jpgs.length}'),
+      );
+      final progress = ValueNotifier<double?>(null);
+      var cancelled = false;
+
+      if (!mounted) break;
+      showModalBottomSheet<void>(
+        context: context,
+        isDismissible: false,
+        enableDrag: false,
+        backgroundColor: Colors.transparent,
+        builder: (_) => ValueListenableBuilder<String>(
+          valueListenable: status,
+          builder: (_, s, _) => ValueListenableBuilder<double?>(
+            valueListenable: progress,
+            builder: (_, pVal, _) => ProgressSheet(
+              title: t('makeSearchableTitle'),
+              status: s,
+              progress: pVal,
+              cancelLabel: t('cancel'),
+              onCancel: () {
+                cancelled = true;
+                if (mounted) Navigator.of(context, rootNavigator: true).pop();
+              },
+            ),
+          ),
+        ),
+      );
+
+      var sheetOpen = true;
+      void closeSheet() {
+        if (sheetOpen && !cancelled && mounted) {
+          Navigator.of(context, rootNavigator: true).pop();
+        }
+        sheetOpen = false;
+      }
+
+      try {
+        final ocr = await recognizePages(
+          jpgs,
+          _script,
+          onProgress: (cur, tot) {
+            status.value = t('ocrProgress')
+                .replaceAll('{current}', '$cur')
+                .replaceAll('{total}', '$tot');
+            progress.value = tot > 0 ? cur / tot : null;
+          },
+          isCancelled: () => cancelled,
+        );
+        closeSheet();
+        if (cancelled) return baseDoc;
+        return await Store.save(
+          existing: baseDoc,
+          name: docName,
+          folder: docFolder,
           pages: saves,
           ocr: ocr,
-          // Without OCR there is no text. Old text could still hold words that are now masked.
-          text: ocr?.map((p) => p.text).join('\n\n') ?? '',
+          text: ocr.map((p) => p.text).join('\n\n'),
         );
-        // The tick also puts a copy on the phone: the dialog offers Save to phone and Share.
-        if (mounted) await exportDialog(context, doc);
-        if (mounted) Navigator.pop(context, doc);
-      });
+      } catch (e) {
+        closeSheet();
+        if (cancelled || !mounted) return baseDoc;
+        final retry = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text(t('ocrFailedTitle')),
+            content: Text('$e'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(t('saveWithoutOcr')),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(t('retry')),
+              ),
+            ],
+          ),
+        );
+        if (retry != true) return baseDoc;
+      } finally {
+        status.dispose();
+        progress.dispose();
+      }
+    }
+    return baseDoc;
+  }
 
   static const _surface = Color(0xFF19212D);
   static const _accent = Color(0xFF86B5FF);
@@ -1305,7 +1426,8 @@ class _EditPageState extends State<EditPage> {
               ListTile(leading: const Icon(Icons.folder_open_outlined), title: Text(t('fromDrive')), onTap: () { Navigator.pop(ctx); _files(); }),
               const Divider(),
               SwitchListTile(
-                title: Text(t('ocrTitle')),
+                title: Text(t('makeSearchableTitle')),
+                subtitle: Text(t('makeSearchableSub')),
                 value: _runOcr,
                 onChanged: (v) {
                   setState(() => _runOcr = v);

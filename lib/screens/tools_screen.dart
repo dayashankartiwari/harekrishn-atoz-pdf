@@ -3,7 +3,16 @@ import 'package:material_ui/material_ui.dart';
 
 import '../design/tokens.dart';
 import '../l10n.dart';
+import '../tools/tool_icon.dart';
 import '../tools/tool_registry.dart';
+
+enum _ToolsSection {
+  create,
+  organise,
+  edit,
+  readAndConvert,
+  protect,
+}
 
 class ToolsScreen extends StatefulWidget {
   const ToolsScreen({
@@ -26,31 +35,34 @@ class ToolsScreen extends StatefulWidget {
 }
 
 class _ToolsScreenState extends State<ToolsScreen> {
-  final Map<ToolCategory, GlobalKey> _sectionKeys = {
-    for (final c in ToolCategory.values) c: GlobalKey(),
+  final Map<_ToolsSection, GlobalKey> _sectionKeys = {
+    for (final s in _ToolsSection.values) s: GlobalKey(),
   };
 
-  /// Order matching Revision 02: Create, Organise, Edit, Read and convert, Protect.
-  static const _orderedCategories = [
-    ToolCategory.scan,
-    ToolCategory.organise,
-    ToolCategory.edit,
-    ToolCategory.text,
-    ToolCategory.convert,
-    ToolCategory.protect,
-  ];
-
-  String _categoryLabel(ToolCategory cat) => switch (cat) {
-        ToolCategory.scan => t('secCreate'),
-        ToolCategory.organise => t('catOrganise'),
-        ToolCategory.edit => t('edit'),
-        ToolCategory.text => t('secReadAndConvert'),
-        ToolCategory.convert => t('convert'),
-        ToolCategory.protect => t('catProtect'),
+  String _sectionLabel(_ToolsSection sec) => switch (sec) {
+        _ToolsSection.create => t('secCreate'),
+        _ToolsSection.organise => t('catOrganise'),
+        _ToolsSection.edit => t('edit'),
+        _ToolsSection.readAndConvert => t('secReadAndConvert'),
+        _ToolsSection.protect => t('catProtect'),
       };
 
-  void _jumpTo(ToolCategory cat) {
-    final ctx = _sectionKeys[cat]?.currentContext;
+  List<ToolSpec> _toolsFor(_ToolsSection sec) => switch (sec) {
+        _ToolsSection.create =>
+          allTools.where((t) => t.category == ToolCategory.scan).toList(),
+        _ToolsSection.organise =>
+          allTools.where((t) => t.category == ToolCategory.organise).toList(),
+        _ToolsSection.edit =>
+          allTools.where((t) => t.category == ToolCategory.edit).toList(),
+        _ToolsSection.readAndConvert => allTools
+            .where((t) => t.category == ToolCategory.text || t.category == ToolCategory.convert)
+            .toList(),
+        _ToolsSection.protect =>
+          allTools.where((t) => t.category == ToolCategory.protect).toList(),
+      };
+
+  void _jumpTo(_ToolsSection sec) {
+    final ctx = _sectionKeys[sec]?.currentContext;
     if (ctx != null) {
       Scrollable.ensureVisible(
         ctx,
@@ -97,7 +109,7 @@ class _ToolsScreenState extends State<ToolsScreen> {
   Widget build(BuildContext context) {
     final tk = AppTokens.of(context);
     final w = MediaQuery.sizeOf(context).width;
-    final margin = pageHorizontalMargin(w);
+    final margin = w < 360 ? 14.0 : 16.0;
     final textScale = MediaQuery.textScalerOf(context).scale(1.0);
     final cols = w >= 760
         ? 4
@@ -105,12 +117,17 @@ class _ToolsScreenState extends State<ToolsScreen> {
             ? 2
             : 3;
 
+    final nonEmptySections = [
+      for (final sec in _ToolsSection.values)
+        if (_toolsFor(sec).isNotEmpty) sec,
+    ];
+
     return SafeArea(
       bottom: false,
       child: Column(
         children: [
           Padding(
-            padding: EdgeInsets.fromLTRB(margin, AppSpace.s12, margin, AppSpace.s8),
+            padding: EdgeInsets.fromLTRB(margin, 12, margin, 8),
             child: Row(
               children: [
                 Expanded(
@@ -118,14 +135,17 @@ class _ToolsScreenState extends State<ToolsScreen> {
                     t('toolsTab'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: AppType.pageTitle(context),
+                    style: AppType.pageTitle(context).copyWith(
+                      fontSize: 26,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
-                PopupMenuButton<ToolCategory>(
+                PopupMenuButton<_ToolsSection>(
                   onSelected: _jumpTo,
                   itemBuilder: (_) => [
-                    for (final cat in _orderedCategories)
-                      PopupMenuItem(value: cat, child: Text(_categoryLabel(cat))),
+                    for (final sec in nonEmptySections)
+                      PopupMenuItem(value: sec, child: Text(_sectionLabel(sec))),
                   ],
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -134,7 +154,10 @@ class _ToolsScreenState extends State<ToolsScreen> {
                       children: [
                         Text(
                           t('jumpTo'),
-                          style: AppType.body(context).copyWith(color: tk.primary, fontWeight: FontWeight.w500),
+                          style: AppType.body(context).copyWith(
+                            color: tk.primary,
+                            fontWeight: FontWeight.w500,
+                          ),
                         ),
                         const SizedBox(width: 4),
                         Icon(Icons.expand_more_rounded, size: 18, color: tk.primary),
@@ -147,19 +170,25 @@ class _ToolsScreenState extends State<ToolsScreen> {
           ),
           Expanded(
             child: ListView(
-              padding: EdgeInsets.fromLTRB(margin, AppSpace.s8, margin, widget.bottomClearance),
+              padding: EdgeInsets.fromLTRB(margin, 6, margin, widget.bottomClearance),
               children: [
-                for (var sIdx = 0; sIdx < _orderedCategories.length; sIdx++) ...[
+                for (var sIdx = 0; sIdx < nonEmptySections.length; sIdx++) ...[
                   () {
-                    final cat = _orderedCategories[sIdx];
-                    final tools = allTools.where((tool) => tool.category == cat).toList();
+                    final sec = nonEmptySections[sIdx];
+                    final tools = _toolsFor(sec);
                     return Column(
-                      key: _sectionKeys[cat],
+                      key: _sectionKeys[sec],
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(_categoryLabel(cat), style: AppType.section(context)),
-                        const SizedBox(height: AppSpace.s12),
-                        _OpenIconGrid(
+                        Text(
+                          _sectionLabel(sec),
+                          style: AppType.section(context).copyWith(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        _RoundedToolGrid(
                           tools: tools,
                           columns: cols,
                           onTap: (tool) {
@@ -174,8 +203,7 @@ class _ToolsScreenState extends State<ToolsScreen> {
                       ],
                     );
                   }(),
-                  if (sIdx + 1 < _orderedCategories.length)
-                    const SizedBox(height: AppSpace.s24),
+                  if (sIdx + 1 < nonEmptySections.length) const SizedBox(height: 22),
                 ],
               ],
             ),
@@ -186,8 +214,8 @@ class _ToolsScreenState extends State<ToolsScreen> {
   }
 }
 
-class _OpenIconGrid extends StatelessWidget {
-  const _OpenIconGrid({
+class _RoundedToolGrid extends StatelessWidget {
+  const _RoundedToolGrid({
     required this.tools,
     required this.columns,
     required this.onTap,
@@ -201,31 +229,30 @@ class _OpenIconGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tk = AppTokens.of(context);
+    const gutter = 11.0;
     final rows = <Widget>[];
     for (var i = 0; i < tools.length; i += columns) {
-      final rowChildren = <Widget>[];
-      for (var c = 0; c < columns; c++) {
-        final idx = i + c;
-        rowChildren.add(
-          Expanded(
-            child: idx < tools.length
-                ? _ToolGridCell(
-                    tool: tools[idx],
-                    color: tools[idx].resolveColor(tk),
-                    onTap: () => onTap(tools[idx]),
-                    onLongPress: () => onLongPress(tools[idx]),
-                  )
-                : const SizedBox.shrink(),
-          ),
-        );
-      }
       rows.add(
         Padding(
-          padding: EdgeInsets.only(bottom: i + columns < tools.length ? AppSpace.s16 : 0),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: rowChildren,
+          padding: EdgeInsets.only(bottom: i + columns < tools.length ? gutter : 0),
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var c = 0; c < columns; c++) ...[
+                  Expanded(
+                    child: i + c < tools.length
+                        ? _RoundedToolTile(
+                            tool: tools[i + c],
+                            onTap: () => onTap(tools[i + c]),
+                            onLongPress: () => onLongPress(tools[i + c]),
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+                  if (c + 1 < columns) const SizedBox(width: gutter),
+                ],
+              ],
+            ),
           ),
         ),
       );
@@ -234,57 +261,82 @@ class _OpenIconGrid extends StatelessWidget {
   }
 }
 
-class _ToolGridCell extends StatelessWidget {
-  const _ToolGridCell({
+class _RoundedToolTile extends StatefulWidget {
+  const _RoundedToolTile({
     required this.tool,
-    required this.color,
     required this.onTap,
     required this.onLongPress,
   });
 
   final ToolSpec tool;
-  final Color color;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
 
   @override
+  State<_RoundedToolTile> createState() => _RoundedToolTileState();
+}
+
+class _RoundedToolTileState extends State<_RoundedToolTile> {
+  bool _pressed = false;
+
+  @override
   Widget build(BuildContext context) {
     final tk = AppTokens.of(context);
-    return InkWell(
-      onTap: onTap,
-      onLongPress: onLongPress,
-      borderRadius: BorderRadius.circular(14),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 84),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(14),
+    final reduce = shouldReduceMotion(context);
+    final label = t(widget.tool.titleKey);
+
+    Widget card = Container(
+      decoration: BoxDecoration(
+        color: tk.panel,
+        borderRadius: BorderRadius.circular(17),
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: widget.onTap,
+          onLongPress: widget.onLongPress,
+          onHighlightChanged: (v) {
+            if (_pressed != v && mounted) setState(() => _pressed = v);
+          },
+          borderRadius: BorderRadius.circular(17),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                ToolIcon(toolId: widget.tool.id, size: 38),
+                const SizedBox(height: 10),
+                Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: tk.textPrimary,
+                    fontSize: 13,
+                    height: 1.25,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
-                child: Icon(tool.icon, size: 24, color: color),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                t(tool.titleKey),
-                textAlign: TextAlign.center,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: AppType.metadata(context).copyWith(
-                  color: tk.textPrimary,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
+    );
+
+    if (!reduce) {
+      card = AnimatedScale(
+        scale: _pressed ? 0.96 : 1.0,
+        duration: const Duration(milliseconds: 90),
+        child: card,
+      );
+    }
+
+    return Semantics(
+      button: true,
+      label: label,
+      child: card,
     );
   }
 }

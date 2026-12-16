@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../design/tokens.dart';
 import '../l10n.dart';
+import 'tool_icon.dart';
 
 const _seenKey = 'tool_guides_seen_v1';
 const _disabledKey = 'tool_guides_disabled';
@@ -143,10 +144,10 @@ Future<bool> maybeShowToolGuide(
                         width: 44,
                         height: 44,
                         decoration: BoxDecoration(
-                          color: accentColor.withValues(alpha: 0.14),
+                          color: tk.raised,
                           borderRadius: BorderRadius.circular(12),
                         ),
-                        child: Icon(icon, size: 24, color: accentColor),
+                        child: Center(child: ToolIcon(toolId: toolId, size: 28)),
                       ),
                       const SizedBox(width: AppSpace.s12),
                       Expanded(child: Text(title, style: AppType.section(ctx))),

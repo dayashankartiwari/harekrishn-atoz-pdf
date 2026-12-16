@@ -7,7 +7,7 @@ import 'design/tokens.dart';
 import 'l10n.dart';
 import 'library_page.dart';
 import 'lock.dart';
-import 'onboarding.dart';
+import 'onboarding.dart' show appTheme, freshLook, lookKey, themeKey, langKey;
 import 'store.dart';
 import 'ui.dart';
 
@@ -18,6 +18,10 @@ const _bootKey = 'boot_step';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await _bootApp();
+}
+
+Future<void> _bootApp() async {
   try {
     final prefs = await SharedPreferences.getInstance();
     lastStartStoppedAt = prefs.getString(_bootKey);
@@ -37,39 +41,51 @@ Future<void> main() async {
     runApp(HarekrishnApp(prefs: prefs));
     WidgetsBinding.instance.addPostFrameCallback((_) => prefs.remove(_bootKey));
   } catch (e, s) {
-    runApp(StartupError('$e\n\n$s'));
+    runApp(StartupError('$e\n\n$s', onRetry: _bootApp));
   }
 }
 
 /// Shown instead of a blank screen when the app cannot start.
 class StartupError extends StatelessWidget {
-  const StartupError(this.text, {super.key});
+  const StartupError(this.text, {super.key, this.onRetry});
 
   final String text;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) => MaterialApp(
+        debugShowCheckedModeBanner: false,
         home: Scaffold(
-          appBar: AppBar(title: const Text('Could not start')),
+          backgroundColor: const Color(0xFF151924),
+          appBar: AppBar(
+            backgroundColor: const Color(0xFF151924),
+            foregroundColor: const Color(0xFFF4F6FC),
+            title: const Text('Could not start'),
+          ),
           body: SingleChildScrollView(
             padding: const EdgeInsets.all(16),
-            child: SelectableText('Please send a screenshot of this to the developer.\n\n$text'),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (onRetry != null) ...[
+                  FilledButton(onPressed: onRetry, child: const Text('Retry')),
+                  const SizedBox(height: 16),
+                ],
+                SelectableText(
+                  text,
+                  style: const TextStyle(color: Color(0xFFB4BED1)),
+                ),
+              ],
+            ),
           ),
         ),
       );
 }
 
-class HarekrishnApp extends StatefulWidget {
+class HarekrishnApp extends StatelessWidget {
   const HarekrishnApp({super.key, required this.prefs});
 
   final SharedPreferences prefs;
-
-  @override
-  State<HarekrishnApp> createState() => _HarekrishnAppState();
-}
-
-class _HarekrishnAppState extends State<HarekrishnApp> {
-  late bool _welcomed = widget.prefs.getBool(welcomedKey) ?? false;
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<String>(
@@ -89,9 +105,7 @@ class _HarekrishnAppState extends State<HarekrishnApp> {
               themeMode: mode,
               // Keeps every screen clear of the phone's back/home bar at the bottom once.
               builder: (context, child) => GlassBackground(child: SafeArea(top: false, child: child!)),
-              home: _welcomed
-                  ? LockGate(prefs: widget.prefs, child: const LibraryPage())
-                  : Onboarding(onDone: () => setState(() => _welcomed = true)),
+              home: LockGate(prefs: prefs, child: const LibraryPage()),
             ),
           ),
         ),

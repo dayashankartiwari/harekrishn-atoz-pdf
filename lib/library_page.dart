@@ -14,7 +14,6 @@ import 'l10n.dart';
 import 'lock.dart';
 import 'main.dart' show lastStartStoppedAt;
 import 'math_page.dart';
-import 'onboarding.dart';
 import 'pdf_builder.dart';
 import 'pickers.dart';
 import 'qr_page.dart';
@@ -149,7 +148,7 @@ class _LibraryPageState extends State<LibraryPage> {
         pageBuilder: (_, _, _) => ImportSessionPage(
           loadImages: loadImages,
           folder: _folder,
-          cleanLook: freshLook.value,
+          cleanLook: false,
           skipCrop: skipCrop,
         ),
         transitionsBuilder: (_, anim, _, child) => FadeTransition(opacity: anim, child: child),
@@ -327,6 +326,8 @@ class _LibraryPageState extends State<LibraryPage> {
         } else {
           await Store.setLocked(d, !d.locked);
         }
+      case 'fav':
+        await _toggleFavourite(d);
       case 'edit':
         await _openEditor(doc: d);
       case 'word':
@@ -387,6 +388,7 @@ class _LibraryPageState extends State<LibraryPage> {
   Widget _docMenuBuilder(ScanDoc d) => PopupMenuButton<String>(
         onSelected: (a) => _menu(a, d),
         itemBuilder: (_) => [
+          PopupMenuItem(value: 'fav', child: Text(d.favourite ? t('unfavourite') : t('favouriteAction'))),
           PopupMenuItem(value: 'edit', child: Text(t('editPages'))),
           PopupMenuItem(value: 'word', child: Text(t('wordEditor'))),
           PopupMenuItem(value: 'share', child: Text(t('shareBtn'))),
@@ -680,14 +682,16 @@ class _LibraryPageState extends State<LibraryPage> {
           quickToolIds: _quickToolIds,
           bottomClearance: clearance,
           onOpenSettings: _openSettings,
+          onOpenTools: () => _selectTab(2),
+          onViewAllFiles: () => _selectTab(1),
           onRunTool: _runTool,
           onEditQuickTools: _editQuickTools,
-          onImportPhotos: _fromGallery,
-          onImportFiles: _fromFiles,
-          onScan: _scan,
-          onViewAllFiles: () => _selectTab(1),
+          onShareDoc: (d) async {
+            if (!await _allowed(d, 'Share ${d.name}')) return;
+            if (!context.mounted) return;
+            await exportDialog(context, d);
+          },
           onOpenDoc: (d) => _openDoc(d),
-          onToggleFavourite: _toggleFavourite,
           docMenuBuilder: _docMenuBuilder,
         ),
       1 => FilesScreen(

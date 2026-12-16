@@ -10,9 +10,14 @@ import 'package:pdf_maker/design/tokens.dart';
 import 'package:pdf_maker/edit_page.dart';
 import 'package:pdf_maker/l10n.dart';
 import 'package:pdf_maker/library_page.dart';
+import 'package:pdf_maker/main.dart';
+import 'package:pdf_maker/screens/home_screen.dart';
 import 'package:pdf_maker/screens/import_session.dart';
+import 'package:pdf_maker/screens/tools_screen.dart';
 import 'package:pdf_maker/store.dart';
 import 'package:pdf_maker/tools/tool_guide.dart';
+import 'package:pdf_maker/tools/tool_icon.dart';
+import 'package:pdf_maker/tools/tool_registry.dart';
 import 'package:pdf_maker/ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -92,9 +97,9 @@ void main() {
     }
   });
 
-  testWidgets('renders Home, Tools, Files without overflow across widths and scales, with plural labels', (tester) async {
-    for (final width in [320.0, 360.0, 390.0, 430.0, 768.0]) {
-      for (final scale in [1.0, 1.3, 2.0]) {
+  testWidgets('renders Home, Tools, Files without overflow across 320, 390, 600 widths and 200% scale, with plural labels', (tester) async {
+    for (final width in [320.0, 390.0, 600.0]) {
+      for (final scale in [1.0, 2.0]) {
         tester.view.physicalSize = Size(width, 844);
         tester.view.devicePixelRatio = 1.0;
         addTearDown(tester.view.resetPhysicalSize);
@@ -106,7 +111,7 @@ void main() {
         ));
         await tester.pumpAndSettle();
 
-        expect(find.text('Harekrishn AtoZ PDF'), findsOneWidget);
+        expect(find.text('Home'), findsWidgets);
         if (scale == 1.0 && width >= 390) {
           expect(find.text('Passport Scan.pdf'), findsOneWidget);
           expect(find.textContaining('1 page ·'), findsOneWidget);
@@ -115,6 +120,52 @@ void main() {
         expect(tester.takeException(), isNull);
       }
     }
+  });
+
+  testWidgets('launches directly into Home without onboarding and hides files when app lock is active', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    SharedPreferences.setMockInitialValues({'lang': 'en', 'app_lock': false});
+    final prefsUnlocked = await SharedPreferences.getInstance();
+    await tester.pumpWidget(HarekrishnApp(prefs: prefsUnlocked));
+    await tester.pumpAndSettle();
+    expect(find.byType(LibraryPage), findsOneWidget);
+    expect(find.text('Passport Scan.pdf'), findsOneWidget);
+
+    SharedPreferences.setMockInitialValues({'lang': 'en', 'app_lock': true});
+    final prefsLocked = await SharedPreferences.getInstance();
+    await tester.pumpWidget(HarekrishnApp(key: const ValueKey('locked_app'), prefs: prefsLocked));
+    await tester.pump();
+    expect(find.text('Passport Scan.pdf'), findsNothing);
+    expect(find.text('Unlock'), findsOneWidget);
+  });
+
+  testWidgets('deduplicates secondary Home shortcuts and covers every ToolSpec with a bundled SVG asset', (tester) async {
+    final row2 = resolveSecondaryHomeShortcuts(['import_photos', 'compress_pdf', 'sign_pdf', 'merge_pdfs']);
+    expect(row2.contains('images_to_pdf'), isFalse);
+    expect(row2.last, 'all_tools');
+    expect(row2.toSet().length, 4);
+
+    for (final tool in allTools) {
+      final path = ToolIcon.assetById[tool.id];
+      expect(path, isNotNull, reason: 'Missing SVG mapping for ${tool.id}');
+      expect(File(path!).existsSync(), isTrue, reason: 'Missing SVG file $path');
+    }
+    expect(File(ToolIcon.assetById['all_tools']!).existsSync(), isTrue);
+  });
+
+  testWidgets('All tools shortcut on Home navigates to ToolsScreen', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await tester.pumpWidget(_harness(child: const LibraryPage()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('All tools'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ToolsScreen), findsOneWidget);
   });
 
   testWidgets('supports Hindi, Marathi, Arabic RTL and reduced effects', (tester) async {

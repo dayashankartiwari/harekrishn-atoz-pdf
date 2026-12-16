@@ -6,9 +6,9 @@ import '../design/document_row.dart';
 import '../design/empty_state.dart';
 import '../design/glass_surface.dart';
 import '../design/tokens.dart';
-import '../design/tool_row.dart';
 import '../l10n.dart';
 import '../store.dart';
+import '../tools/tool_icon.dart';
 import '../tools/tool_registry.dart';
 
 class SearchScreen extends StatefulWidget {
@@ -165,16 +165,16 @@ class _SearchScreenState extends State<SearchScreen> {
               child: Column(
                 children: [
                   for (var i = 0; i < _toolHits.length; i++) ...[
-                    ToolRow(
-                      icon: _toolHits[i].icon,
-                      title: t(_toolHits[i].titleKey),
-                      subtitle: t(_toolHits[i].subtitleKey),
-                      roleColor: _toolHits[i].resolveColor(tk),
+                    ListTile(
+                      leading: ToolIcon(toolId: _toolHits[i].id, size: 30),
+                      title: Text(t(_toolHits[i].titleKey), style: AppType.toolTitle(context)),
+                      subtitle: Text(t(_toolHits[i].subtitleKey), style: AppType.metadata(context)),
+                      trailing: Icon(Icons.chevron_right_rounded, size: 20, color: tk.textSupporting),
                       onTap: () => widget.onRunTool(_toolHits[i]),
                     ),
                     if (i + 1 < _toolHits.length)
                       Padding(
-                        padding: const EdgeInsetsDirectional.only(start: 70, end: 14),
+                        padding: const EdgeInsetsDirectional.only(start: 62, end: 14),
                         child: Divider(height: 1, color: tk.divider.withValues(alpha: 0.55)),
                       ),
                   ],
