@@ -1,0 +1,240 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../design/glass_surface.dart';
+import '../design/tokens.dart';
+import '../l10n.dart';
+import '../lock.dart';
+import '../ocr.dart';
+import '../onboarding.dart';
+import '../tools/tool_guide.dart';
+
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({
+    super.key,
+    required this.onNewFolder,
+    required this.bottomClearance,
+  });
+
+  final VoidCallback onNewFolder;
+  final double bottomClearance;
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  OcrScript _ocrScript = OcrScript.latin;
+
+  @override
+  void initState() {
+    super.initState();
+    loadOcrScript().then((s) {
+      if (mounted) setState(() => _ocrScript = s);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tk = AppTokens.of(context);
+    final margin = pageHorizontalMargin(MediaQuery.sizeOf(context).width);
+
+    return Scaffold(
+      appBar: AppBar(title: Text(t('settings'))),
+      body: ListView(
+        padding: EdgeInsets.fromLTRB(margin, AppSpace.s8, margin, widget.bottomClearance),
+        children: [
+          _SectionLabel(t('appearance')),
+          GlassSurface(
+            padding: const EdgeInsets.all(AppSpace.s16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.palette_outlined, color: tk.primary),
+                    const SizedBox(width: AppSpace.s12),
+                    Text(t('theme'), style: AppType.toolTitle(context)),
+                  ],
+                ),
+                const SizedBox(height: AppSpace.s12),
+                ValueListenableBuilder<ThemeMode>(
+                  valueListenable: appTheme,
+                  builder: (_, mode, _) => SizedBox(
+                    width: double.infinity,
+                    child: SegmentedButton<ThemeMode>(
+                      showSelectedIcon: false,
+                      segments: [
+                        ButtonSegment(value: ThemeMode.system, label: Text(t('system'))),
+                        ButtonSegment(value: ThemeMode.light, label: Text(t('light'))),
+                        ButtonSegment(value: ThemeMode.dark, label: Text(t('dark'))),
+                      ],
+                      selected: {mode},
+                      onSelectionChanged: (v) => setTheme(v.first),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AppSpace.s12),
+                Divider(color: tk.divider.withValues(alpha: 0.55)),
+                ValueListenableBuilder<bool>(
+                  valueListenable: reducedEffects,
+                  builder: (_, reduced, _) => SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(t('reducedEffects'), style: AppType.body(context)),
+                    subtitle: Text(t('reducedEffectsSub'), style: AppType.metadata(context)),
+                    value: reduced,
+                    onChanged: setReducedEffects,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpace.s20),
+
+          _SectionLabel(t('language')),
+          GlassSurface(
+            child: ListTile(
+              leading: Icon(Icons.translate_rounded, color: tk.ocr),
+              title: Text(t('language'), style: AppType.toolTitle(context)),
+              subtitle: Text(langs[appLang.value] ?? 'English', style: AppType.metadata(context)),
+              trailing: Icon(Icons.chevron_right_rounded, color: tk.textSupporting),
+              onTap: () => showDialog<void>(
+                context: context,
+                builder: (ctx) => Dialog(
+                  child: SizedBox(
+                    height: 480,
+                    child: LanguageList(onPicked: () => Navigator.pop(ctx)),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpace.s20),
+
+          _SectionLabel(t('scanDefaults')),
+          GlassSurface(
+            padding: const EdgeInsets.all(AppSpace.s16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.auto_awesome_outlined, color: tk.capture),
+                    const SizedBox(width: AppSpace.s12),
+                    Expanded(child: Text(t('lookTitle'), style: AppType.toolTitle(context))),
+                  ],
+                ),
+                const SizedBox(height: AppSpace.s12),
+                ValueListenableBuilder<bool>(
+                  valueListenable: freshLook,
+                  builder: (_, fresh, _) => SizedBox(
+                    width: double.infinity,
+                    child: SegmentedButton<bool>(
+                      showSelectedIcon: false,
+                      segments: [
+                        ButtonSegment(value: true, label: Text(t('fresh'))),
+                        ButtonSegment(value: false, label: Text(t('asIs'))),
+                      ],
+                      selected: {fresh},
+                      onSelectionChanged: (v) => setFreshLook(v.first),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpace.s20),
+
+          _SectionLabel(t('extractTextTitle')),
+          GlassSurface(
+            child: ListTile(
+              leading: Icon(Icons.description_outlined, color: tk.ocr),
+              title: Text(t('ocrScriptTitle'), style: AppType.toolTitle(context)),
+              subtitle: Text(_ocrScript.label, style: AppType.metadata(context)),
+              trailing: Icon(Icons.chevron_right_rounded, color: tk.textSupporting),
+              onTap: () => showModalBottomSheet<void>(
+                context: context,
+                showDragHandle: true,
+                builder: (ctx) => SafeArea(
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      for (final s in OcrScript.values)
+                        ListTile(
+                          title: Text(s.label),
+                          trailing: _ocrScript == s ? Icon(Icons.check_rounded, color: tk.primary) : null,
+                          onTap: () async {
+                            await saveOcrScript(s);
+                            if (mounted) setState(() => _ocrScript = s);
+                            if (ctx.mounted) Navigator.pop(ctx);
+                          },
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpace.s20),
+
+          _SectionLabel(t('privacy')),
+          GlassSurface(
+            child: Column(
+              children: [
+                ListTile(
+                  leading: Icon(Icons.lock_outline_rounded, color: tk.protect),
+                  title: Text(t('appLock'), style: AppType.toolTitle(context)),
+                  trailing: const AppLockSwitch(),
+                ),
+                Divider(height: 1, color: tk.divider.withValues(alpha: 0.55)),
+                ListTile(
+                  leading: Icon(Icons.create_new_folder_outlined, color: tk.primary),
+                  title: Text(t('newFolder'), style: AppType.toolTitle(context)),
+                  trailing: Icon(Icons.chevron_right_rounded, color: tk.textSupporting),
+                  onTap: widget.onNewFolder,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpace.s20),
+
+          _SectionLabel(t('helpSection')),
+          GlassSurface(
+            child: ListTile(
+              leading: Icon(Icons.help_outline_rounded, color: tk.primary),
+              title: Text(t('showTipsAgain'), style: AppType.toolTitle(context)),
+              onTap: () async {
+                await resetAllToolGuides();
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(t('tipsResetMsg'))),
+                  );
+                }
+              },
+            ),
+          ),
+          const SizedBox(height: AppSpace.s20),
+
+          GlassSurface(
+            child: ListTile(
+              leading: Icon(Icons.info_outline_rounded, color: tk.textSupporting),
+              title: const Text('Harekrishn AtoZ PDF'),
+              subtitle: Text('Version 1.0.12', style: AppType.metadata(context)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SectionLabel extends StatelessWidget {
+  const _SectionLabel(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: AppSpace.s8),
+        child: Text(text, style: AppType.section(context)),
+      );
+}

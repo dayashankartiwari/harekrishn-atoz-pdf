@@ -1,12 +1,15 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'design/document_row.dart';
+import 'design/progress_sheet.dart';
+import 'design/tokens.dart';
 import 'imaging.dart';
 import 'l10n.dart';
 import 'pdf_builder.dart';
@@ -37,123 +40,349 @@ const _attempts = [(1.0, 92), (1.0, 85), (1.0, 78), (0.85, 75), (0.7, 70), (0.55
 /// Share a document (WhatsApp, Gmail, Drive and so on) or save it on the phone, as PDF
 /// (optionally smaller and password protected), pictures, or text. Masked or unmasked
 /// copy when the document has mask boxes. The library copy is never changed.
+enum _SizeUnit { kb, mb }
+
 Future<void> exportDialog(BuildContext context, ScanDoc d, {ExportFormat format = ExportFormat.pdf}) async {
   var masked = true;
   var watermark = true;
+  var protectWithPassword = false;
+  var unit = _SizeUnit.kb;
+  final nameCtrl = TextEditingController(text: d.name);
   final pw1 = TextEditingController(), pw2 = TextEditingController();
-  final size = TextEditingController(text: '1');
-  final action = await showDialog<_Action>(
-    context: context,
-    builder: (_) => StatefulBuilder(
-      builder: (ctx, set) => AlertDialog(
-        title: Text(t('shareTitle')),
-        content: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            DropdownButton<ExportFormat>(
-              isExpanded: true,
-              value: format,
-              items: [for (final f in ExportFormat.values) DropdownMenuItem(value: f, child: Text(f.label))],
-              onChanged: (v) => set(() => format = v!),
+  final size = TextEditingController(text: '500');
+  final origSize = formatBytes(d.pdfSizeBytes);
+  final isTablet = MediaQuery.sizeOf(context).width >= 760;
+
+  Widget buildSheetBody(BuildContext ctx, void Function(void Function()) set) {
+    final tk = AppTokens.of(ctx);
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          AppSpace.s20,
+          AppSpace.s8,
+          AppSpace.s20,
+          AppSpace.s20 + MediaQuery.viewInsetsOf(ctx).bottom,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(child: Text(t('exportTitle'), style: AppType.section(ctx))),
+                IconButton(
+                  tooltip: t('close'),
+                  icon: const Icon(Icons.close_rounded),
+                  onPressed: () => Navigator.pop(ctx),
+                ),
+              ],
             ),
+            const SizedBox(height: AppSpace.s8),
+
+            // Document summary row with thumbnail, editable filename, page count & size
+            Row(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Container(
+                    width: 40,
+                    height: 52,
+                    color: tk.raised,
+                    child: d.locked
+                        ? Icon(Icons.lock_outline_rounded, size: 18, color: tk.protect)
+                        : (d.thumb.existsSync()
+                            ? Image.file(d.thumb, fit: BoxFit.cover, cacheWidth: 100)
+                            : Icon(Icons.description_outlined, color: tk.textSupporting)),
+                  ),
+                ),
+                const SizedBox(width: AppSpace.s12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      TextField(
+                        controller: nameCtrl,
+                        style: AppType.toolTitle(ctx),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          hintText: t('name'),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        [
+                          formatPagesCount(d.pages),
+                          if (origSize.isNotEmpty) origSize,
+                        ].join(' · '),
+                        style: AppType.metadata(ctx),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpace.s16),
+
+            // Format selector
+            Text(t('formatLabel'), style: AppType.metadata(ctx)),
+            const SizedBox(height: AppSpace.s8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final f in ExportFormat.values)
+                  ChoiceChip(
+                    label: Text(f.label),
+                    selected: format == f,
+                    onSelected: (_) => set(() => format = f),
+                  ),
+              ],
+            ),
+
             if (format == ExportFormat.pdfSmall) ...[
-              Wrap(spacing: 8, children: [
-                for (final mb in ['10', '5', '2', '1'])
-                  ActionChip(label: Text('$mb MB'), onPressed: () => set(() => size.text = mb)),
-              ]),
-              TextField(
-                  controller: size,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  decoration: InputDecoration(labelText: t('maxSize'))),
+              const SizedBox(height: AppSpace.s16),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final preset in [
+                    (100, _SizeUnit.kb, '100 KB'),
+                    (200, _SizeUnit.kb, '200 KB'),
+                    (500, _SizeUnit.kb, '500 KB'),
+                    (1, _SizeUnit.mb, '1 MB'),
+                    (2, _SizeUnit.mb, '2 MB'),
+                    (5, _SizeUnit.mb, '5 MB'),
+                    (10, _SizeUnit.mb, '10 MB'),
+                  ])
+                    ActionChip(
+                      label: Text(preset.$3),
+                      onPressed: () => set(() {
+                        unit = preset.$2;
+                        size.text = '${preset.$1}';
+                      }),
+                    ),
+                ],
+              ),
+              const SizedBox(height: AppSpace.s8),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: size,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: InputDecoration(
+                        labelText: '${t('compressPdfTitle')} (${unit == _SizeUnit.kb ? 'KB' : 'MB'})',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpace.s8),
+                  SegmentedButton<_SizeUnit>(
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment(value: _SizeUnit.kb, label: Text('KB')),
+                      ButtonSegment(value: _SizeUnit.mb, label: Text('MB')),
+                    ],
+                    selected: {unit},
+                    onSelectionChanged: (v) => set(() => unit = v.first),
+                  ),
+                ],
+              ),
             ],
-            if (d.hasMask && format != ExportFormat.txt)
+
+            if (d.hasMask && format != ExportFormat.txt) ...[
+              const SizedBox(height: AppSpace.s12),
               RadioGroup<bool>(
                 groupValue: masked,
                 onChanged: (v) => set(() => masked = v!),
-                child: Column(children: [
-                  RadioListTile<bool>(
-                      value: true, title: Text(t('masked')), subtitle: Text(t('maskedSub'))),
-                  RadioListTile<bool>(value: false, title: Text(t('unmasked')), subtitle: Text(t('unmaskedSub'))),
-                ]),
+                child: Column(
+                  children: [
+                    RadioListTile<bool>(
+                      contentPadding: EdgeInsets.zero,
+                      value: true,
+                      title: Text(t('masked')),
+                      subtitle: Text(t('maskedSub')),
+                    ),
+                    RadioListTile<bool>(
+                      contentPadding: EdgeInsets.zero,
+                      value: false,
+                      title: Text(t('unmasked')),
+                      subtitle: Text(t('unmaskedSub')),
+                    ),
+                  ],
+                ),
               ),
+            ],
+
             if (d.hasWatermark && format != ExportFormat.txt)
-              CheckboxListTile(
-                  title: Text(t('includeWatermark')),
-                  value: watermark,
-                  onChanged: (v) => set(() => watermark = v!)),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(t('includeWatermark')),
+                value: watermark,
+                onChanged: (v) => set(() => watermark = v),
+              ),
+
             if (format.isPdf) ...[
-              TextField(
+              const SizedBox(height: AppSpace.s8),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                secondary: const Icon(Icons.lock_outline_rounded),
+                title: Text(t('protectWithPassword')),
+                value: protectWithPassword,
+                onChanged: (v) => set(() {
+                  protectWithPassword = v;
+                  if (!v) {
+                    pw1.clear();
+                    pw2.clear();
+                  }
+                }),
+              ),
+              if (protectWithPassword) ...[
+                const SizedBox(height: AppSpace.s8),
+                TextField(
                   controller: pw1,
                   obscureText: true,
-                  decoration: InputDecoration(labelText: t('password'))),
-              TextField(
+                  decoration: InputDecoration(labelText: t('password')),
+                ),
+                const SizedBox(height: AppSpace.s8),
+                TextField(
                   controller: pw2,
                   obscureText: true,
-                  decoration: InputDecoration(labelText: t('repeatPassword'))),
+                  decoration: InputDecoration(labelText: t('repeatPassword')),
+                ),
+              ],
             ],
-          ]),
+
+            const SizedBox(height: AppSpace.s20),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    icon: const Icon(Icons.download_outlined, size: 18),
+                    label: Text(t('saveToPhone')),
+                    onPressed: () => _checkThen(ctx, format, protectWithPassword, pw1, pw2, size, _Action.save),
+                  ),
+                ),
+                const SizedBox(width: AppSpace.s12),
+                Expanded(
+                  child: FilledButton.icon(
+                    icon: const Icon(Icons.ios_share_rounded, size: 18),
+                    label: Text(t('shareBtn')),
+                    onPressed: () => _checkThen(ctx, format, protectWithPassword, pw1, pw2, size, _Action.share),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ),
-        actionsOverflowButtonSpacing: 4,
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(t('cancel'))),
-          OutlinedButton.icon(
-            icon: const Icon(Icons.download),
-            label: Text(t('saveToPhone')),
-            onPressed: () => _checkThen(ctx, format, pw1, pw2, size, _Action.save),
-          ),
-          FilledButton.icon(
-            icon: const Icon(Icons.share),
-            label: Text(t('shareBtn')),
-            onPressed: () => _checkThen(ctx, format, pw1, pw2, size, _Action.share),
-          ),
-        ],
       ),
-    ),
-  );
-  final password = pw1.text;
-  final maxBytes = ((double.tryParse(size.text) ?? 1) * 1024 * 1024).round();
+    );
+  }
+
+  final action = isTablet
+      ? await showDialog<_Action>(
+          context: context,
+          builder: (_) => Dialog(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: StatefulBuilder(builder: buildSheetBody),
+            ),
+          ),
+        )
+      : await showModalBottomSheet<_Action>(
+          context: context,
+          isScrollControlled: true,
+          showDragHandle: true,
+          builder: (_) => StatefulBuilder(builder: buildSheetBody),
+        );
+
+  final exportName = nameCtrl.text.trim().isEmpty ? d.name : nameCtrl.text.trim();
+  final password = protectWithPassword ? pw1.text : '';
+  final parsedSize = double.tryParse(size.text) ?? 500;
+  final multiplier = unit == _SizeUnit.kb ? 1000 : 1000 * 1000;
+  final maxBytes = (parsedSize * multiplier).round();
+  final targetLabel = '${size.text.trim()} ${unit == _SizeUnit.kb ? 'KB' : 'MB'}';
+  nameCtrl.dispose();
   pw1.dispose();
   pw2.dispose();
   size.dispose();
   if (action == null || !context.mounted) return;
 
-  // Show that something is happening: a big PDF can take a while.
   final status = ValueNotifier<String>('Preparing...');
-  showDialog<void>(
+  var cancelled = false;
+  showModalBottomSheet<void>(
     context: context,
-    barrierDismissible: false,
-    builder: (_) => PopScope(
-      canPop: false,
-      child: AlertDialog(
-        content: Row(children: [
-          const CircularProgressIndicator(),
-          const SizedBox(width: 20),
-          Expanded(child: ValueListenableBuilder<String>(valueListenable: status, builder: (_, v, _) => Text(v))),
-        ]),
+    isDismissible: false,
+    enableDrag: false,
+    backgroundColor: Colors.transparent,
+    builder: (_) => ValueListenableBuilder<String>(
+      valueListenable: status,
+      builder: (_, v, _) => ProgressSheet(
+        title: format == ExportFormat.pdfSmall ? t('compressPdfTitle') : t('exportTitle'),
+        status: v,
+        cancelLabel: t('cancel'),
+        onCancel: () {
+          cancelled = true;
+          if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
+        },
       ),
     ),
   );
   var progressOpen = true;
   void closeProgress() {
-    if (progressOpen && context.mounted) Navigator.of(context, rootNavigator: true).pop();
+    if (progressOpen && !cancelled && context.mounted) {
+      Navigator.of(context, rootNavigator: true).pop();
+    }
     progressOpen = false;
   }
 
   try {
-    final files = await _prepare(d, format, masked, watermark, password, maxBytes, status);
+    final files = await _prepare(
+      d,
+      exportName,
+      format,
+      masked,
+      watermark,
+      password,
+      maxBytes,
+      status,
+      isCancelled: () => cancelled,
+    );
     closeProgress();
-    if (!context.mounted) return;
+    if (cancelled || !context.mounted) return;
+
+    if (format == ExportFormat.pdfSmall && files.isNotEmpty) {
+      final actualBytes = files.first.lengthSync();
+      if (actualBytes > maxBytes) {
+        final keepSmallest = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text(t('sizeMissTitle').replaceAll('{target}', targetLabel)),
+            content: Text(t('sizeMissSub').replaceAll('{actual}', formatBytes(actualBytes))),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(t('cancel'))),
+              FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(t('save'))),
+            ],
+          ),
+        );
+        if (keepSmallest != true || !context.mounted) return;
+      }
+    }
+
     if (action == _Action.share) {
       await SharePlus.instance.share(ShareParams(files: [for (final f in files) XFile(f.path)]));
     } else {
       final saved = await _save(files);
       if (saved && context.mounted) {
+        HapticFeedback.lightImpact();
         ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(t('savedMsg'))));
+          SnackBar(content: Text('${t('pdfSaved')} (${formatBytes(files.first.lengthSync())})')),
+        );
       }
     }
   } catch (e) {
     closeProgress();
-    if (context.mounted) {
+    if (!cancelled && context.mounted) {
       await showDialog<void>(
         context: context,
         builder: (_) => AlertDialog(
@@ -168,12 +397,25 @@ Future<void> exportDialog(BuildContext context, ScanDoc d, {ExportFormat format 
   }
 }
 
-void _checkThen(BuildContext ctx, ExportFormat format, TextEditingController pw1, TextEditingController pw2,
-    TextEditingController size, _Action action) {
+void _checkThen(
+  BuildContext ctx,
+  ExportFormat format,
+  bool protectWithPassword,
+  TextEditingController pw1,
+  TextEditingController pw2,
+  TextEditingController size,
+  _Action action,
+) {
   String? problem;
-  if (format.isPdf && pw1.text != pw2.text) problem = 'Passwords do not match';
+  if (format.isPdf && protectWithPassword) {
+    if (pw1.text.isEmpty) {
+      problem = t('password');
+    } else if (pw1.text != pw2.text) {
+      problem = 'Passwords do not match';
+    }
+  }
   if (format == ExportFormat.pdfSmall && ((double.tryParse(size.text) ?? 0) <= 0)) {
-    problem = 'Enter a size in MB, for example 1';
+    problem = 'Enter a valid target size';
   }
   if (problem != null) {
     ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text(problem)));
@@ -183,10 +425,19 @@ void _checkThen(BuildContext ctx, ExportFormat format, TextEditingController pw1
 }
 
 /// Builds the file(s) to share or save, in the temporary folder.
-Future<List<File>> _prepare(ScanDoc d, ExportFormat format, bool masked, bool watermark, String password,
-    int maxBytes, ValueNotifier<String> status) async {
+Future<List<File>> _prepare(
+  ScanDoc d,
+  String exportName,
+  ExportFormat format,
+  bool masked,
+  bool watermark,
+  String password,
+  int maxBytes,
+  ValueNotifier<String> status, {
+  bool Function()? isCancelled,
+}) async {
   final dir = await getTemporaryDirectory();
-  final safe = d.name.replaceAll(RegExp(r'[^A-Za-z0-9 _.-]'), '_');
+  final safe = exportName.replaceAll(RegExp(r'[^A-Za-z0-9 _.-]'), '_');
   final tag = [
     if (d.hasMask && format != ExportFormat.txt) masked ? 'masked' : 'unmasked',
     if (d.hasWatermark && !watermark && format != ExportFormat.txt) 'no watermark',
@@ -214,6 +465,7 @@ Future<List<File>> _prepare(ScanDoc d, ExportFormat format, bool masked, bool wa
       Uint8List? best;
       var n = 0;
       for (final (scale, quality) in _attempts) {
+        if (isCancelled?.call() == true) throw StateError('Cancelled');
         status.value = 'Making it smaller (try ${++n} of ${_attempts.length})';
         final small = [for (final p in pages) await recompress(p, scale, quality)];
         final pdf = await buildPdf(small, ocr: ocr, password: password);

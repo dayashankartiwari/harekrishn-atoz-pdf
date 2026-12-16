@@ -1,0 +1,313 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
+import 'package:material_ui/material_ui.dart';
+import 'package:pdf_maker/crop_page.dart';
+import 'package:pdf_maker/design/tokens.dart';
+import 'package:pdf_maker/edit_page.dart';
+import 'package:pdf_maker/l10n.dart';
+import 'package:pdf_maker/library_page.dart';
+import 'package:pdf_maker/screens/import_session.dart';
+import 'package:pdf_maker/store.dart';
+import 'package:pdf_maker/tools/tool_guide.dart';
+import 'package:pdf_maker/ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+Uint8List _samplePage() {
+  final im = img.Image(width: 120, height: 160);
+  img.fill(im, color: img.ColorRgb8(245, 245, 245));
+  return Uint8List.fromList(img.encodeJpg(im, quality: 85));
+}
+
+Widget _harness({
+  required Widget child,
+  Brightness brightness = Brightness.dark,
+  Size size = const Size(390, 844),
+  double textScale = 1.0,
+}) {
+  final tk = brightness == Brightness.dark ? AppTokens.dark : AppTokens.light;
+  return MediaQuery(
+    data: MediaQueryData(
+      size: size,
+      textScaler: TextScaler.linear(textScale),
+    ),
+    child: MaterialApp(
+      debugShowCheckedModeBanner: false,
+      locale: Locale(appLang.value),
+      supportedLocales: [for (final c in langs.keys) Locale(c)],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      theme: ThemeData(
+        useMaterial3: true,
+        brightness: brightness,
+        colorScheme: ColorScheme(
+          brightness: brightness,
+          primary: tk.primary,
+          onPrimary: tk.onPrimary,
+          secondary: tk.capture,
+          onSecondary: tk.onPrimary,
+          error: tk.destructive,
+          onError: tk.onPrimary,
+          surface: tk.panel,
+          onSurface: tk.textPrimary,
+        ),
+        extensions: [tk],
+        scaffoldBackgroundColor: Colors.transparent,
+      ),
+      builder: (context, c) => GlassBackground(child: SafeArea(top: false, child: c!)),
+      home: child,
+    ),
+  );
+}
+
+void main() {
+  late Directory tempRoot;
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    tempRoot = await Directory.systemTemp.createTemp('atoz_ui_test_');
+    await Store.initAt(tempRoot);
+    final jpg = _samplePage();
+    await Store.save(
+      name: 'Passport Scan.pdf',
+      folder: '',
+      pages: [PageSave(jpg), PageSave(jpg)],
+      text: 'Republic of India Passport',
+    );
+    await Store.save(
+      name: 'Electricity Bill May',
+      folder: '',
+      pages: [PageSave(jpg)],
+      text: 'Amount due 1450 INR',
+    );
+  });
+
+  tearDown(() async {
+    appLang.value = 'en';
+    reducedEffects.value = false;
+    if (tempRoot.existsSync()) {
+      await tempRoot.delete(recursive: true);
+    }
+  });
+
+  testWidgets('renders Home, Tools, Files without overflow across widths and scales, with plural labels', (tester) async {
+    for (final width in [320.0, 360.0, 390.0, 430.0, 768.0]) {
+      for (final scale in [1.0, 1.3, 2.0]) {
+        tester.view.physicalSize = Size(width, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        await tester.pumpWidget(_harness(
+          size: Size(width, 844),
+          textScale: scale,
+          child: const LibraryPage(),
+        ));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Harekrishn AtoZ PDF'), findsOneWidget);
+        if (scale == 1.0 && width >= 390) {
+          expect(find.text('Passport Scan.pdf'), findsOneWidget);
+          expect(find.textContaining('1 page ·'), findsOneWidget);
+          expect(find.textContaining('2 pages ·'), findsOneWidget);
+        }
+        expect(tester.takeException(), isNull);
+      }
+    }
+  });
+
+  testWidgets('supports Hindi, Marathi, Arabic RTL and reduced effects', (tester) async {
+    reducedEffects.value = true;
+    for (final lang in ['hi', 'mr', 'ar']) {
+      appLang.value = lang;
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      await tester.pumpWidget(_harness(child: const LibraryPage()));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  testWidgets('uninterrupted ImportSessionPage never exposes Home or No pages during delayed crop handoff', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final completer = Completer<List<Uint8List>>();
+    await tester.pumpWidget(_harness(
+      child: Builder(
+        builder: (ctx) => Scaffold(
+          body: Center(
+            child: ElevatedButton(
+              onPressed: () => Navigator.push(
+                ctx,
+                PageRouteBuilder<void>(
+                  opaque: true,
+                  transitionDuration: Duration.zero,
+                  pageBuilder: (_, _, _) => ImportSessionPage(
+                    loadImages: () => completer.future,
+                  ),
+                ),
+              ),
+              child: const Text('Start'),
+            ),
+          ),
+        ),
+      ),
+    ));
+
+    await tester.tap(find.text('Start'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text('Start'), findsNothing);
+    expect(find.text('No pages'), findsNothing);
+
+    final jpg = _samplePage();
+    completer.complete([jpg, jpg]);
+    for (var i = 0; i < 20; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+      final btn = tester.widgetList<FilledButton>(find.byType(FilledButton)).firstOrNull;
+      if (btn != null && btn.enabled) break;
+    }
+
+    // Crop page 1 of 2
+    expect(find.textContaining('Crop · 1 of 2'), findsOneWidget);
+    expect(find.text('No pages'), findsNothing);
+    await tester.tap(find.text('Next'));
+    for (var i = 0; i < 20; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+      final btn = tester.widgetList<FilledButton>(find.byType(FilledButton)).firstOrNull;
+      if (btn != null && btn.enabled && find.textContaining('Crop · 2 of 2').evaluate().isNotEmpty) break;
+    }
+
+    // Crop page 2 of 2
+    expect(find.textContaining('Crop · 2 of 2'), findsOneWidget);
+    expect(find.text('No pages'), findsNothing);
+    await tester.tap(find.text('Done'));
+
+    // Intermediate frames while processing & handing off to EditPage
+    for (var i = 0; i < 15; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(find.text('Start'), findsNothing);
+      expect(find.text('No pages'), findsNothing);
+      if (find.byType(EditPage).evaluate().isNotEmpty) break;
+    }
+    await tester.pumpAndSettle();
+
+    expect(find.byType(EditPage), findsOneWidget);
+    expect(find.text('1/2'), findsOneWidget);
+    expect(find.text('No pages'), findsNothing);
+  });
+
+  testWidgets('ToolGuide persists acknowledgement once', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    var result1 = false;
+    var result2 = false;
+    await tester.pumpWidget(_harness(
+      child: Builder(
+        builder: (ctx) => Scaffold(
+          body: Column(
+            children: [
+              ElevatedButton(
+                onPressed: () async {
+                  result1 = await maybeShowToolGuide(
+                    ctx,
+                    toolId: 'extract_text',
+                    fallbackTitle: 'Extract text',
+                    fallbackSummary: 'Summary',
+                    icon: Icons.description_outlined,
+                    accentColor: Colors.blue,
+                  );
+                },
+                child: const Text('First'),
+              ),
+              ElevatedButton(
+                onPressed: () async {
+                  result2 = await maybeShowToolGuide(
+                    ctx,
+                    toolId: 'extract_text',
+                    fallbackTitle: 'Extract text',
+                    fallbackSummary: 'Summary',
+                    icon: Icons.description_outlined,
+                    accentColor: Colors.blue,
+                  );
+                },
+                child: const Text('Second'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ));
+
+    await tester.tap(find.text('First'));
+    await tester.pumpAndSettle();
+    expect(find.text('Choose a page'), findsOneWidget);
+    await tester.tap(find.text('Choose a page'));
+    await tester.pumpAndSettle();
+    expect(result1, isTrue);
+
+    await tester.tap(find.text('Second'));
+    await tester.pumpAndSettle();
+    expect(find.text('Choose a page'), findsNothing);
+    expect(result2, isTrue);
+  });
+
+  testWidgets('captures Revision 02 screenshots for Home, Tools, Files, Crop, and Filter Editor', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await tester.pumpWidget(_harness(brightness: Brightness.dark, child: const LibraryPage()));
+    await tester.pumpAndSettle();
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/home_dark.png'));
+
+    await tester.tap(find.text('Tools'));
+    await tester.pumpAndSettle();
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/tools_dark.png'));
+
+    await tester.tap(find.text('My Files'));
+    await tester.pumpAndSettle();
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/files_dark.png'));
+
+    await tester.pumpWidget(_harness(
+      brightness: Brightness.light,
+      child: const LibraryPage(key: ValueKey('home_light')),
+    ));
+    await tester.pumpAndSettle();
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/home_light.png'));
+
+    // Crop view
+    final jpg = _samplePage();
+    await tester.pumpWidget(_harness(
+      brightness: Brightness.dark,
+      child: CropPage(image: jpg, index: 1, total: 2),
+    ));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/crop_dark.png'));
+
+    // Editor Filter Tray
+    await tester.pumpWidget(_harness(
+      brightness: Brightness.dark,
+      child: EditPage(initial: [jpg], startTool: 'enhance'),
+    ));
+    for (var i = 0; i < 30; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+      if (find.text('Original').evaluate().isNotEmpty) break;
+    }
+    await tester.pump(const Duration(milliseconds: 100));
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/editor_filters_dark.png'));
+  });
+}

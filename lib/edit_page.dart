@@ -2,7 +2,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:cunning_document_scanner/cunning_document_scanner.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 import 'dart:math' as math;
@@ -11,6 +11,7 @@ import 'package:signature/signature.dart';
 import 'camera_page.dart';
 import 'crop_flow.dart';
 import 'crop_page.dart';
+import 'screens/import_session.dart';
 import 'export_dialog.dart';
 import 'imaging.dart';
 import 'l10n.dart';
@@ -21,16 +22,47 @@ import 'pickers.dart';
 import 'store.dart';
 
 class _Page {
-  _Page(this.base, this.prev, this.shown, this.aspect, this.filter, List<PageOverlay> overlays)
-      : overlays = [...overlays];
+  _Page(
+    this.base,
+    this.prev,
+    this.shown,
+    this.aspect,
+    this.filter,
+    List<PageOverlay> overlays, {
+    this.brightness = 0.0,
+    this.contrast = 1.0,
+    this.revision = 0,
+  }) : overlays = [...overlays];
 
   Uint8List base; // full size, before the pending turns and the filter
   int turns = 0; // pending clockwise quarter turns, applied to the full size at save
   Uint8List prev; // small copy of base with the turns applied
-  Uint8List shown; // prev with filter applied (what the screen shows)
+  Uint8List shown; // prev with filter & adjustments applied (what the screen shows)
   double aspect; // height / width
   PageFilter filter;
+  double brightness;
+  double contrast;
+  int revision;
   final List<PageOverlay> overlays;
+
+  _Page copy() {
+    final c = _Page(
+      base,
+      prev,
+      shown,
+      aspect,
+      filter,
+      [
+        for (final o in overlays)
+          PageOverlay(o.png, o.fx, o.fy, o.fw, o.aspect, mask: o.mask, watermark: o.watermark),
+      ],
+      brightness: brightness,
+      contrast: contrast,
+      revision: revision,
+    );
+    c.turns = turns;
+    return c;
+  }
 }
 
 Future<double> _aspectOf(Uint8List bytes) async {
@@ -45,7 +77,15 @@ Future<Uint8List> _pngOf(ui.Picture pic, int w, int h) async {
 }
 
 class EditPage extends StatefulWidget {
-  const EditPage({super.key, this.doc, this.initial = const [], this.folder = '', this.startTool = '', this.cleanLook = false});
+  const EditPage({
+    super.key,
+    this.doc,
+    this.initial = const [],
+    this.preloaded = const [],
+    this.folder = '',
+    this.startTool = '',
+    this.cleanLook = false,
+  });
 
   /// New photos start with the Clean filter (white, even paper). One tap on Original undoes it.
   final bool cleanLook;
@@ -54,6 +94,7 @@ class EditPage extends StatefulWidget {
 
   final ScanDoc? doc;
   final List<Uint8List> initial; // already normalised page JPGs
+  final List<PreparedEditorPage> preloaded;
   final String folder;
 
   @override
@@ -62,11 +103,51 @@ class EditPage extends StatefulWidget {
 
 class _EditPageState extends State<EditPage> {
   final List<_Page> _pages = [];
+  final List<(List<_Page>, int)> _undoStack = [];
+  final List<(List<_Page>, int)> _redoStack = [];
   int _sel = 0;
+
+  void _pushUndo() {
+    if (_pages.isEmpty) return;
+    _undoStack.add(([for (final p in _pages) p.copy()], _sel));
+    if (_undoStack.length > 20) _undoStack.removeAt(0);
+    _redoStack.clear();
+  }
+
+  void _undo() {
+    if (_undoStack.isEmpty) return;
+    _redoStack.add(([for (final p in _pages) p.copy()], _sel));
+    final (prevPages, prevSel) = _undoStack.removeLast();
+    setState(() {
+      _pages
+        ..clear()
+        ..addAll(prevPages);
+      _sel = prevSel.clamp(0, _pages.isEmpty ? 0 : _pages.length - 1);
+      _selOverlay = null;
+    });
+  }
+
+  void _redo() {
+    if (_redoStack.isEmpty) return;
+    _undoStack.add(([for (final p in _pages) p.copy()], _sel));
+    final (nextPages, nextSel) = _redoStack.removeLast();
+    setState(() {
+      _pages
+        ..clear()
+        ..addAll(nextPages);
+      _sel = nextSel.clamp(0, _pages.isEmpty ? 0 : _pages.length - 1);
+      _selOverlay = null;
+    });
+  }
   int? _selOverlay;
   bool _busy = false;
   bool _runOcr = true;
-  bool _filterAll = true; // filters go to every page unless switched to this page only
+  bool _filterAll = false; // default edits to this page; user can switch to All pages
+  bool _filterMode = false;
+  bool _showAdjust = false;
+  bool _comparingOriginal = false;
+  final Map<String, Uint8List> _filterThumbs = {};
+  (List<_Page>, int)? _filterSnapshot;
   OcrScript _script = OcrScript.latin;
   late final TextEditingController _name;
 
@@ -77,25 +158,40 @@ class _EditPageState extends State<EditPage> {
     _name = TextEditingController(
         text: d?.name ?? 'Scan ${DateTime.now().toString().substring(0, 16)}');
     loadOcrScript().then((v) => mounted ? setState(() => _script = v) : null);
-    _load(d != null ? Store.loadPages(d) : [for (final b in widget.initial) PageSave(b, filter: widget.cleanLook ? PageFilter.clean : PageFilter.original)]).then((_) {
-      if (!mounted || _pages.isEmpty) return;
-      switch (widget.startTool) {
-        case 'sign':
-          _sign();
-        case 'text':
-          _addText();
-        case 'mask':
-          _addMask();
-        case 'watermark':
-          _watermark();
-        case 'rotate':
-          _rotate();
-        case 'crop':
-          _cropPage();
-        case 'edittext':
-          _editText();
+    if (widget.preloaded.isNotEmpty) {
+      for (final p in widget.preloaded) {
+        _pages.add(_Page(p.base, p.preview, p.shown, p.aspect, p.filter, const []));
       }
-    });
+      if (widget.startTool.isNotEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _runStartTool());
+      }
+    } else {
+      _load(d != null ? Store.loadPages(d) : [for (final b in widget.initial) PageSave(b, filter: widget.cleanLook ? PageFilter.clean : PageFilter.original)]).then((_) {
+        if (!mounted || _pages.isEmpty) return;
+        _runStartTool();
+      });
+    }
+  }
+
+  void _runStartTool() {
+    switch (widget.startTool) {
+      case 'sign':
+        _sign();
+      case 'text':
+        _addText();
+      case 'mask':
+        _addMask();
+      case 'watermark':
+        _watermark();
+      case 'rotate':
+        _rotate();
+      case 'crop':
+        _cropPage();
+      case 'edittext':
+        _editText();
+      case 'enhance':
+        _enterFilterMode();
+    }
   }
 
   @override
@@ -146,14 +242,18 @@ class _EditPageState extends State<EditPage> {
   Future<void> _takePhoto() async {
     final paths = await Navigator.push<List<String>>(
         context, MaterialPageRoute(builder: (_) => const CameraPage()));
-    if (paths == null || paths.isEmpty) return;
-    await _addJpgs(() async => cropFlow(context, await _normalizePaths(paths)));
+    if (paths == null || paths.isEmpty || !mounted) return;
+    final norm = await _normalizePaths(paths);
+    if (!mounted) return;
+    await _addJpgs(() => cropFlow(context, norm));
   }
 
   Future<void> _gallery() async {
     final f = await ImagePicker().pickMultiImage();
-    if (f.isEmpty) return;
-    await _addJpgs(() async => cropFlow(context, await _normalizePaths(f.map((x) => x.path).toList())));
+    if (f.isEmpty || !mounted) return;
+    final norm = await _normalizePaths(f.map((x) => x.path).toList());
+    if (!mounted) return;
+    await _addJpgs(() => cropFlow(context, norm));
   }
 
   Future<void> _files() => _addJpgs(
@@ -164,10 +264,76 @@ class _EditPageState extends State<EditPage> {
   Future<void> _setFilter(PageFilter f) => _guard(() async {
         for (final p in _filterAll ? _pages : [_cur]) {
           p.filter = f;
-          p.shown = await applyFilter(p.prev, f);
+          p.shown = await applyFilterAndAdjust(
+            p.prev,
+            p.filter,
+            brightness: p.brightness,
+            contrast: p.contrast,
+          );
         }
         setState(() {});
       });
+
+  Future<void> _refreshShown(_Page p) async {
+    p.shown = await applyFilterAndAdjust(
+      p.prev,
+      p.filter,
+      brightness: p.brightness,
+      contrast: p.contrast,
+    );
+  }
+
+  void _enterFilterMode() {
+    if (_pages.isEmpty) return;
+    _filterSnapshot = ([for (final p in _pages) p.copy()], _sel);
+    setState(() {
+      _filterMode = true;
+      _showAdjust = false;
+      _selOverlay = null;
+    });
+    _warmFilterThumbs(_cur);
+  }
+
+  void _acceptFilterMode() {
+    if (_filterSnapshot != null) {
+      _undoStack.add(_filterSnapshot!);
+      if (_undoStack.length > 20) _undoStack.removeAt(0);
+      _redoStack.clear();
+      _filterSnapshot = null;
+    }
+    setState(() {
+      _filterMode = false;
+      _showAdjust = false;
+    });
+  }
+
+  void _cancelFilterMode() {
+    if (_filterSnapshot != null) {
+      final (prevPages, prevSel) = _filterSnapshot!;
+      _pages
+        ..clear()
+        ..addAll(prevPages);
+      _sel = prevSel.clamp(0, _pages.isEmpty ? 0 : _pages.length - 1);
+      _filterSnapshot = null;
+    }
+    setState(() {
+      _filterMode = false;
+      _showAdjust = false;
+    });
+  }
+
+  Future<void> _warmFilterThumbs(_Page p) async {
+    final rev = p.revision;
+    final pageKey = '${identityHashCode(p.prev)}_$rev';
+    final tiny = await makePreview(p.prev, 160);
+    for (final f in PageFilter.values) {
+      final key = '${pageKey}_${f.name}';
+      if (_filterThumbs.containsKey(key)) continue;
+      final rendered = await applyFilter(tiny, f);
+      if (!mounted) return;
+      setState(() => _filterThumbs[key] = rendered);
+    }
+  }
 
   /// Turns the small copy now; the full size is turned once at save. [times] clockwise quarter turns.
   Future<void> _turn(_Page p, [int times = 1]) async {
@@ -180,8 +346,12 @@ class _EditPageState extends State<EditPage> {
       p.prev = await rotate90(p.prev);
       p.turns = (p.turns + 1) % 4;
       p.aspect = before == 0 ? 1 : 1 / before;
+      p.revision++;
     }
-    p.shown = await applyFilter(p.prev, p.filter);
+    await _refreshShown(p);
+    if (_filterMode && identical(p, _cur)) {
+      _warmFilterThumbs(p);
+    }
   }
 
   /// Changes a line of text on the page: the old line is covered with the paper colour and the
@@ -555,7 +725,12 @@ class _EditPageState extends State<EditPage> {
         for (final p in _pages) {
           p.base = await rotateTurns(p.base, p.turns);
           p.turns = 0;
-          final full = await applyFilter(p.base, p.filter);
+          final full = await applyFilterAndAdjust(
+            p.base,
+            p.filter,
+            brightness: p.brightness,
+            contrast: p.contrast,
+          );
           final jpg = await bakeOverlays(full, p.overlays);
           jpgs.add(jpg);
           saves.add(PageSave(jpg, base: p.base, filter: p.filter, overlays: p.overlays));
@@ -575,236 +750,702 @@ class _EditPageState extends State<EditPage> {
         if (mounted) Navigator.pop(context, doc);
       });
 
+  static const _surface = Color(0xFF19212D);
+  static const _accent = Color(0xFF86B5FF);
+  static const _fg = Color(0xFFF4F6FA);
+  static const _fgMuted = Color(0xFFB6C0CE);
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: editorGraphiteCanvas,
       appBar: AppBar(
+        backgroundColor: editorGraphiteCanvas,
+        foregroundColor: _fg,
+        leading: IconButton(
+          tooltip: t('close'),
+          icon: const Icon(Icons.arrow_back_rounded),
+          onPressed: () => _filterMode ? _cancelFilterMode() : Navigator.pop(context),
+        ),
         title: TextField(
           controller: _name,
-          decoration: InputDecoration(border: InputBorder.none, hintText: t('name')),
+          style: const TextStyle(color: _fg, fontSize: 17, fontWeight: FontWeight.w600),
+          decoration: InputDecoration(
+            border: InputBorder.none,
+            enabledBorder: InputBorder.none,
+            focusedBorder: InputBorder.none,
+            filled: false,
+            hintText: t('name'),
+            hintStyle: const TextStyle(color: _fgMuted),
+          ),
         ),
         actions: [
           IconButton(
-              tooltip: t('save'),
-              icon: const Icon(Icons.check),
-              onPressed: _busy ? null : _save),
+            tooltip: t('undo'),
+            icon: const Icon(Icons.undo_rounded),
+            onPressed: _busy || _undoStack.isEmpty ? null : _undo,
+          ),
+          IconButton(
+            tooltip: t('redo'),
+            icon: const Icon(Icons.redo_rounded),
+            onPressed: _busy || _redoStack.isEmpty ? null : _redo,
+          ),
+          if (!_filterMode)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(end: 8),
+              child: IconButton(
+                tooltip: t('save'),
+                icon: const Icon(Icons.check_rounded, color: Color(0xFF5ADBC1)),
+                onPressed: _busy || _pages.isEmpty ? null : _save,
+              ),
+            ),
         ],
       ),
       body: _pages.isEmpty
-          ? Center(child: _busy ? const CircularProgressIndicator() : Text(t('noPages')))
-          : Column(children: [
-              if (_busy) const LinearProgressIndicator(),
-              Expanded(child: _preview()),
-              _toolbar(),
-              _strip(),
-            ]),
+          ? Center(
+              child: _busy
+                  ? const CircularProgressIndicator(color: _accent)
+                  : Text(t('noPages'), style: const TextStyle(color: _fgMuted)),
+            )
+          : Column(
+              children: [
+                if (_busy)
+                  const LinearProgressIndicator(
+                    minHeight: 2,
+                    backgroundColor: _surface,
+                    valueColor: AlwaysStoppedAnimation(_accent),
+                  ),
+                Expanded(
+                  child: Stack(
+                    alignment: Alignment.bottomCenter,
+                    children: [
+                      _preview(),
+                      if (_comparingOriginal)
+                        Positioned(
+                          top: 12,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.72),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              t('pOriginal'),
+                              style: const TextStyle(color: _fg, fontSize: 12, fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                        ),
+                      Positioned(
+                        bottom: 10,
+                        child: GestureDetector(
+                          onTap: _openPageTray,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: const Color(0xCC19212D),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+                            ),
+                            child: Text(
+                              '${_sel + 1}/${_pages.length}',
+                              style: const TextStyle(
+                                color: _fg,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (_filterMode) _filterTray() else _normalBar(),
+              ],
+            ),
     );
   }
 
   Widget _preview() {
     final p = _cur;
+    final displayBytes = _comparingOriginal ? p.prev : p.shown;
     return Padding(
-      padding: const EdgeInsets.all(8),
-      child: LayoutBuilder(builder: (_, box) {
-        var w = box.maxWidth;
-        var h = w * p.aspect;
-        if (h > box.maxHeight) {
-          h = box.maxHeight;
-          w = h / p.aspect;
-        }
-        return GestureDetector(
-          behavior: HitTestBehavior.translucent,
-          // Swipe left for the next page, right for the previous one.
-          onHorizontalDragEnd: (d) {
-            final v = d.primaryVelocity ?? 0;
-            final n = v < -300 ? _sel + 1 : (v > 300 ? _sel - 1 : _sel);
-            if (n != _sel && n >= 0 && n < _pages.length) setState(() { _sel = n; _selOverlay = null; });
-          },
-          child: Center(
-          child: SizedBox(
-            width: w,
-            height: h,
-            child: Stack(clipBehavior: Clip.hardEdge, children: [
-              Positioned.fill(child: Image.memory(p.shown, fit: BoxFit.fill, gaplessPlayback: true)),
-              for (var i = 0; i < p.overlays.length; i++)
-                Positioned(
-                  left: p.overlays[i].fx * w,
-                  top: p.overlays[i].fy * h,
-                  width: p.overlays[i].fw * w,
-                  height: p.overlays[i].fw * w * p.overlays[i].aspect,
-                  child: GestureDetector(
-                    onTap: () => setState(() => _selOverlay = i),
-                    onPanUpdate: (d) => setState(() {
-                      final o = p.overlays[i];
-                      o.fx = (o.fx + d.delta.dx / w).clamp(0.0, 1 - o.fw);
-                      o.fy = (o.fy + d.delta.dy / h).clamp(0.0, 1 - o.fw * o.aspect * w / h);
-                      _selOverlay = i;
-                    }),
-                    child: Container(
-                      decoration: _selOverlay == i
-                          ? BoxDecoration(border: Border.all(color: Colors.indigo))
-                          : null,
-                      child: Image.memory(p.overlays[i].png, fit: BoxFit.fill),
-                    ),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 42),
+      child: LayoutBuilder(
+        builder: (_, box) {
+          var w = box.maxWidth;
+          var h = w * p.aspect;
+          if (h > box.maxHeight) {
+            h = box.maxHeight;
+            w = h / p.aspect;
+          }
+          return GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onLongPressStart: (_) => setState(() => _comparingOriginal = true),
+            onLongPressEnd: (_) => setState(() => _comparingOriginal = false),
+            onHorizontalDragEnd: (d) {
+              if (_selOverlay != null) return;
+              final v = d.primaryVelocity ?? 0;
+              final n = v < -300 ? _sel + 1 : (v > 300 ? _sel - 1 : _sel);
+              if (n != _sel && n >= 0 && n < _pages.length) {
+                setState(() {
+                  _sel = n;
+                  _selOverlay = null;
+                });
+                if (_filterMode) _warmFilterThumbs(_cur);
+              }
+            },
+            child: InteractiveViewer(
+              maxScale: 5,
+              child: Center(
+                child: SizedBox(
+                  width: w,
+                  height: h,
+                  child: Stack(
+                    clipBehavior: Clip.hardEdge,
+                    children: [
+                      Positioned.fill(
+                        child: Image.memory(displayBytes, fit: BoxFit.fill, gaplessPlayback: true),
+                      ),
+                      if (!_comparingOriginal)
+                        for (var i = 0; i < p.overlays.length; i++)
+                          Positioned(
+                            left: p.overlays[i].fx * w,
+                            top: p.overlays[i].fy * h,
+                            width: p.overlays[i].fw * w,
+                            height: p.overlays[i].fw * w * p.overlays[i].aspect,
+                            child: GestureDetector(
+                              onTap: () => setState(() => _selOverlay = i),
+                              onPanUpdate: (d) => setState(() {
+                                final o = p.overlays[i];
+                                o.fx = (o.fx + d.delta.dx / w).clamp(0.0, 1 - o.fw);
+                                o.fy = (o.fy + d.delta.dy / h).clamp(0.0, 1 - o.fw * o.aspect * w / h);
+                                _selOverlay = i;
+                              }),
+                              child: Container(
+                                decoration: _selOverlay == i
+                                    ? BoxDecoration(border: Border.all(color: _accent, width: 1.5))
+                                    : null,
+                                child: Image.memory(p.overlays[i].png, fit: BoxFit.fill),
+                              ),
+                            ),
+                          ),
+                    ],
                   ),
                 ),
-            ]),
-          ),
-          ),
-        );
-      }),
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
 
-  Widget _toolbar() {
+  Widget _normalBar() {
     final p = _cur;
     final o = _selOverlay != null && _selOverlay! < p.overlays.length
         ? p.overlays[_selOverlay!]
         : null;
-    return Material(
-      elevation: 2,
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
-          child: SegmentedButton<bool>(
-            showSelectedIcon: false,
-            segments: [
-              ButtonSegment(value: true, label: Text(t('filterAll'))),
-              ButtonSegment(value: false, label: Text(t('thisPageOnly'))),
-            ],
-            selected: {_filterAll},
-            onSelectionChanged: (v) => setState(() => _filterAll = v.first),
-          ),
-        ),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: Row(children: [
-            for (final f in PageFilter.values)
-              Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: ChoiceChip(
-                  label: Text({
-                    PageFilter.original: t('pOriginal'),
-                    PageFilter.magic: t('pMagic'),
-                    PageFilter.grayscale: t('pGray'),
-                    PageFilter.blackWhite: t('pBW'),
-                    PageFilter.clean: t('pClean'),
-                  }[f]!),
-                  selected: p.filter == f,
-                  onSelected: _busy ? null : (_) => _setFilter(f),
+    return SafeArea(
+      top: false,
+      child: Container(
+        color: _surface,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (o != null)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  border: Border(bottom: BorderSide(color: Colors.white.withValues(alpha: 0.08))),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    _barAction(Icons.zoom_in_rounded, t('bigger'), () {
+                      setState(() => o.fw = (o.fw + 0.05).clamp(0.05, 1.0 - o.fx));
+                    }),
+                    _barAction(Icons.zoom_out_rounded, t('smaller'), () {
+                      setState(() => o.fw = (o.fw - 0.05).clamp(0.05, 1.0));
+                    }),
+                    if (o.mask) ...[
+                      _barAction(Icons.height_rounded, t('taller'), () {
+                        setState(() => o.aspect = (o.aspect + 0.03).clamp(0.02, 3.0));
+                      }),
+                      _barAction(Icons.compress_rounded, t('shorter'), () {
+                        setState(() => o.aspect = (o.aspect - 0.03).clamp(0.02, 3.0));
+                      }),
+                    ],
+                    _barAction(Icons.delete_outline_rounded, t('remove'), () {
+                      _pushUndo();
+                      setState(() {
+                        p.overlays.remove(o);
+                        _selOverlay = null;
+                      });
+                    }),
+                  ],
                 ),
               ),
-          ]),
-        ),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(children: [
-            _tool(Icons.crop, t('crop'), _cropPage),
-            _tool(Icons.rotate_left, t('rotateLeft'), () => _rotate(3)),
-            _tool(Icons.rotate_right, t('rotateRight'), _rotate),
-            _tool(Icons.screen_rotation, t('rotateAll'), _rotateAll),
-            _tool(Icons.draw, t('sign'), _sign),
-            _tool(Icons.text_fields, t('textTool'), _addText),
-            _tool(Icons.highlight, t('highlight'), _highlight),
-            _tool(Icons.hide_source, t('maskBox'), _addMask),
-            _tool(Icons.branding_watermark, t('addWatermark'), _watermark),
-            if (_pages.any((p) => p.overlays.any((o) => o.watermark)))
-              _tool(Icons.hide_image, t('removeWatermark'), _removeWatermarks),
-            _tool(Icons.auto_fix_high, t('smartMask'), _smartMask),
-            _tool(Icons.touch_app, t('pickWords'), _pickWords),
-            _tool(Icons.edit_note, t('editText'), _editText),
-            if (o != null) ...[
-              _tool(Icons.zoom_in, t('bigger'), () => setState(() => o.fw = (o.fw + 0.05).clamp(0.05, 1.0 - o.fx))),
-              _tool(Icons.zoom_out, t('smaller'), () => setState(() => o.fw = (o.fw - 0.05).clamp(0.05, 1.0))),
-              if (o.mask) ...[
-                _tool(Icons.height, t('taller'), () => setState(() => o.aspect = (o.aspect + 0.03).clamp(0.02, 3.0))),
-                _tool(Icons.compress, t('shorter'), () => setState(() => o.aspect = (o.aspect - 0.03).clamp(0.02, 3.0))),
-              ],
-              _tool(Icons.layers_clear, t('remove'), () => setState(() {
-                    p.overlays.remove(o);
-                    _selOverlay = null;
-                  })),
-            ],
-            _tool(Icons.delete_outline, t('deletePage'), () {
-              setState(() {
-                _pages.removeAt(_sel);
-                _sel = _sel.clamp(0, _pages.isEmpty ? 0 : _pages.length - 1);
-                _selOverlay = null;
-              });
-            }),
-          ]),
-        ),
-        SwitchListTile(
-          dense: true,
-          title: Text(t('ocrTitle')),
-          value: _runOcr,
-          onChanged: (v) => setState(() => _runOcr = v),
-        ),
-        if (_runOcr)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(children: [
-              Text('${t('textLanguage')}  '),
-              DropdownButton<OcrScript>(
-                value: _script,
-                items: [for (final o in OcrScript.values) DropdownMenuItem(value: o, child: Text(o.label))],
-                onChanged: (v) {
-                  setState(() => _script = v!);
-                  saveOcrScript(v!);
-                },
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  _barAction(Icons.crop_rounded, t('crop'), _cropPage),
+                  _barAction(Icons.auto_awesome_outlined, t('filters'), _enterFilterMode),
+                  _barAction(Icons.rotate_right_rounded, t('rotateShort'), () {
+                    _pushUndo();
+                    _rotate();
+                  }),
+                  _barAction(Icons.draw_outlined, t('markUp'), _openMarkupSheet),
+                  _barAction(Icons.more_horiz_rounded, t('more'), _openMoreSheet),
+                ],
               ),
-            ]),
-          ),
-      ]),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
-  Widget _tool(IconData icon, String label, VoidCallback onTap) => TextButton.icon(
-      onPressed: _busy ? null : onTap, icon: Icon(icon), label: Text(label));
+  Widget _filterTray() {
+    final p = _cur;
+    final pageKey = '${identityHashCode(p.prev)}_${p.revision}';
+    final filterLabels = {
+      PageFilter.original: t('pOriginal'),
+      PageFilter.magic: t('filterEnhance'),
+      PageFilter.grayscale: t('pGray'),
+      PageFilter.blackWhite: t('filterBW'),
+      PageFilter.clean: t('filterClean'),
+    };
 
-  Widget _strip() => SizedBox(
-        height: 92,
-        child: Row(children: [
-          Expanded(
-            child: ReorderableListView.builder(
-              scrollDirection: Axis.horizontal,
-              buildDefaultDragHandles: true,
-              itemCount: _pages.length,
-              onReorderItem: (o, n) => setState(() {
-                final cur = _cur;
-                _pages.insert(n, _pages.removeAt(o));
-                _sel = _pages.indexOf(cur);
-              }),
-              itemBuilder: (_, i) => GestureDetector(
-                key: ObjectKey(_pages[i]),
-                onTap: () => setState(() {
-                  _sel = i;
-                  _selOverlay = null;
-                }),
-                child: Container(
-                  width: 64,
-                  margin: const EdgeInsets.all(6),
-                  decoration: BoxDecoration(
-                    border: Border.all(
-                        color: i == _sel ? Colors.indigo : Colors.grey, width: i == _sel ? 3 : 1),
+    return SafeArea(
+      top: false,
+      child: Container(
+        color: _surface,
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                if (_pages.length > 1)
+                  PopupMenuButton<bool>(
+                    initialValue: _filterAll,
+                    onSelected: (v) => setState(() => _filterAll = v),
+                    itemBuilder: (_) => [
+                      PopupMenuItem(value: false, child: Text(t('thisPageOnly'))),
+                      PopupMenuItem(value: true, child: Text('${t('allPages')} (${_pages.length})')),
+                    ],
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            _filterAll ? '${t('allPages')} (${_pages.length})' : t('thisPageOnly'),
+                            style: const TextStyle(color: _fg, fontSize: 12, fontWeight: FontWeight.w500),
+                          ),
+                          const SizedBox(width: 4),
+                          const Icon(Icons.arrow_drop_down_rounded, size: 18, color: _fg),
+                        ],
+                      ),
+                    ),
                   ),
-                  child: Image.memory(_pages[i].shown, fit: BoxFit.cover, cacheWidth: 128),
+                const Spacer(),
+                Text(
+                  t('holdToCompare'),
+                  style: const TextStyle(color: _fgMuted, fontSize: 12),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+
+            if (_showAdjust) ...[
+              Row(
+                children: [
+                  SizedBox(
+                    width: 82,
+                    child: Text(t('brightness'), style: const TextStyle(color: _fg, fontSize: 12)),
+                  ),
+                  Expanded(
+                    child: Slider(
+                      value: p.brightness,
+                      min: -0.4,
+                      max: 0.4,
+                      onChanged: (v) => setState(() => p.brightness = v),
+                      onChangeEnd: (_) => _guard(() async {
+                        for (final target in _filterAll ? _pages : [p]) {
+                          target.brightness = p.brightness;
+                          await _refreshShown(target);
+                        }
+                        if (mounted) setState(() {});
+                      }),
+                    ),
+                  ),
+                ],
+              ),
+              Row(
+                children: [
+                  SizedBox(
+                    width: 82,
+                    child: Text(t('contrast'), style: const TextStyle(color: _fg, fontSize: 12)),
+                  ),
+                  Expanded(
+                    child: Slider(
+                      value: p.contrast,
+                      min: 0.6,
+                      max: 1.6,
+                      onChanged: (v) => setState(() => p.contrast = v),
+                      onChangeEnd: (_) => _guard(() async {
+                        for (final target in _filterAll ? _pages : [p]) {
+                          target.contrast = p.contrast;
+                          await _refreshShown(target);
+                        }
+                        if (mounted) setState(() {});
+                      }),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => _guard(() async {
+                      for (final target in _filterAll ? _pages : [p]) {
+                        target.brightness = 0.0;
+                        target.contrast = 1.0;
+                        await _refreshShown(target);
+                      }
+                      if (mounted) setState(() {});
+                    }),
+                    child: Text(t('reset')),
+                  ),
+                ],
+              ),
+            ] else
+              SizedBox(
+                height: 102,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: PageFilter.values.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 10),
+                  itemBuilder: (_, i) {
+                    final f = PageFilter.values[i];
+                    final selected = p.filter == f;
+                    final thumb = _filterThumbs['${pageKey}_${f.name}'] ?? p.prev;
+                    return Semantics(
+                      selected: selected,
+                      button: true,
+                      label: filterLabels[f],
+                      child: InkWell(
+                        onTap: _busy ? null : () => _setFilter(f),
+                        borderRadius: BorderRadius.circular(8),
+                        child: SizedBox(
+                          width: 66,
+                          child: Column(
+                            children: [
+                              Stack(
+                                alignment: Alignment.topRight,
+                                children: [
+                                  Container(
+                                    width: 64,
+                                    height: 76,
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(
+                                        color: selected ? _accent : Colors.white.withValues(alpha: 0.16),
+                                        width: selected ? 2 : 1,
+                                      ),
+                                    ),
+                                    child: ClipRRect(
+                                      borderRadius: BorderRadius.circular(6.5),
+                                      child: Image.memory(
+                                        thumb,
+                                        fit: BoxFit.cover,
+                                        cacheWidth: 140,
+                                        gaplessPlayback: true,
+                                      ),
+                                    ),
+                                  ),
+                                  if (selected)
+                                    Container(
+                                      margin: const EdgeInsets.all(4),
+                                      width: 18,
+                                      height: 18,
+                                      decoration: const BoxDecoration(
+                                        color: _accent,
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: const Icon(Icons.check_rounded, size: 12, color: Color(0xFF0A1424)),
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(height: 5),
+                              Text(
+                                filterLabels[f]!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: selected ? _accent : _fgMuted,
+                                  fontSize: 12,
+                                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
                 ),
               ),
+
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: _barAction(Icons.rotate_left_rounded, t('leftShort'), () => _rotate(3)),
+                ),
+                Expanded(
+                  child: _barAction(Icons.rotate_right_rounded, t('rightShort'), _rotate),
+                ),
+                Expanded(
+                  child: _barAction(
+                    Icons.tune_rounded,
+                    t('adjust'),
+                    () => setState(() => _showAdjust = !_showAdjust),
+                    active: _showAdjust,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  onPressed: _busy ? null : _acceptFilterMode,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: _accent,
+                    foregroundColor: const Color(0xFF0A1424),
+                    minimumSize: const Size(84, 44),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+                  ),
+                  child: Text(t('done'), style: const TextStyle(fontWeight: FontWeight.w700)),
+                ),
+              ],
             ),
-          ),
-          PopupMenuButton<VoidCallback>(
-            icon: const Icon(Icons.add_photo_alternate),
-            tooltip: t('addPages'),
-            onSelected: (f) => f(),
-            itemBuilder: (_) => [
-              PopupMenuItem(value: _scanMore, child: Text(t('scanCamera'))),
-              PopupMenuItem(value: _takePhoto, child: Text(t('camera'))),
-              PopupMenuItem(value: _gallery, child: Text(t('fromGallery'))),
-              PopupMenuItem(value: _files, child: Text(t('fromDrive'))),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _barAction(IconData icon, String label, VoidCallback? onTap, {bool active = false}) {
+    final color = onTap == null ? const Color(0xFF5A6577) : (active ? _accent : _fg);
+    return InkWell(
+      onTap: _busy ? null : onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 52, minHeight: 48),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 22, color: color),
+              const SizedBox(height: 3),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w500),
+              ),
             ],
           ),
-        ]),
-      );
+        ),
+      ),
+    );
+  }
+
+  void _openMarkupSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            ListTile(leading: const Icon(Icons.draw_outlined), title: Text(t('sign')), onTap: () { Navigator.pop(ctx); _pushUndo(); _sign(); }),
+            ListTile(leading: const Icon(Icons.text_fields_rounded), title: Text(t('addText')), onTap: () { Navigator.pop(ctx); _pushUndo(); _addText(); }),
+            ListTile(leading: const Icon(Icons.highlight_outlined), title: Text(t('highlight')), onTap: () { Navigator.pop(ctx); _pushUndo(); _highlight(); }),
+            ListTile(leading: const Icon(Icons.visibility_off_outlined), title: Text(t('maskBox')), onTap: () { Navigator.pop(ctx); _pushUndo(); _addMask(); }),
+            ListTile(leading: const Icon(Icons.manage_search_rounded), title: Text(t('smartMask')), onTap: () { Navigator.pop(ctx); _pushUndo(); _smartMask(); }),
+            ListTile(leading: const Icon(Icons.touch_app_outlined), title: Text(t('pickWords')), onTap: () { Navigator.pop(ctx); _pushUndo(); _pickWords(); }),
+            ListTile(leading: const Icon(Icons.edit_note_rounded), title: Text(t('editText')), onTap: () { Navigator.pop(ctx); _pushUndo(); _editText(); }),
+            ListTile(leading: const Icon(Icons.branding_watermark_outlined), title: Text(t('addWatermark')), onTap: () { Navigator.pop(ctx); _pushUndo(); _watermark(); }),
+            if (_pages.any((p) => p.overlays.any((o) => o.watermark)))
+              ListTile(leading: const Icon(Icons.hide_image_outlined), title: Text(t('removeWatermark')), onTap: () { Navigator.pop(ctx); _pushUndo(); _removeWatermarks(); }),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _openMoreSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              ListTile(leading: const Icon(Icons.view_carousel_outlined), title: Text(t('reorderPagesTitle')), onTap: () { Navigator.pop(ctx); _openPageTray(); }),
+              ListTile(leading: const Icon(Icons.screen_rotation_rounded), title: Text(t('rotateAll')), onTap: () { Navigator.pop(ctx); _pushUndo(); _rotateAll(); }),
+              ListTile(leading: const Icon(Icons.document_scanner_outlined), title: Text(t('scanCamera')), onTap: () { Navigator.pop(ctx); _scanMore(); }),
+              ListTile(leading: const Icon(Icons.photo_camera_outlined), title: Text(t('camera')), onTap: () { Navigator.pop(ctx); _takePhoto(); }),
+              ListTile(leading: const Icon(Icons.photo_library_outlined), title: Text(t('fromGallery')), onTap: () { Navigator.pop(ctx); _gallery(); }),
+              ListTile(leading: const Icon(Icons.folder_open_outlined), title: Text(t('fromDrive')), onTap: () { Navigator.pop(ctx); _files(); }),
+              const Divider(),
+              SwitchListTile(
+                title: Text(t('ocrTitle')),
+                value: _runOcr,
+                onChanged: (v) {
+                  setState(() => _runOcr = v);
+                  setSheet(() {});
+                },
+              ),
+              if (_runOcr)
+                ListTile(
+                  title: Text(t('textLanguage')),
+                  subtitle: Text(_script.label),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () async {
+                    final picked = await showDialog<OcrScript>(
+                      context: ctx,
+                      builder: (dCtx) => SimpleDialog(
+                        title: Text(t('textLanguage')),
+                        children: [
+                          for (final s in OcrScript.values)
+                            SimpleDialogOption(onPressed: () => Navigator.pop(dCtx, s), child: Text(s.label)),
+                        ],
+                      ),
+                    );
+                    if (picked != null) {
+                      await saveOcrScript(picked);
+                      if (mounted) setState(() => _script = picked);
+                      setSheet(() {});
+                    }
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openPageTray() {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('${_pages.length} ${t('pagesWord')}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+                    PopupMenuButton<VoidCallback>(
+                      icon: const Icon(Icons.add_photo_alternate_outlined),
+                      tooltip: t('addPages'),
+                      onSelected: (f) {
+                        Navigator.pop(ctx);
+                        f();
+                      },
+                      itemBuilder: (_) => [
+                        PopupMenuItem(value: _scanMore, child: Text(t('scanCamera'))),
+                        PopupMenuItem(value: _takePhoto, child: Text(t('camera'))),
+                        PopupMenuItem(value: _gallery, child: Text(t('fromGallery'))),
+                        PopupMenuItem(value: _files, child: Text(t('fromDrive'))),
+                      ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  height: 112,
+                  child: ReorderableListView.builder(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: _pages.length,
+                    onReorderItem: (o, n) {
+                      setState(() {
+                        final cur = _cur;
+                        _pages.insert(n, _pages.removeAt(o));
+                        _sel = _pages.indexOf(cur);
+                      });
+                      setSheet(() {});
+                    },
+                    itemBuilder: (_, i) => GestureDetector(
+                      key: ObjectKey(_pages[i]),
+                      onTap: () {
+                        setState(() {
+                          _sel = i;
+                          _selOverlay = null;
+                        });
+                        Navigator.pop(ctx);
+                      },
+                      child: Container(
+                        width: 74,
+                        margin: const EdgeInsets.only(right: 10),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: i == _sel ? _accent : Colors.grey.withValues(alpha: 0.4),
+                            width: i == _sel ? 2.5 : 1,
+                          ),
+                        ),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(6),
+                              child: Image.memory(_pages[i].shown, fit: BoxFit.cover, cacheWidth: 148),
+                            ),
+                            if (_pages.length > 1)
+                              Positioned(
+                                top: 2,
+                                right: 2,
+                                child: GestureDetector(
+                                  onTap: () {
+                                    _pushUndo();
+                                    setState(() {
+                                      _pages.removeAt(i);
+                                      _sel = _sel.clamp(0, _pages.length - 1);
+                                      _selOverlay = null;
+                                    });
+                                    setSheet(() {});
+                                  },
+                                  child: Container(
+                                    width: 22,
+                                    height: 22,
+                                    decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle),
+                                    child: const Icon(Icons.close_rounded, size: 14, color: Colors.white),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

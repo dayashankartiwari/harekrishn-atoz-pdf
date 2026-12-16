@@ -1,14 +1,15 @@
-import 'package:flutter/material.dart';
+import 'dart:ui' as ui;
+
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:flutter_localizations/flutter_localizations.dart';
-
+import 'design/tokens.dart';
 import 'l10n.dart';
 import 'library_page.dart';
 import 'lock.dart';
 import 'onboarding.dart';
-import 'ui.dart';
 import 'store.dart';
+import 'ui.dart';
 
 /// Set when the previous start never reached the first screen. Shown once by the library.
 String? lastStartStoppedAt;
@@ -22,8 +23,15 @@ Future<void> main() async {
     lastStartStoppedAt = prefs.getString(_bootKey);
     await prefs.setString(_bootKey, 'opening storage');
     await Store.init();
-    appLang.value = prefs.getString(langKey) ?? 'en';
+    final savedLang = prefs.getString(langKey);
+    if (savedLang != null && langs.containsKey(savedLang)) {
+      appLang.value = savedLang;
+    } else {
+      final sysCode = ui.PlatformDispatcher.instance.locale.languageCode;
+      appLang.value = langs.containsKey(sysCode) ? sysCode : 'en';
+    }
     freshLook.value = prefs.getBool(lookKey) ?? true;
+    reducedEffects.value = prefs.getBool(reducedEffectsKey) ?? false;
     appTheme.value = ThemeMode.values.asNameMap()[prefs.getString(themeKey)] ?? ThemeMode.dark;
     await prefs.setString(_bootKey, 'drawing first screen');
     runApp(HarekrishnApp(prefs: prefs));
@@ -67,71 +75,119 @@ class _HarekrishnAppState extends State<HarekrishnApp> {
   Widget build(BuildContext context) => ValueListenableBuilder<String>(
         valueListenable: appLang,
         builder: (_, lang, _) => ValueListenableBuilder<ThemeMode>(
-         valueListenable: appTheme,
-         builder: (_, mode, _) => MaterialApp(
-          title: appTitle,
-          locale: Locale(lang),
-          supportedLocales: [for (final c in langs.keys) Locale(c)],
-          localizationsDelegates: GlobalMaterialLocalizations.delegates,
-          theme: _theme(Brightness.light),
-          darkTheme: _theme(Brightness.dark),
-          themeMode: mode,
-          // Keeps every screen clear of the phone's back/home bar at the bottom.
-          builder: (context, child) => GlassBackground(child: SafeArea(top: false, child: child!)),
-          home: _welcomed
-              ? LockGate(prefs: widget.prefs, child: const LibraryPage())
-              : Onboarding(onDone: () => setState(() => _welcomed = true)),
-        ),
+          valueListenable: appTheme,
+          builder: (_, mode, _) => ValueListenableBuilder<bool>(
+            valueListenable: reducedEffects,
+            builder: (_, _, _) => MaterialApp(
+              debugShowCheckedModeBanner: false,
+              title: appTitle,
+              locale: Locale(lang),
+              supportedLocales: [for (final c in langs.keys) Locale(c)],
+              localizationsDelegates: GlobalMaterialLocalizations.delegates,
+              theme: _theme(Brightness.light),
+              darkTheme: _theme(Brightness.dark),
+              themeMode: mode,
+              // Keeps every screen clear of the phone's back/home bar at the bottom once.
+              builder: (context, child) => GlassBackground(child: SafeArea(top: false, child: child!)),
+              home: _welcomed
+                  ? LockGate(prefs: widget.prefs, child: const LibraryPage())
+                  : Onboarding(onDone: () => setState(() => _welcomed = true)),
+            ),
+          ),
         ),
       );
 }
 
-// Deep navy with an electric blue accent; dark is the default look.
-const _blue = Color(0xFF2C9BFF);
-const _saffron = Color(0xFFFFA62B);
-
 ThemeData _theme(Brightness b) {
   final dark = b == Brightness.dark;
-  const bg = Colors.transparent; // the glass background is drawn behind every screen
-  final card = dark ? const Color(0xFF1B2340) : Colors.white;
-  final scheme = ColorScheme.fromSeed(seedColor: _blue, secondary: _saffron, brightness: b)
-      .copyWith(primary: _blue, surface: card);
+  final tk = dark ? AppTokens.dark : AppTokens.light;
+  const bg = Colors.transparent; // GlassBackground draws the canvas behind every screen
+  final scheme = ColorScheme(
+    brightness: b,
+    primary: tk.primary,
+    onPrimary: tk.onPrimary,
+    secondary: tk.capture,
+    onSecondary: tk.onPrimary,
+    error: tk.destructive,
+    onError: tk.onPrimary,
+    surface: tk.panel,
+    onSurface: tk.textPrimary,
+  );
   return ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
+    extensions: [tk],
     scaffoldBackgroundColor: bg,
+    dividerColor: tk.divider,
     appBarTheme: AppBarTheme(
       backgroundColor: bg,
-      foregroundColor: dark ? Colors.white : const Color(0xFF0E1424),
+      foregroundColor: tk.textPrimary,
       elevation: 0,
       centerTitle: false,
       titleTextStyle: TextStyle(
-          fontSize: 22, fontWeight: FontWeight.w800, color: dark ? Colors.white : const Color(0xFF0E1424)),
+        fontSize: 20,
+        height: 26 / 20,
+        fontWeight: FontWeight.w700,
+        color: tk.textPrimary,
+      ),
     ),
-    floatingActionButtonTheme: const FloatingActionButtonThemeData(
-      backgroundColor: _blue,
-      foregroundColor: Colors.white,
+    floatingActionButtonTheme: FloatingActionButtonThemeData(
+      backgroundColor: tk.primary,
+      foregroundColor: tk.onPrimary,
       elevation: 6,
     ),
-    bottomAppBarTheme: BottomAppBarThemeData(color: card.withValues(alpha: 0.92), elevation: 0),
+    bottomAppBarTheme: BottomAppBarThemeData(color: tk.panel.withValues(alpha: 0.92), elevation: 0),
     cardTheme: CardThemeData(
-      color: card.withValues(alpha: 0.6),
+      color: tk.panel.withValues(alpha: 0.8),
       elevation: 0,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.card)),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: card,
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+      fillColor: tk.panel,
+      hintStyle: TextStyle(color: tk.textSupporting, fontSize: 15),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: tk.glassBorder),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: tk.glassBorder),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: tk.primary, width: 1.5),
+      ),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-          backgroundColor: _blue,
-          foregroundColor: Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+        backgroundColor: tk.primary,
+        foregroundColor: tk.onPrimary,
+        minimumSize: const Size(48, 48),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
     ),
-    chipTheme: ChipThemeData(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20))),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        foregroundColor: tk.textPrimary,
+        side: BorderSide(color: tk.divider),
+        minimumSize: const Size(48, 48),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+    ),
+    chipTheme: ChipThemeData(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      side: BorderSide(color: tk.glassBorder),
+    ),
     dialogTheme: DialogThemeData(
-        backgroundColor: card, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20))),
+      backgroundColor: tk.panel,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.sheet)),
+    ),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: tk.raised,
+      contentTextStyle: TextStyle(color: tk.textPrimary),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+    ),
   );
 }
