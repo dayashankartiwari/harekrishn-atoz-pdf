@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -59,14 +59,31 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     if (!_locked) return widget.child;
     return Scaffold(
+      backgroundColor: const Color(0xFF151924),
       body: Center(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Icon(Icons.lock, size: 64),
-          const SizedBox(height: 12),
-          if (_error != null) Text('Could not unlock: $_error'),
-          const SizedBox(height: 12),
-          FilledButton(onPressed: _unlock, child: const Text('Unlock')),
-        ]),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(20),
+                child: Image.asset('assets/icon.png', width: 72, height: 72),
+              ),
+              const SizedBox(height: 16),
+              const Icon(Icons.lock_outline_rounded, size: 28, color: Color(0xFF8BB5FF)),
+              const SizedBox(height: 12),
+              if (_error != null)
+                Text(
+                  'Could not unlock: $_error',
+                  style: const TextStyle(color: Color(0xFFB4BED1)),
+                  textAlign: TextAlign.center,
+                ),
+              const SizedBox(height: 16),
+              FilledButton(onPressed: _unlock, child: const Text('Unlock')),
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -1,7 +1,12 @@
 import 'dart:io';
 
 import 'package:camera/camera.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'design/empty_state.dart';
+import 'design/tokens.dart';
 import 'l10n.dart';
 
 /// Camera that keeps taking photos until Done. Full quality, nothing is resized.
@@ -74,6 +79,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     setState(() => _busy = true);
     try {
       final f = await c.takePicture();
+      HapticFeedback.lightImpact();
       setState(() => _shots.add(f.path));
     } on CameraException catch (e) {
       if (mounted) {
@@ -90,9 +96,16 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     setState(() => _flash = next);
   }
 
+  Future<void> _pickPhotosFallback() async {
+    final files = await ImagePicker().pickMultiImage();
+    if (!mounted || files.isEmpty) return;
+    Navigator.pop(context, [for (final f in files) f.path]);
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = _c;
+    final tk = AppTokens.of(context);
     return PopScope(
       canPop: false,
       // Back is the same as Done: keep what was taken.
@@ -103,11 +116,66 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
         backgroundColor: Colors.black,
         body: SafeArea(
           child: _error != null
-              ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_error!, style: const TextStyle(color: Colors.white))))
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(AppSpace.s24),
+                    child: EmptyState(
+                      icon: Icons.no_photography_outlined,
+                      title: t('camera'),
+                      subtitle: _error!,
+                      primaryLabel: t('photos'),
+                      onPrimary: _pickPhotosFallback,
+                      secondaryLabel: t('close'),
+                      onSecondary: () => Navigator.pop(context, _shots),
+                    ),
+                  ),
+                )
               : c == null || !c.value.isInitialized
                   ? const Center(child: CircularProgressIndicator())
                   : Column(children: [
-                      Expanded(child: Center(child: CameraPreview(c))),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: AppSpace.s8, vertical: AppSpace.s4),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            IconButton(
+                              color: Colors.white,
+                              tooltip: t('close'),
+                              icon: const Icon(Icons.close_rounded),
+                              onPressed: () => Navigator.pop(context, _shots),
+                            ),
+                            IconButton(
+                              color: Colors.white,
+                              tooltip: t('flash'),
+                              icon: Icon(_flash == FlashMode.off
+                                  ? Icons.flash_off_rounded
+                                  : _flash == FlashMode.auto
+                                      ? Icons.flash_auto_rounded
+                                      : Icons.flash_on_rounded),
+                              onPressed: _toggleFlash,
+                            ),
+                          ],
+                        ),
+                      ),
+                      Expanded(
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            Center(child: CameraPreview(c)),
+                            IgnorePointer(
+                              child: Padding(
+                                padding: const EdgeInsets.all(AppSpace.s24),
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(16),
+                                    border: Border.all(color: tk.capture.withValues(alpha: 0.45), width: 1.5),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                       Container(
                         color: Colors.black,
                         padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
@@ -119,7 +187,10 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
                                 for (final p in _shots)
                                   Padding(
                                     padding: const EdgeInsets.only(right: 6),
-                                    child: Image.file(File(p), width: 44, height: 56, fit: BoxFit.cover, cacheWidth: 120),
+                                    child: ClipRRect(
+                                      borderRadius: BorderRadius.circular(6),
+                                      child: Image.file(File(p), width: 44, height: 56, fit: BoxFit.cover, cacheWidth: 120),
+                                    ),
                                   ),
                               ]),
                             ),
@@ -127,13 +198,9 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
                           Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
                             IconButton(
                               color: Colors.white,
-                              tooltip: t('flash'),
-                              icon: Icon(_flash == FlashMode.off
-                                  ? Icons.flash_off
-                                  : _flash == FlashMode.auto
-                                      ? Icons.flash_auto
-                                      : Icons.flash_on),
-                              onPressed: _toggleFlash,
+                              tooltip: t('photos'),
+                              icon: const Icon(Icons.photo_library_outlined),
+                              onPressed: _pickPhotosFallback,
                             ),
                             GestureDetector(
                               onTap: _shoot,

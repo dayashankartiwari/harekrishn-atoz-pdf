@@ -1,11 +1,12 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'design/brand_mark.dart';
+import 'design/tokens.dart';
 import 'l10n.dart';
 
 const langKey = 'lang';
 const welcomedKey = 'welcomed';
-
 const themeKey = 'theme';
 
 /// Dark is the default.
@@ -31,140 +32,129 @@ Future<void> setLanguage(String code) async {
   (await SharedPreferences.getInstance()).setString(langKey, code);
 }
 
-/// A list of languages to choose from. Used at first start and in Settings.
+/// A list of languages to choose from. Used in Settings and first-run selector.
 class LanguageList extends StatelessWidget {
   const LanguageList({super.key, this.onPicked});
 
   final VoidCallback? onPicked;
 
   @override
-  Widget build(BuildContext context) => ListView(children: [
+  Widget build(BuildContext context) {
+    final tk = AppTokens.of(context);
+    return ListView(
+      shrinkWrap: true,
+      children: [
         for (final e in langs.entries)
           ListTile(
-            title: Text(e.value),
-            trailing: appLang.value == e.key ? Icon(Icons.check_circle, color: Theme.of(context).colorScheme.primary) : null,
+            title: Text(e.value, style: AppType.body(context)),
+            trailing: appLang.value == e.key
+                ? Icon(Icons.check_circle_rounded, color: tk.primary)
+                : null,
             onTap: () async {
               await setLanguage(e.key);
               onPicked?.call();
             },
           ),
-      ]);
+      ],
+    );
+  }
 }
 
-/// First start: pick a language, then four short welcome screens.
-class Onboarding extends StatefulWidget {
-  const Onboarding({super.key, required this.onDone});
+/// Concise first-use panel: pick a language and start scanning, importing, or exploring tools.
+class Onboarding extends StatelessWidget {
+  const Onboarding({super.key, required this.onDone, this.onStartAction});
 
   final VoidCallback onDone;
+  final void Function(String action)? onStartAction;
 
-  @override
-  State<Onboarding> createState() => _OnboardingState();
-}
-
-class _OnboardingState extends State<Onboarding> {
-  bool _langChosen = false;
-  final _pc = PageController();
-  int _page = 0;
-
-  static const _slides = [
-    (Icons.document_scanner_rounded, 'w1t', 'w1s'),
-    (Icons.crop_rounded, 'w2t', 'w2s'),
-    (Icons.shield_rounded, 'w3t', 'w3s'),
-    (Icons.ios_share_rounded, 'w4t', 'w4s'),
-  ];
-
-  @override
-  void dispose() {
-    _pc.dispose();
-    super.dispose();
+  Future<void> _complete([String? action]) async {
+    (await SharedPreferences.getInstance()).setBool(welcomedKey, true);
+    onDone();
+    if (action != null) onStartAction?.call(action);
   }
 
-  Future<void> _finish() async {
-    (await SharedPreferences.getInstance()).setBool(welcomedKey, true);
-    widget.onDone();
+  void _pickLanguage(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpace.s20, vertical: AppSpace.s8),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(t('chooseLang'), style: AppType.section(context)),
+              ),
+            ),
+            Flexible(
+              child: LanguageList(onPicked: () => Navigator.pop(ctx)),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    if (!_langChosen) {
-      return Scaffold(
-        body: SafeArea(
-          child: Column(children: [
-            const SizedBox(height: 28),
-            Icon(Icons.translate_rounded, size: 48, color: cs.primary),
-            const SizedBox(height: 12),
-            Text(t('chooseLang'), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
-            const SizedBox(height: 8),
-            Expanded(child: LanguageList(onPicked: () => setState(() {}))),
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                    onPressed: () => setState(() => _langChosen = true), child: Text(t('cont'))),
-              ),
-            ),
-          ]),
-        ),
-      );
-    }
-    final last = _page == _slides.length - 1;
+    final tk = AppTokens.of(context);
     return Scaffold(
       body: SafeArea(
-        child: Column(children: [
-          Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: TextButton(onPressed: _finish, child: Text(t('skip'))),
-          ),
-          Expanded(
-            child: PageView(
-              controller: _pc,
-              onPageChanged: (i) => setState(() => _page = i),
-              children: [
-                for (final (icon, title, sub) in _slides)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 32),
-                    child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                      Container(
-                        padding: const EdgeInsets.all(36),
-                        decoration: BoxDecoration(color: cs.primary.withValues(alpha: 0.15), shape: BoxShape.circle),
-                        child: Icon(icon, size: 90, color: cs.primary),
-                      ),
-                      const SizedBox(height: 36),
-                      Text(t(title),
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
-                      const SizedBox(height: 12),
-                      Text(t(sub), textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, color: Colors.grey)),
-                    ]),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(AppSpace.s24),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: OutlinedButton.icon(
+                      onPressed: () => _pickLanguage(context),
+                      icon: const Icon(Icons.translate_rounded, size: 18),
+                      label: Text(langs[appLang.value] ?? 'English'),
+                    ),
                   ),
-              ],
+                  const SizedBox(height: AppSpace.s32),
+                  const Center(child: BrandMark(size: 88)),
+                  const SizedBox(height: AppSpace.s24),
+                  Text(
+                    t('scanFirstPageTitle'),
+                    textAlign: TextAlign.center,
+                    style: AppType.pageTitle(context),
+                  ),
+                  const SizedBox(height: AppSpace.s12),
+                  Text(
+                    t('w1s'),
+                    textAlign: TextAlign.center,
+                    style: AppType.body(context).copyWith(color: tk.textSupporting),
+                  ),
+                  const SizedBox(height: AppSpace.s32),
+                  FilledButton.icon(
+                    onPressed: () => _complete('scan'),
+                    icon: const Icon(Icons.document_scanner_rounded),
+                    label: Text(t('scanDocCta')),
+                  ),
+                  const SizedBox(height: AppSpace.s12),
+                  OutlinedButton.icon(
+                    onPressed: () => _complete('import'),
+                    icon: const Icon(Icons.folder_open_outlined),
+                    label: Text(t('importFileCta')),
+                  ),
+                  const SizedBox(height: AppSpace.s8),
+                  TextButton(
+                    onPressed: () => _complete('tools'),
+                    child: Text(t('exploreToolsCta')),
+                  ),
+                ],
+              ),
             ),
           ),
-          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            for (var i = 0; i < _slides.length; i++)
-              Container(
-                width: i == _page ? 22 : 8,
-                height: 8,
-                margin: const EdgeInsets.all(4),
-                decoration: BoxDecoration(
-                    color: i == _page ? cs.primary : Colors.grey, borderRadius: BorderRadius.circular(4)),
-              ),
-          ]),
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                onPressed: () => last
-                    ? _finish()
-                    : _pc.nextPage(duration: const Duration(milliseconds: 250), curve: Curves.easeOut),
-                child: Text(last ? t('getStarted') : t('cont')),
-              ),
-            ),
-          ),
-        ]),
+        ),
       ),
     );
   }

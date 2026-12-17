@@ -47,6 +47,40 @@ Uint8List _turns((Uint8List, int) a) =>
 Future<Uint8List> applyFilter(Uint8List bytes, PageFilter f) =>
     f == PageFilter.original ? Future.value(bytes) : compute(_filter, (bytes, f));
 
+/// Applies [f] plus optional [brightness] (-0.5..0.5) and [contrast] (0.5..1.8) off the UI thread.
+Future<Uint8List> applyFilterAndAdjust(
+  Uint8List bytes,
+  PageFilter f, {
+  double brightness = 0.0,
+  double contrast = 1.0,
+}) {
+  final noFilter = f == PageFilter.original;
+  final noAdjust = brightness.abs() < 0.005 && (contrast - 1.0).abs() < 0.005;
+  if (noFilter && noAdjust) return Future.value(bytes);
+  return compute(_filterAndAdjust, (bytes, f, brightness, contrast));
+}
+
+Uint8List _filterAndAdjust((Uint8List, PageFilter, double, double) a) {
+  final filtered = a.$2 == PageFilter.original ? a.$1 : _filter((a.$1, a.$2));
+  final b = a.$3;
+  final c = a.$4;
+  if (b.abs() < 0.005 && (c - 1.0).abs() < 0.005) return filtered;
+  final im = img.decodeImage(filtered)!;
+  final px = im.getBytes(order: img.ChannelOrder.rgb);
+  final shift = b * 255.0;
+  final lut = Uint8List(256);
+  for (var v = 0; v < 256; v++) {
+    lut[v] = (((v - 128) * c + 128) + shift).round().clamp(0, 255);
+  }
+  for (var k = 0; k < px.length; k++) {
+    px[k] = lut[px[k]];
+  }
+  return img.encodeJpg(
+    img.Image.fromBytes(width: im.width, height: im.height, bytes: px.buffer, numChannels: 3),
+    quality: 96,
+  );
+}
+
 Uint8List _filter((Uint8List, PageFilter) a) {
   final im = img.decodeImage(a.$1)!;
   final w = im.width, h = im.height;
@@ -133,7 +167,7 @@ void _flattenPaper(Uint8List px, int w, int h) {
   }
   final lut = Uint8List(256);
   for (var v = 0; v < 256; v++) {
-    lut[v] = ((v - 25) * 255 / 205).round().clamp(0, 255);
+    lut[v] = ((v - 14) * 255 / 226).round().clamp(0, 255);
   }
   for (var y = 0; y < h; y++) {
     final fy = (y + 0.5) / k - 0.5;
