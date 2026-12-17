@@ -29,6 +29,8 @@ class FilesScreen extends StatefulWidget {
     required this.docMenuBuilder,
     required this.onScan,
     required this.onImportFiles,
+    this.onOpenSearch,
+    this.onOpenSettings,
   });
 
   final String folder;
@@ -45,6 +47,8 @@ class FilesScreen extends StatefulWidget {
   final Widget Function(ScanDoc doc) docMenuBuilder;
   final VoidCallback onScan;
   final VoidCallback onImportFiles;
+  final VoidCallback? onOpenSearch;
+  final VoidCallback? onOpenSettings;
 
   @override
   State<FilesScreen> createState() => _FilesScreenState();
@@ -165,6 +169,12 @@ class _FilesScreenState extends State<FilesScreen> {
                     style: AppType.pageTitle(context),
                   ),
                 ),
+                if (widget.onOpenSearch != null)
+                  IconButton(
+                    tooltip: t('search'),
+                    icon: const Icon(Icons.search_rounded),
+                    onPressed: widget.onOpenSearch,
+                  ),
                 IconButton(
                   tooltip: t('newFolder'),
                   icon: const Icon(Icons.create_new_folder_outlined),
@@ -189,6 +199,12 @@ class _FilesScreenState extends State<FilesScreen> {
                     setState(() => _grid = !_grid);
                   },
                 ),
+                if (widget.onOpenSettings != null)
+                  IconButton(
+                    tooltip: t('settings'),
+                    icon: const Icon(Icons.settings_outlined),
+                    onPressed: widget.onOpenSettings,
+                  ),
               ],
             ],
           ),

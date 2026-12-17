@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/painting.dart' show FileImage, PaintingBinding;
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:path_provider/path_provider.dart';
 
 import 'imaging.dart';
@@ -161,6 +163,10 @@ class Store {
         for (final f in folders().where((f) => f != safeFolder)) ...list(f),
       ];
 
+  /// Incremented on every save, delete, rename, favourite, tag, or move so
+  /// Home and My Files stay synchronized immediately without tab switching.
+  static final ValueNotifier<int> revision = ValueNotifier<int>(0);
+
   /// Writes pages, builds the PDF (with a hidden text layer when [ocr] given)
   /// into a sibling staging directory, verifies the output, and swaps atomically
   /// with rollback on failure. Pass [existing] to overwrite it.
@@ -171,6 +177,9 @@ class Store {
     required List<PageSave> pages,
     List<OcrPage>? ocr,
     String text = '',
+    PdfPageSizeMode pageSize = PdfPageSizeMode.fit,
+    PdfMarginMode marginMode = PdfMarginMode.none,
+    String? password,
   }) async {
     final id = existing?.id ?? DateTime.now().microsecondsSinceEpoch.toString();
     final parentDir = _folderDir(folder);
@@ -206,7 +215,13 @@ class Store {
         pageMeta.add({'base': editable, 'filter': p.filter.name, 'overlays': ov});
       }
 
-      final pdfBytes = await buildPdf([for (final p in pages) p.finalJpg], ocr: ocr);
+      final pdfBytes = await buildPdf(
+        [for (final p in pages) p.finalJpg],
+        ocr: ocr,
+        password: password,
+        pageSize: pageSize,
+        marginMode: marginMode,
+      );
       final stagedPdf = File('${stagingDir.path}/doc.pdf');
       await stagedPdf.writeAsBytes(pdfBytes, flush: true);
       if (!stagedPdf.existsSync() || stagedPdf.lengthSync() == 0) {
@@ -256,7 +271,12 @@ class Store {
         await existing.dir.delete(recursive: true);
       }
 
-      return _read(targetDir)!;
+      final saved = _read(targetDir)!;
+      try {
+        PaintingBinding.instance.imageCache.evict(FileImage(saved.thumb));
+      } catch (_) {}
+      revision.value++;
+      return saved;
     } catch (e) {
       if (stagingDir.existsSync()) {
         try {
@@ -313,13 +333,17 @@ class Store {
     ];
   }
 
-  static Future<void> delete(ScanDoc d) => d.dir.delete(recursive: true);
+  static Future<void> delete(ScanDoc d) async {
+    await d.dir.delete(recursive: true);
+    revision.value++;
+  }
 
   static Future<void> rename(ScanDoc d, String name) async {
     final meta = File('${d.dir.path}/meta.json');
     final m = jsonDecode(await meta.readAsString()) as Map<String, dynamic>;
     m['name'] = name;
     await meta.writeAsString(jsonEncode(m));
+    revision.value++;
   }
 
   static Future<void> setLocked(ScanDoc d, bool locked) async {
@@ -327,6 +351,7 @@ class Store {
     final m = jsonDecode(await meta.readAsString()) as Map<String, dynamic>;
     m['locked'] = locked;
     await meta.writeAsString(jsonEncode(m));
+    revision.value++;
   }
 
   static Future<void> setFavourite(ScanDoc d, bool favourite) async {
@@ -334,6 +359,7 @@ class Store {
     final m = jsonDecode(await meta.readAsString()) as Map<String, dynamic>;
     m['favourite'] = favourite;
     await meta.writeAsString(jsonEncode(m));
+    revision.value++;
   }
 
   static Future<void> setTags(ScanDoc d, List<String> tags) async {
@@ -341,11 +367,13 @@ class Store {
     final m = jsonDecode(await meta.readAsString()) as Map<String, dynamic>;
     m['tags'] = tags;
     await meta.writeAsString(jsonEncode(m));
+    revision.value++;
   }
 
   static Future<void> move(ScanDoc d, String folder) async {
     final target = Directory('${_folderDir(folder).path}/${d.id}');
     await target.parent.create(recursive: true);
     await d.dir.rename(target.path);
+    revision.value++;
   }
 }

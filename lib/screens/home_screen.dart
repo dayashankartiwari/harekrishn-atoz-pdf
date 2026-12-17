@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../design/brand_mark.dart';
 import '../design/document_row.dart';
 import '../design/tokens.dart';
 import '../l10n.dart';
@@ -8,43 +9,21 @@ import '../store.dart';
 import '../tools/tool_icon.dart';
 import '../tools/tool_registry.dart';
 
-/// Builds the deduplicated second-row shortcut IDs (Image to PDF, Open file, Scan ID, All tools).
-List<String> resolveSecondaryHomeShortcuts(List<String> primaryIds) {
-  final usedWorkflows = <String>{
-    for (final id in primaryIds) _workflowKey(id),
-  };
-  const preferred = ['images_to_pdf', 'open_file', 'id_card'];
-  const fallbacks = ['scan_qr', 'write_hand', 'solve_math', 'take_photo', 'scan_doc', 'protect_pdf'];
-
-  final out = <String>[];
-  for (final id in [...preferred, ...fallbacks]) {
-    if (out.length >= 3) break;
-    final wf = _workflowKey(id);
-    if (!usedWorkflows.contains(wf)) {
-      usedWorkflows.add(wf);
-      out.add(id);
-    }
-  }
-  out.add('all_tools');
-  return out;
-}
-
-String _workflowKey(String id) => switch (id) {
-      'import_photos' || 'images_to_pdf' => 'photos_import',
-      _ => id,
-    };
-
+/// Revision 04.1 Home screen:
+/// Header (BrandMark + title + Search + Settings),
+/// ONE row of 4 actions: 3 customizable Quick Actions + permanent fixed "More",
+/// and Recent Documents with compact empty guidance.
 class HomeScreen extends StatelessWidget {
   const HomeScreen({
     super.key,
     required this.recentDocs,
     required this.quickToolIds,
     required this.bottomClearance,
+    required this.onOpenSearch,
     required this.onOpenSettings,
     required this.onOpenTools,
     required this.onViewAllFiles,
     required this.onRunTool,
-    required this.onEditQuickTools,
     required this.onShareDoc,
     required this.onOpenDoc,
     required this.docMenuBuilder,
@@ -53,11 +32,11 @@ class HomeScreen extends StatelessWidget {
   final List<ScanDoc> recentDocs;
   final List<String> quickToolIds;
   final double bottomClearance;
+  final VoidCallback onOpenSearch;
   final VoidCallback onOpenSettings;
   final VoidCallback onOpenTools;
   final VoidCallback onViewAllFiles;
   final ValueChanged<ToolSpec> onRunTool;
-  final VoidCallback onEditQuickTools;
   final ValueChanged<ScanDoc> onShareDoc;
   final ValueChanged<ScanDoc> onOpenDoc;
   final Widget Function(ScanDoc doc) docMenuBuilder;
@@ -70,48 +49,27 @@ class HomeScreen extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final w = constraints.maxWidth;
-        final margin = w < 360 ? 14.0 : 16.0;
+        final margin = pageHorizontalMargin(w);
         final useTwoCols = w < 340 || textScale >= 1.5;
         final narrowRecent = w < 350;
 
-        final row1Tools = [
-          for (final id in quickToolIds) findToolById(id) ?? allTools.first,
+        // First 3 customizable slots + permanent fixed 4th "More" button.
+        final tools = [
+          for (final id in quickToolIds.take(3)) findToolById(id) ?? allTools.first,
         ];
-        final row2Ids = resolveSecondaryHomeShortcuts(quickToolIds);
 
-        Widget buildShortcutCell(String toolId, {required String label, required VoidCallback onTap}) =>
-            _HomeCircleShortcut(
-              toolId: toolId,
-              label: label,
-              onTap: onTap,
-            );
-
-        final row1Widgets = [
-          for (final tool in row1Tools)
-            buildShortcutCell(
-              tool.id,
+        final shortcutItems = [
+          for (final tool in tools)
+            _HomeQuickAction(
+              toolId: tool.id,
               label: t(tool.titleKey),
               onTap: () => onRunTool(tool),
             ),
-        ];
-
-        final row2Widgets = [
-          for (final id in row2Ids)
-            if (id == 'all_tools')
-              buildShortcutCell(
-                'all_tools',
-                label: t('allToolsShort'),
-                onTap: onOpenTools,
-              )
-            else
-              () {
-                final spec = findToolById(id) ?? allTools.first;
-                return buildShortcutCell(
-                  spec.id,
-                  label: t(spec.titleKey),
-                  onTap: () => onRunTool(spec),
-                );
-              }(),
+          _HomeQuickAction(
+            toolId: 'all_tools',
+            label: t('more'),
+            onTap: onOpenTools,
+          ),
         ];
 
         return SafeArea(
@@ -119,29 +77,27 @@ class HomeScreen extends StatelessWidget {
           child: ListView(
             padding: EdgeInsets.fromLTRB(margin, 10, margin, bottomClearance),
             children: [
-              // Header: Compact app mark + localized Home title + Settings gear
+              // Header: Brand mark + App title + Search + Settings
               Row(
                 children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(9),
-                    child: Image.asset('assets/icon.png', width: 32, height: 32),
-                  ),
-                  const SizedBox(width: 12),
+                  const BrandMark(size: 32, framed: true),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      t('home'),
+                      'Harekrishn AtoZ PDF',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: AppType.pageTitle(context).copyWith(
-                        fontSize: 26,
-                        fontWeight: FontWeight.w600,
+                      style: AppType.section(context).copyWith(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.2,
                       ),
                     ),
                   ),
                   IconButton(
-                    tooltip: t('edit'),
-                    onPressed: onEditQuickTools,
-                    icon: Icon(Icons.tune_rounded, size: 22, color: tk.textSupporting),
+                    tooltip: t('search'),
+                    onPressed: onOpenSearch,
+                    icon: const Icon(Icons.search_rounded),
                   ),
                   IconButton(
                     tooltip: t('settings'),
@@ -150,22 +106,23 @@ class HomeScreen extends StatelessWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 14),
-
-              // 2x4 Illustrated Shortcuts (reflows to 2 columns on narrow / large text)
-              _ShortcutGrid(
-                items: [...row1Widgets, ...row2Widgets],
-                columns: useTwoCols ? 2 : 4,
-              ),
               const SizedBox(height: 16),
 
-              // Grouped Recent Panel (22px top corners, #1E2433 dark / #FFFFFF light)
+              // Quick actions: Scan · Photos to PDF · Merge · More
+              _ShortcutGrid(
+                items: shortcutItems,
+                columns: useTwoCols ? 2 : 4,
+              ),
+              const SizedBox(height: 18),
+
+              // Recent documents on one continuous contrasting surface (#191E29 dark / #FFFFFF light)
               Container(
                 decoration: BoxDecoration(
                   color: tk.panel,
                   borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: tk.glassBorder),
                 ),
-                padding: const EdgeInsets.fromLTRB(16, 14, 12, 10),
+                padding: const EdgeInsets.fromLTRB(16, 14, 14, 10),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -173,9 +130,9 @@ class HomeScreen extends StatelessWidget {
                       children: [
                         Expanded(
                           child: Text(
-                            t('recent'),
+                            t('recentDocuments'),
                             style: AppType.section(context).copyWith(
-                              fontSize: 19,
+                              fontSize: 17.5,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
@@ -190,30 +147,20 @@ class HomeScreen extends StatelessWidget {
                     const SizedBox(height: 6),
                     if (recentDocs.isEmpty)
                       Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 8),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
+                        padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 4),
+                        child: Row(
                           children: [
-                            Container(
-                              width: 58,
-                              height: 58,
-                              decoration: BoxDecoration(
-                                color: tk.raised,
-                                shape: BoxShape.circle,
+                            const ToolIcon(toolId: 'scan_doc', size: 32),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(t('recentEmptyTitle'), style: AppType.toolTitle(context)),
+                                  const SizedBox(height: 2),
+                                  Text(t('recentEmptySub'), style: AppType.metadata(context)),
+                                ],
                               ),
-                              child: const Center(child: ToolIcon(toolId: 'scan_doc', size: 32)),
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              t('recentEmptyTitle'),
-                              textAlign: TextAlign.center,
-                              style: AppType.toolTitle(context),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              t('recentEmptySub'),
-                              textAlign: TextAlign.center,
-                              style: AppType.metadata(context),
                             ),
                           ],
                         ),
@@ -228,7 +175,7 @@ class HomeScreen extends StatelessWidget {
                           menu: docMenuBuilder(recentDocs[i]),
                         ),
                         if (i + 1 < recentDocs.length)
-                          Divider(height: 1, color: tk.divider.withValues(alpha: 0.65)),
+                          Divider(height: 1, color: tk.divider.withValues(alpha: 0.6)),
                       ],
                   ],
                 ),
@@ -253,14 +200,16 @@ class _ShortcutGrid extends StatelessWidget {
     for (var i = 0; i < items.length; i += columns) {
       rows.add(
         Padding(
-          padding: EdgeInsets.only(bottom: i + columns < items.length ? 12 : 0),
+          padding: EdgeInsets.only(bottom: i + columns < items.length ? 10 : 0),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              for (var c = 0; c < columns; c++)
+              for (var c = 0; c < columns; c++) ...[
+                if (c > 0) const SizedBox(width: 10),
                 Expanded(
                   child: i + c < items.length ? items[i + c] : const SizedBox.shrink(),
                 ),
+              ],
             ],
           ),
         ),
@@ -270,8 +219,8 @@ class _ShortcutGrid extends StatelessWidget {
   }
 }
 
-class _HomeCircleShortcut extends StatefulWidget {
-  const _HomeCircleShortcut({
+class _HomeQuickAction extends StatefulWidget {
+  const _HomeQuickAction({
     required this.toolId,
     required this.label,
     required this.onTap,
@@ -282,51 +231,51 @@ class _HomeCircleShortcut extends StatefulWidget {
   final VoidCallback onTap;
 
   @override
-  State<_HomeCircleShortcut> createState() => _HomeCircleShortcutState();
+  State<_HomeQuickAction> createState() => _HomeQuickActionState();
 }
 
-class _HomeCircleShortcutState extends State<_HomeCircleShortcut> {
+class _HomeQuickActionState extends State<_HomeQuickAction> {
   bool _pressed = false;
 
   @override
   Widget build(BuildContext context) {
     final tk = AppTokens.of(context);
     final reduce = shouldReduceMotion(context);
-    Widget content = Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 56,
-          height: 56,
-          decoration: BoxDecoration(
-            color: tk.raised,
-            shape: BoxShape.circle,
+    Widget card = Container(
+      constraints: const BoxConstraints(minHeight: 90),
+      decoration: BoxDecoration(
+        color: tk.raised,
+        borderRadius: BorderRadius.circular(17),
+        border: Border.all(color: tk.glassBorder),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          ToolIcon(toolId: widget.toolId, size: 32),
+          const SizedBox(height: 7),
+          Text(
+            widget.label,
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: tk.textPrimary,
+              fontSize: 12,
+              height: 1.2,
+              fontWeight: FontWeight.w500,
+            ),
           ),
-          child: Center(
-            child: ToolIcon(toolId: widget.toolId, size: 32),
-          ),
-        ),
-        const SizedBox(height: 7),
-        Text(
-          widget.label,
-          textAlign: TextAlign.center,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            color: tk.textPrimary,
-            fontSize: 12.5,
-            height: 1.25,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-      ],
+        ],
+      ),
     );
 
     if (!reduce) {
-      content = AnimatedScale(
+      card = AnimatedScale(
         scale: _pressed ? 0.95 : 1.0,
         duration: const Duration(milliseconds: 90),
-        child: content,
+        child: card,
       );
     }
 
@@ -341,14 +290,8 @@ class _HomeCircleShortcutState extends State<_HomeCircleShortcut> {
         onHighlightChanged: (v) {
           if (_pressed != v && mounted) setState(() => _pressed = v);
         },
-        borderRadius: BorderRadius.circular(14),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 84),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-            child: content,
-          ),
-        ),
+        borderRadius: BorderRadius.circular(17),
+        child: card,
       ),
     );
   }

@@ -1,5 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" fill="none">
-  <path d="M5 11V7a2 2 0 0 1 2-2h4M25 5h4a2 2 0 0 1 2 2v4M31 25v4a2 2 0 0 1-2 2h-4M11 31H7a2 2 0 0 1-2-2v-4" stroke="#598CFF" stroke-width="2.5" stroke-linecap="round"/>
-  <rect x="10" y="9" width="16" height="18" rx="2.5" fill="#598CFF" fill-opacity="0.2" stroke="#9BBEFF" stroke-width="1.8"/>
-  <path d="M6 18h24" stroke="#28C4AE" stroke-width="2.5" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <rect x="4" y="4" width="40" height="40" rx="12" fill="#2D7FF9" fill-opacity="0.16"/>
+  <path d="M12 18V14.5C12 13.12 13.12 12 14.5 12H18M30 12H33.5C34.88 12 36 13.12 36 14.5V18M12 30V33.5C12 34.88 13.12 36 14.5 36H18M30 36H33.5C34.88 36 36 34.88 36 33.5V30" stroke="#3B82F6" stroke-width="2.6" stroke-linecap="round" fill="none"/>
+  <path d="M17 16H27L31 20V32C31 32.55 30.55 33 30 33H17C16.45 33 16 32.55 16 32V17C16 16.45 16.45 16 17 16Z" fill="#60A5FA"/>
+  <path d="M27 16V20H31L27 16Z" fill="#BFDBFE"/>
+  <line x1="13" y1="24" x2="35" y2="24" stroke="#93C5FD" stroke-width="2.2" stroke-linecap="round"/>
 </svg>

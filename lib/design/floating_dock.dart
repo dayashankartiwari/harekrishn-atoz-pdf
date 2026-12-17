@@ -4,27 +4,25 @@ import 'package:material_ui/material_ui.dart';
 import 'glass_surface.dart';
 import 'tokens.dart';
 
-/// Floating glass bottom dock: Home · Files · Scan · Tools · Search.
-/// Inset 16 horizontally, 10 above bottom safe area, body height 68,
-/// central Scan button 56 with 10px rise, 5 equal touch columns.
+/// Revision 04 floating glass dock: Home · Create (+) · Files.
 class FloatingDock extends StatelessWidget {
   const FloatingDock({
     super.key,
     required this.currentIndex,
     required this.onSelect,
-    required this.onScan,
-    required this.labels,
-    required this.scanLabel,
+    required this.onCreate,
+    required this.homeLabel,
+    required this.filesLabel,
+    required this.createLabel,
   });
 
-  /// Tab index among [0: Home, 1: Files, 2: Tools, 3: Search].
+  /// Tab index among [0: Home, 1: Files].
   final int currentIndex;
   final ValueChanged<int> onSelect;
-  final VoidCallback onScan;
-
-  /// Labels for [Home, Files, Tools, Search].
-  final List<String> labels;
-  final String scanLabel;
+  final VoidCallback onCreate;
+  final String homeLabel;
+  final String filesLabel;
+  final String createLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -32,15 +30,7 @@ class FloatingDock extends StatelessWidget {
     final bottomPad = MediaQuery.paddingOf(context).bottom;
     final reduceMotion = shouldReduceMotion(context);
     final textScale = MediaQuery.textScalerOf(context).scale(1.0);
-    final dockHeight = textScale > 1.3 ? 76.0 : FloatingDockMetrics.bodyHeight;
-
-    final items = [
-      (0, Icons.home_outlined, Icons.home_rounded, labels[0]),
-      (1, Icons.folder_outlined, Icons.folder_rounded, labels[1]),
-      (-1, Icons.document_scanner_outlined, Icons.document_scanner_rounded, scanLabel),
-      (2, Icons.grid_view_outlined, Icons.grid_view_rounded, labels[2]),
-      (3, Icons.search_rounded, Icons.search_rounded, labels[3]),
-    ];
+    final dockHeight = textScale > 1.3 ? 72.0 : 64.0;
 
     return Padding(
       padding: EdgeInsets.fromLTRB(
@@ -63,21 +53,35 @@ class FloatingDock extends StatelessWidget {
                 elevatedShadow: true,
                 child: Row(
                   children: [
-                    for (final (idx, offIcon, onIcon, label) in items)
-                      Expanded(
-                        child: idx < 0
-                            ? const SizedBox.expand()
-                            : _DockTab(
-                                label: label,
-                                icon: currentIndex == idx ? onIcon : offIcon,
-                                active: currentIndex == idx,
-                                reduceMotion: reduceMotion,
-                                onTap: () {
-                                  HapticFeedback.selectionClick();
-                                  onSelect(idx);
-                                },
-                              ),
+                    Expanded(
+                      child: _DockTab(
+                        label: homeLabel,
+                        icon: currentIndex == 0
+                            ? Icons.home_rounded
+                            : Icons.home_outlined,
+                        active: currentIndex == 0,
+                        reduceMotion: reduceMotion,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          onSelect(0);
+                        },
                       ),
+                    ),
+                    const SizedBox(width: 76),
+                    Expanded(
+                      child: _DockTab(
+                        label: filesLabel,
+                        icon: currentIndex == 1
+                            ? Icons.folder_rounded
+                            : Icons.folder_outlined,
+                        active: currentIndex == 1,
+                        reduceMotion: reduceMotion,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          onSelect(1);
+                        },
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -86,27 +90,27 @@ class FloatingDock extends StatelessWidget {
               top: 0,
               child: Semantics(
                 button: true,
-                label: scanLabel,
+                label: createLabel,
                 child: Tooltip(
-                  message: scanLabel,
+                  message: createLabel,
                   child: Material(
                     color: tk.capture,
                     shape: const CircleBorder(),
-                    elevation: 6,
-                    shadowColor: tk.capture.withValues(alpha: 0.45),
+                    elevation: 4,
+                    shadowColor: Colors.black.withValues(alpha: 0.35),
                     child: InkWell(
                       customBorder: const CircleBorder(),
                       onTap: () {
                         HapticFeedback.mediumImpact();
-                        onScan();
+                        onCreate();
                       },
                       child: SizedBox(
                         width: FloatingDockMetrics.scanButtonSize,
                         height: FloatingDockMetrics.scanButtonSize,
-                        child: Icon(
-                          Icons.document_scanner_rounded,
-                          size: 26,
-                          color: tk.onPrimary,
+                        child: const Icon(
+                          Icons.add_rounded,
+                          color: Colors.white,
+                          size: 30,
                         ),
                       ),
                     ),
@@ -139,32 +143,37 @@ class _DockTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tk = AppTokens.of(context);
+    final fg = active ? tk.primary : tk.textSupporting;
     return Semantics(
       selected: active,
       button: true,
       label: label,
       child: InkWell(
+        borderRadius: BorderRadius.circular(28),
         onTap: onTap,
-        borderRadius: BorderRadius.circular(999),
         child: Center(
           child: AnimatedContainer(
-            duration: reduceMotion ? Duration.zero : const Duration(milliseconds: 200),
+            duration: reduceMotion ? Duration.zero : const Duration(milliseconds: 180),
             curve: Curves.easeOutCubic,
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
             decoration: BoxDecoration(
-              color: active ? tk.primary.withValues(alpha: 0.16) : Colors.transparent,
-              borderRadius: BorderRadius.circular(20),
+              color: active ? tk.primary.withValues(alpha: 0.14) : Colors.transparent,
+              borderRadius: BorderRadius.circular(24),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(icon, size: 22, color: active ? tk.primary : tk.textSupporting),
+                Icon(icon, size: 22, color: fg),
                 const SizedBox(height: 2),
                 Text(
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: AppType.nav(context, active: active),
+                  style: AppType.nav(context, active: active).copyWith(
+                    color: fg,
+                    fontSize: 11.5,
+                    fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                  ),
                 ),
               ],
             ),

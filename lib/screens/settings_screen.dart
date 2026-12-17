@@ -13,10 +13,16 @@ class SettingsScreen extends StatefulWidget {
     super.key,
     required this.onNewFolder,
     required this.bottomClearance,
+    this.onEditQuickTools,
+    this.onOpenWriteHand,
+    this.onOpenSolveMath,
   });
 
   final VoidCallback onNewFolder;
   final double bottomClearance;
+  final VoidCallback? onEditQuickTools;
+  final VoidCallback? onOpenWriteHand;
+  final VoidCallback? onOpenSolveMath;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -85,6 +91,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     onChanged: setReducedEffects,
                   ),
                 ),
+                if (widget.onEditQuickTools != null) ...[
+                  Divider(color: tk.divider.withValues(alpha: 0.55)),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.dashboard_customize_outlined, color: tk.primary),
+                    title: Text(t('homeShortcuts'), style: AppType.body(context)),
+                    subtitle: Text(t('homeShortcutsSub'), style: AppType.metadata(context)),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: widget.onEditQuickTools,
+                  ),
+                ],
               ],
             ),
           ),
@@ -162,6 +179,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ),
           const SizedBox(height: AppSpace.s20),
+
+          if (widget.onOpenWriteHand != null || widget.onOpenSolveMath != null) ...[
+            _SectionLabel(t('optionalUtilities')),
+            GlassSurface(
+              child: Column(
+                children: [
+                  if (widget.onOpenWriteHand != null)
+                    ListTile(
+                      leading: Icon(Icons.gesture_rounded, color: tk.ocr),
+                      title: Text(t('writeByHandTitle'), style: AppType.toolTitle(context)),
+                      subtitle: Text(t('writeByHandSub'), style: AppType.metadata(context)),
+                      trailing: Icon(Icons.chevron_right_rounded, color: tk.textSupporting),
+                      onTap: widget.onOpenWriteHand,
+                    ),
+                  if (widget.onOpenWriteHand != null && widget.onOpenSolveMath != null)
+                    Divider(height: 1, color: tk.divider.withValues(alpha: 0.55)),
+                  if (widget.onOpenSolveMath != null)
+                    ListTile(
+                      leading: Icon(Icons.calculate_outlined, color: tk.ocr),
+                      title: Text(t('math'), style: AppType.toolTitle(context)),
+                      subtitle: Text(t('toolSubMath'), style: AppType.metadata(context)),
+                      trailing: Icon(Icons.chevron_right_rounded, color: tk.textSupporting),
+                      onTap: widget.onOpenSolveMath,
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: AppSpace.s20),
+          ],
 
           _SectionLabel(t('helpSection')),
           GlassSurface(

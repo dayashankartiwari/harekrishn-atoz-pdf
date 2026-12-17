@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
@@ -12,10 +13,16 @@ import 'store.dart';
 import 'translate_page.dart';
 
 class ViewerPage extends StatefulWidget {
-  const ViewerPage({super.key, required this.doc, this.initialPage = 0});
+  const ViewerPage({
+    super.key,
+    required this.doc,
+    this.initialPage = 0,
+    this.confirmationMessage,
+  });
 
   final ScanDoc doc;
   final int initialPage;
+  final String? confirmationMessage;
 
   @override
   State<ViewerPage> createState() => _ViewerPageState();
@@ -31,6 +38,34 @@ class _ViewerPageState extends State<ViewerPage> {
     super.initState();
     _pageIndex = widget.initialPage.clamp(0, (_doc.pages - 1).clamp(0, 9999));
     _pageCtrl = PageController(initialPage: _pageIndex);
+    final msg = widget.confirmationMessage;
+    if (msg != null && msg.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _msg(msg);
+      });
+    }
+  }
+
+  Future<void> _shareDirect() async {
+    final box = context.findRenderObject() as RenderBox?;
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [XFile(_doc.pdf.path, mimeType: 'application/pdf')],
+        sharePositionOrigin: box == null ? null : box.localToGlobal(Offset.zero) & box.size,
+      ),
+    );
+  }
+
+  Future<void> _saveToDevice() async {
+    final bytes = await _doc.pdf.readAsBytes();
+    final out = await FilePicker.saveFile(
+      dialogTitle: t('saveToPhone'),
+      fileName: '${_doc.name}.pdf',
+      bytes: bytes,
+    );
+    if (out != null && mounted) {
+      _msg(t('savedToDevice'));
+    }
   }
 
   @override
@@ -134,11 +169,15 @@ class _ViewerPageState extends State<ViewerPage> {
             IconButton(
               tooltip: t('shareBtn'),
               icon: const Icon(Icons.ios_share_rounded),
-              onPressed: () => exportDialog(context, d).catchError((Object e) => _msg('Could not share: $e')),
+              onPressed: () => _shareDirect().catchError((Object e) => _msg('Could not share: $e')),
             ),
             PopupMenuButton<String>(
               onSelected: (action) {
                 switch (action) {
+                  case 'saveDevice':
+                    _saveToDevice().catchError((Object e) => _msg('Could not save: $e'));
+                  case 'exportCopy':
+                    exportDialog(context, d).catchError((Object e) => _msg('Could not export: $e'));
                   case 'extract':
                     _split();
                   case 'ocr':
@@ -148,6 +187,8 @@ class _ViewerPageState extends State<ViewerPage> {
                 }
               },
               itemBuilder: (_) => [
+                PopupMenuItem(value: 'saveDevice', child: Text(t('saveToPhone'))),
+                PopupMenuItem(value: 'exportCopy', child: Text(t('exportCopy'))),
                 PopupMenuItem(value: 'ocr', child: Text(t('extractTextTitle'))),
                 if (d.pages > 1)
                   PopupMenuItem(value: 'extract', child: Text(t('extractPagesTitle'))),
