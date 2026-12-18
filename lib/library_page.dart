@@ -290,46 +290,52 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                _AddOption(
-                  icon: Icons.camera_alt_outlined,
-                  label: t('camera'),
-                  color: const Color(0xFF4A5598),
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    _takePhoto();
-                  },
+                Container(
+                  padding: const EdgeInsets.fromLTRB(12, 22, 12, 18),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(32),
+                  ),
+                  child: Row(
+                    children: [
+                      _AddOption(
+                        icon: Icons.photo_camera_outlined,
+                        label: t('camera'),
+                        onTap: () {
+                          Navigator.pop(ctx);
+                          _takePhoto();
+                        },
+                      ),
+                      _AddOption(
+                        icon: Icons.image_outlined,
+                        label: t('photos'),
+                        onTap: () {
+                          Navigator.pop(ctx);
+                          _fromGallery();
+                        },
+                      ),
+                      _AddOption(
+                        icon: Icons.upload_file_outlined,
+                        label: t('importFilesBtn'),
+                        onTap: () {
+                          Navigator.pop(ctx);
+                          _fromFiles();
+                        },
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 16),
-                _AddOption(
-                  icon: Icons.photo_library_outlined,
-                  label: t('photos'),
-                  color: const Color(0xFF1AB1FF),
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    _fromGallery();
-                  },
-                ),
-                const SizedBox(height: 16),
-                _AddOption(
-                  icon: Icons.folder_open_outlined,
-                  label: t('importFilesBtn'),
-                  color: const Color(0xFF1D1F2E),
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    _fromFiles();
-                  },
-                ),
-                const SizedBox(height: 28),
+                const SizedBox(height: 22),
                 Material(
-                  color: const Color(0xFF22243A),
+                  color: Colors.white,
                   shape: const CircleBorder(),
                   child: InkWell(
                     customBorder: const CircleBorder(),
                     onTap: () => Navigator.pop(ctx),
                     child: const SizedBox(
-                      width: 68,
-                      height: 68,
-                      child: Icon(Icons.close_rounded, color: Colors.white, size: 36),
+                      width: 60,
+                      height: 60,
+                      child: Icon(Icons.close_rounded, color: Colors.black, size: 30),
                     ),
                   ),
                 ),
@@ -1623,41 +1629,44 @@ class _AddOption extends StatelessWidget {
   const _AddOption({
     required this.icon,
     required this.label,
-    required this.color,
     required this.onTap,
   });
 
   final IconData icon;
   final String label;
-  final Color color;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: color,
-    borderRadius: BorderRadius.circular(28),
+  Widget build(BuildContext context) => Expanded(
     child: InkWell(
-      borderRadius: BorderRadius.circular(28),
+      borderRadius: BorderRadius.circular(20),
       onTap: onTap,
-      child: SizedBox(
-        height: 84,
-        child: Row(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            const SizedBox(width: 28),
-            Icon(icon, color: Colors.white, size: 32),
-            Expanded(
-              child: Center(
-                child: Text(
-                  label,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 22,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
+            Container(
+              width: 66,
+              height: 66,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.black, width: 2),
+              ),
+              child: Icon(icon, color: Colors.black, size: 30),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              label,
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.black,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
               ),
             ),
-            const SizedBox(width: 60),
           ],
         ),
       ),
