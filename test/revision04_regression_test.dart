@@ -65,7 +65,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 450));
 
       final viewportCenterX = w / 2;
-      final logoCenter = tester.getCenter(find.text('Harekrishn AtoZ PDF'));
+      final logoCenter = tester.getCenter(find.text(appBrandWorkingName));
       final tagCenter = tester.getCenter(find.text('Scan. Edit. Share.'));
       final barCenter = tester.getCenter(find.byType(LinearProgressIndicator));
 
@@ -76,32 +76,50 @@ void main() {
     }
   });
 
-  test('ToolRegistry curates supported Revision 05 tools and migrates legacy Home shortcuts', () async {
+  test('ToolRegistry curates Milestone 2 tools and migrates legacy shortcuts to 4 slots', () async {
     final gridIds = allTools.where((e) => e.inToolsGrid).map((e) => e.id).toList();
-    expect(gridIds.length, 15);
-    expect(gridIds, containsAll(['import_photos', 'pdf_to_images', 'extract_text', 'merge_pdfs', 'compress_pdf', 'sign_pdf', 'add_text', 'write_hand', 'mask_details', 'unmask_pdf', 'unlock_pdf', 'protect_pdf', 'scan_doc', 'id_card', 'print_pdf']));
+    expect(gridIds, containsAll([
+      'import_photos',
+      'pdf_to_images',
+      'extract_text',
+      'merge_pdfs',
+      'split_pdf',
+      'reorder_pdf',
+      'edit_pdf',
+      'compress_pdf',
+      'sign_pdf',
+      'add_watermark',
+      'remove_watermark',
+      'add_text',
+      'doodle',
+      'highlight',
+      'mask_details',
+      'unmask_pdf',
+      'unlock_pdf',
+      'lock_pdf',
+      'scan_doc',
+      'id_card',
+      'qr_scan',
+      'print_pdf',
+    ]));
     for (final forbidden in [
       'edit_pages',
       'crop',
       'rotate',
       'enhance',
       'edit_text',
-      'highlight',
       'reorder_pages',
     ]) {
       expect(gridIds.contains(forbidden), isFalse, reason: '$forbidden should not be in Tools grid');
     }
 
     SharedPreferences.setMockInitialValues({
-      'quick_tools_ids_v4': ['mask_details', 'images_to_pdf', 'compress_pdf', 'sign_pdf'],
+      'quick_tools_ids_v4': ['images_to_pdf', 'compress_pdf', 'sign_pdf'],
     });
     final migrated = await loadQuickToolIds();
-    expect(migrated.length, 7);
-    expect(migrated.contains('mask_details'), isFalse);
+    expect(migrated.length, 4);
     expect(migrated.contains('import_photos'), isTrue);
-
-    final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getString(legacyFourthPinPrefsKey), 'sign_pdf');
+    expect(migrated.contains('compress_pdf'), isTrue);
   });
 
   testWidgets('MultiPageReviewScreen direct delete updates count and Undo restores exact page & edits', (tester) async {

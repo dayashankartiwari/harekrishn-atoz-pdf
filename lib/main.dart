@@ -53,7 +53,7 @@ class HarekrishnApp extends StatelessWidget {
 ThemeData buildAppTheme(Brightness b) {
   final dark = b == Brightness.dark;
   final tk = dark ? AppTokens.dark : AppTokens.light;
-  const bg = Colors.transparent;
+  final bg = tk.canvas;
   final scheme = ColorScheme(
     brightness: b,
     primary: tk.primary,
@@ -67,6 +67,7 @@ ThemeData buildAppTheme(Brightness b) {
   );
   return ThemeData(
     useMaterial3: true,
+    fontFamily: 'NotoSans',
     colorScheme: scheme,
     extensions: [tk],
     scaffoldBackgroundColor: bg,

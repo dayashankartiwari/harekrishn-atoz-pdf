@@ -96,8 +96,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: Icon(Icons.dashboard_customize_outlined, color: tk.primary),
-                    title: Text(t('homeShortcuts'), style: AppType.body(context)),
-                    subtitle: Text(t('homeShortcutsSub'), style: AppType.metadata(context)),
+                    title: Text(t('myFilesShortcuts'), style: AppType.body(context)),
+                    subtitle: Text(t('myFilesShortcutsSub'), style: AppType.metadata(context)),
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: widget.onEditQuickTools,
                   ),
@@ -127,10 +127,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: AppSpace.s20),
 
-          _SectionLabel(t('extractTextTitle')),
+          _SectionLabel(t('scannerLabel')),
           GlassSurface(
             child: ListTile(
-              leading: Icon(Icons.description_outlined, color: tk.ocr),
+              leading: Icon(Icons.document_scanner_outlined, color: tk.ocr),
               title: Text(t('ocrScriptTitle'), style: AppType.toolTitle(context)),
               subtitle: Text(_ocrScript.label, style: AppType.metadata(context)),
               trailing: Icon(Icons.chevron_right_rounded, color: tk.textSupporting),
@@ -159,23 +159,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: AppSpace.s20),
 
+          _SectionLabel(t('pdfDefaultsLabel')),
+          GlassSurface(
+            child: ListTile(
+              leading: Icon(Icons.picture_as_pdf_outlined, color: tk.primary),
+              title: Text(t('recommendedQuality'), style: AppType.toolTitle(context)),
+              subtitle: Text('${t('fitPage')} · ${t('noMargins')}', style: AppType.metadata(context)),
+            ),
+          ),
+          const SizedBox(height: AppSpace.s20),
+
+          _SectionLabel(t('storageFoldersLabel')),
+          GlassSurface(
+            child: ListTile(
+              leading: Icon(Icons.create_new_folder_outlined, color: tk.primary),
+              title: Text(t('newFolder'), style: AppType.toolTitle(context)),
+              trailing: Icon(Icons.chevron_right_rounded, color: tk.textSupporting),
+              onTap: widget.onNewFolder,
+            ),
+          ),
+          const SizedBox(height: AppSpace.s20),
+
           _SectionLabel(t('privacy')),
           GlassSurface(
-            child: Column(
-              children: [
-                ListTile(
-                  leading: Icon(Icons.lock_outline_rounded, color: tk.protect),
-                  title: Text(t('appLock'), style: AppType.toolTitle(context)),
-                  trailing: const AppLockSwitch(),
-                ),
-                Divider(height: 1, color: tk.divider.withValues(alpha: 0.55)),
-                ListTile(
-                  leading: Icon(Icons.create_new_folder_outlined, color: tk.primary),
-                  title: Text(t('newFolder'), style: AppType.toolTitle(context)),
-                  trailing: Icon(Icons.chevron_right_rounded, color: tk.textSupporting),
-                  onTap: widget.onNewFolder,
-                ),
-              ],
+            child: ListTile(
+              leading: Icon(Icons.lock_outline_rounded, color: tk.protect),
+              title: Text(t('appLock'), style: AppType.toolTitle(context)),
+              trailing: const AppLockSwitch(),
             ),
           ),
           const SizedBox(height: AppSpace.s20),
@@ -226,11 +236,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: AppSpace.s20),
 
+          _SectionLabel(t('aboutLabel')),
           GlassSurface(
             child: ListTile(
               leading: Icon(Icons.info_outline_rounded, color: tk.textSupporting),
-              title: const Text('Harekrishn AtoZ PDF'),
-              subtitle: Text('Version 1.0.12', style: AppType.metadata(context)),
+              title: const Text(appBrandWorkingName),
+              subtitle: Text('Harekrishn AtoZ PDF · v1.0.12', style: AppType.metadata(context)),
             ),
           ),
         ],
