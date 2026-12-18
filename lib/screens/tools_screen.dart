@@ -140,7 +140,6 @@ class _ToolsScreenState extends State<ToolsScreen> {
         children: [
           V2AppHeader(
             onOpenSearch: widget.onOpenSearch ?? () {},
-            onOpenSettings: widget.onOpenSettings ?? () {},
           ),
           Expanded(child: content),
         ],

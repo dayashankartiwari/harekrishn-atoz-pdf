@@ -64,7 +64,7 @@ const _s = <String, String>{
   'edit': 'Edit|संपादित करें|संपादन|સંપાદન|সম্পাদনা|திருத்து|సవరించు|Editar|Modifier|Bearbeiten|Editar|تحرير|Edit|Правка|编辑|編集',
   'convert': 'Convert|बदलें|रूपांतर|રૂપાંતર|রূপান্তর|மாற்று|మార్చు|Convertir|Convertir|Umwandeln|Converter|تحويل|Konversi|Конвертация|转换|変換',
   'scanner': 'Scanner|स्कैनर|स्कॅनर|સ્કેનર|স্ক্যানার|ஸ்கேனர்|స్కానర్|Escáner|Scanner|Scanner|Scanner|الماسح|Pemindai|Сканер|扫描仪|スキャナー',
-  'camera': 'Camera photos|कैमरा फ़ोटो|कॅमेरा फोटो|કેમેરા ફોટા|ক্যামেরা ছবি|கேமரா படங்கள்|కెమెరా ఫోటోలు|Fotos de cámara|Photos caméra|Kamerafotos|Fotos da câmera|صور الكاميرا|Foto kamera|Фото с камеры|相机照片|カメラ写真',
+  'camera': 'Camera|कैमरा|कॅमेरा|કેમેરા|ক্যামেরা|கேமரா|కెమెరా|Cámara|Caméra|Kamera|Câmera|الكاميرا|Kamera|Камера|相机|カメラ',
   'idCard': "ID card|पहचान पत्र|ओळखपत्र|ઓળખ કાર્ડ|পরিচয়পত্র|அடையாள அட்டை|గుర్తింపు కార్డు|Tarjeta de identidad|Carte d'identité|Ausweis|Documento de identidade|بطاقة الهوية|Kartu identitas|Удостоверение|身份证件|身分証",
   'photos': 'Photos|फ़ोटो|फोटो|ફોટા|ছবি|புகைப்படங்கள்|ఫోటోలు|Fotos|Photos|Fotos|Fotos|الصور|Foto|Фото|照片|写真',
   'files': 'Files|फ़ाइलें|फाइल्स|ફાઇલો|ফাইল|கோப்புகள்|ఫైళ్లు|Archivos|Fichiers|Dateien|Arquivos|الملفات|File|Файлы|文件|ファイル',

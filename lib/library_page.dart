@@ -59,7 +59,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
   final Set<String> _picked = {};
   List<ScanDoc> _docs = [];
   List<String> _quickToolIds = List.of(defaultQuickToolIds);
-  int _tab = 0; // 0 Home, 1 Files, 2 Tools
+  int _tab = 0; // 0 Home, 1 Files, 2 Tools, 3 Settings
   bool _homeGridView = false;
   final _searchFocus = FocusNode();
   DateTime? _lastBackAt;
@@ -76,7 +76,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       if (mounted) {
         setState(() {
           _homeGridView = grid;
-          _tab = savedTab.clamp(0, 2);
+          _tab = savedTab.clamp(0, 2); // never start on Settings
         });
       }
     });
@@ -133,7 +133,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
 
   void _selectTab(int idx, {bool focusSearch = false}) {
     _lastBackAt = null;
-    final nextTab = idx.clamp(0, 2);
+    final nextTab = idx.clamp(0, 3);
     setState(() {
       _tab = nextTab;
       if (nextTab != 1) {
@@ -869,15 +869,17 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
           MaterialPageRoute(builder: (_) => const MathPage()),
         );
       case 'extract_text':
+        final textDoc = await _pickDocument();
+        if (textDoc == null || !mounted) return;
         await Navigator.push(
           context,
-          MaterialPageRoute(builder: (_) => const OcrScreen()),
+          MaterialPageRoute(builder: (_) => OcrScreen(doc: textDoc)),
         );
         if (mounted) _refresh();
       case 'open_safe':
         await _openFolderPage(Store.safeFolder);
       case 'app_lock':
-        _openSettings();
+        _selectTab(3);
       case 'merge_pdfs':
         _openMergeSourceSheet();
       case 'split_pdf':
@@ -1217,24 +1219,25 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     );
   }
 
+  Widget _settingsScreen({required bool embedded, double? bottomClearance}) =>
+      SettingsScreen(
+        onNewFolder: _newFolder,
+        bottomClearance: bottomClearance ?? AppSpace.s32,
+        onEditQuickTools: _editQuickTools,
+        onOpenWriteHand: () {
+          if (!embedded) Navigator.pop(context);
+          _runTool(findToolById('write_hand')!);
+        },
+        onOpenSolveMath: () {
+          if (!embedded) Navigator.pop(context);
+          _runTool(findToolById('solve_math')!);
+        },
+      );
+
   void _openSettings() {
     Navigator.push(
       context,
-      MaterialPageRoute(
-        builder: (_) => SettingsScreen(
-          onNewFolder: _newFolder,
-          bottomClearance: AppSpace.s32,
-          onEditQuickTools: _editQuickTools,
-          onOpenWriteHand: () {
-            Navigator.pop(context);
-            _runTool(findToolById('write_hand')!);
-          },
-          onOpenSolveMath: () {
-            Navigator.pop(context);
-            _runTool(findToolById('solve_math')!);
-          },
-        ),
-      ),
+      MaterialPageRoute(builder: (_) => _settingsScreen(embedded: false)),
     );
   }
 
@@ -1355,7 +1358,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     final clearance = isTablet ? AppSpace.s24 : floatingDockClearance(context);
     final allDocs = Store.all();
-    final tabIndex = _tab.clamp(0, 2);
+    final tabIndex = _tab.clamp(0, 3);
 
     final body = switch (tabIndex) {
       0 => HomeScreen(
@@ -1371,7 +1374,6 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
         },
         onImport: _openImportSheet,
         onOpenSearch: _openSearch,
-        onOpenSettings: _openSettings,
         onOpenTools: () => _selectTab(2),
         onOpenFolder: _openFolderPage,
         onRunTool: _runTool,
@@ -1410,14 +1412,13 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
         onScan: _scan,
         onImportFiles: _openImportSheet,
         onOpenSearch: _openSearch,
-        onOpenSettings: _openSettings,
       ),
+      3 => _settingsScreen(embedded: true, bottomClearance: clearance),
       _ => ToolsScreen(
         quickToolIds: _quickToolIds,
         bottomClearance: clearance,
         embedded: true,
         onOpenSearch: _openSearch,
-        onOpenSettings: _openSettings,
         onRunTool: _runTool,
         onTogglePin: _togglePin,
         onShowGuide: (tool) {
@@ -1496,12 +1497,17 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
                       NavigationRailDestination(
                         icon: const Icon(Icons.folder_outlined),
                         selectedIcon: const Icon(Icons.folder_rounded),
-                        label: Text(t('files')),
+                        label: Text(t('myFiles')),
                       ),
                       NavigationRailDestination(
                         icon: const Icon(Icons.grid_view_outlined),
                         selectedIcon: const Icon(Icons.grid_view_rounded),
                         label: Text(t('tools')),
+                      ),
+                      NavigationRailDestination(
+                        icon: const Icon(Icons.settings_outlined),
+                        selectedIcon: const Icon(Icons.settings_rounded),
+                        label: Text(t('settings')),
                       ),
                     ],
                   ),
@@ -1528,9 +1534,10 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
                         onSelect: _selectTab,
                         onCreate: _scan,
                         homeLabel: t('home'),
-                        filesLabel: t('files'),
+                        filesLabel: t('myFiles'),
                         toolsLabel: t('tools'),
                         cameraLabel: t('camera'),
+                        settingsLabel: t('settings'),
                       ),
                     ),
                 ],

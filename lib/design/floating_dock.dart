@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'tokens.dart';
 
-/// Full-width bottom navigation bar: Home · Files · Camera · Tools.
+/// Full-width bottom navigation bar: Home · Files · Camera · Tools · Settings.
 class FloatingDock extends StatelessWidget {
   const FloatingDock({
     super.key,
@@ -14,9 +14,10 @@ class FloatingDock extends StatelessWidget {
     required this.filesLabel,
     required this.toolsLabel,
     required this.cameraLabel,
+    required this.settingsLabel,
   });
 
-  /// Tab index among [0: Home, 1: Files, 2: Tools].
+  /// Tab index among [0: Home, 1: Files, 2: Tools, 3: Settings].
   final int currentIndex;
   final ValueChanged<int> onSelect;
   final VoidCallback onCreate;
@@ -24,6 +25,7 @@ class FloatingDock extends StatelessWidget {
   final String filesLabel;
   final String toolsLabel;
   final String cameraLabel;
+  final String settingsLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -44,34 +46,27 @@ class FloatingDock extends StatelessWidget {
         child: Row(
           children: [
             Expanded(
-              flex: 2,
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _NavTab(
-                      label: homeLabel,
-                      icon: Icons.home_outlined,
-                      active: currentIndex == 0,
-                      reduceMotion: reduceMotion,
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        onSelect(0);
-                      },
-                    ),
-                  ),
-                  Expanded(
-                    child: _NavTab(
-                      label: filesLabel,
-                      icon: Icons.folder_outlined,
-                      active: currentIndex == 1,
-                      reduceMotion: reduceMotion,
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        onSelect(1);
-                      },
-                    ),
-                  ),
-                ],
+              child: _NavTab(
+                label: homeLabel,
+                icon: Icons.home_outlined,
+                active: currentIndex == 0,
+                reduceMotion: reduceMotion,
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  onSelect(0);
+                },
+              ),
+            ),
+            Expanded(
+              child: _NavTab(
+                label: filesLabel,
+                icon: Icons.folder_outlined,
+                active: currentIndex == 1,
+                reduceMotion: reduceMotion,
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  onSelect(1);
+                },
               ),
             ),
             Semantics(
@@ -114,7 +109,6 @@ class FloatingDock extends StatelessWidget {
               ),
             ),
             Expanded(
-              flex: 2,
               child: _NavTab(
                 label: toolsLabel,
                 icon: Icons.grid_view_outlined,
@@ -123,6 +117,18 @@ class FloatingDock extends StatelessWidget {
                 onTap: () {
                   HapticFeedback.selectionClick();
                   onSelect(2);
+                },
+              ),
+            ),
+            Expanded(
+              child: _NavTab(
+                label: settingsLabel,
+                icon: Icons.settings_outlined,
+                active: currentIndex == 3,
+                reduceMotion: reduceMotion,
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  onSelect(3);
                 },
               ),
             ),
