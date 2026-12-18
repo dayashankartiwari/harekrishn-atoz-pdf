@@ -8,6 +8,7 @@ import 'edit_page.dart';
 import 'export_dialog.dart';
 import 'l10n.dart';
 import 'screens/ocr_screen.dart';
+import 'screens/reorder_pdf_screen.dart';
 import 'store.dart';
 import 'translate_page.dart';
 
@@ -50,7 +51,9 @@ class _ViewerPageState extends State<ViewerPage> {
     await SharePlus.instance.share(
       ShareParams(
         files: [XFile(_doc.pdf.path, mimeType: 'application/pdf')],
-        sharePositionOrigin: box == null ? null : box.localToGlobal(Offset.zero) & box.size,
+        sharePositionOrigin: box == null
+            ? null
+            : box.localToGlobal(Offset.zero) & box.size,
       ),
     );
   }
@@ -90,14 +93,21 @@ class _ViewerPageState extends State<ViewerPage> {
                   CheckboxListTile(
                     title: Text('${t('page')} ${i + 1}'),
                     value: chosen.contains(i),
-                    onChanged: (v) => set(() => v! ? chosen.add(i) : chosen.remove(i)),
+                    onChanged: (v) =>
+                        set(() => v! ? chosen.add(i) : chosen.remove(i)),
                   ),
               ],
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: Text(t('cancel'))),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(t('extractPagesTitle'))),
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(t('cancel')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(t('extractPagesTitle')),
+            ),
           ],
         ),
       ),
@@ -124,10 +134,14 @@ class _ViewerPageState extends State<ViewerPage> {
   Future<void> _openEdit() async {
     await Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => EditPage(doc: _doc, folder: _doc.folder)),
+      MaterialPageRoute(
+        builder: (_) => EditPage(doc: _doc, folder: _doc.folder),
+      ),
     );
     if (!mounted) return;
-    final refreshed = Store.list(_doc.folder).where((e) => e.id == _doc.id).firstOrNull;
+    final refreshed = Store.list(_doc.folder)
+        .where((e) => e.id == _doc.id)
+        .firstOrNull;
     if (refreshed != null) setState(() => _doc = refreshed);
   }
 
@@ -137,7 +151,9 @@ class _ViewerPageState extends State<ViewerPage> {
       MaterialPageRoute(builder: (_) => OcrScreen(doc: _doc)),
     );
     if (!mounted) return;
-    final refreshed = Store.list(_doc.folder).where((e) => e.id == _doc.id).firstOrNull;
+    final refreshed = Store.list(_doc.folder)
+        .where((e) => e.id == _doc.id)
+        .firstOrNull;
     if (refreshed != null) setState(() => _doc = refreshed);
   }
 
@@ -156,11 +172,80 @@ class _ViewerPageState extends State<ViewerPage> {
     }
   }
 
+  Future<void> _openEditWithTool(String tool) async {
+    final saved = await Navigator.push<ScanDoc>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => EditPage(doc: _doc, startTool: tool),
+      ),
+    );
+    if (saved != null && mounted) {
+      setState(() => _doc = saved);
+    }
+  }
+
+  Future<void> _openOrganise() async {
+    if (_doc.pages <= 1) {
+      _msg(t('chooseSomePages'));
+      return;
+    }
+    final bytes = await _doc.pdf.readAsBytes();
+    if (!mounted) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ReorderPdfScreen(
+          sourceBytes: bytes,
+          sourceName: _doc.name,
+          folder: _doc.folder,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final d = _doc;
     final tk = AppTokens.of(context);
     final hasText = d.text.trim().isNotEmpty;
+
+    final bottomBar = SafeArea(
+      top: false,
+      child: Container(
+        decoration: BoxDecoration(
+          color: tk.panel,
+          border: Border(top: BorderSide(color: tk.glassBorder)),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        child: Row(
+          children: [
+            _ViewerAction(
+              icon: Icons.edit_outlined,
+              label: t('edit'),
+              onTap: _openEdit,
+            ),
+            _ViewerAction(
+              icon: Icons.draw_outlined,
+              label: t('sign'),
+              onTap: () => _openEditWithTool('sign'),
+            ),
+            _ViewerAction(
+              icon: Icons.layers_outlined,
+              label: t('catOrganise'),
+              onTap: _openOrganise,
+            ),
+            _ViewerAction(
+              icon: Icons.ios_share_rounded,
+              label: t('exportTitle'),
+              onTap: () => exportDialog(
+                context,
+                _doc,
+              ).catchError((Object e) => _msg('Could not export: $e')),
+            ),
+          ],
+        ),
+      ),
+    );
 
     final docView = Column(
       children: [
@@ -182,10 +267,14 @@ class _ViewerPageState extends State<ViewerPage> {
                   gaplessPlayback: false,
                   frameBuilder: (ctx, child, frame, wasSync) {
                     if (wasSync || frame != null) return child;
-                    return const Center(child: CircularProgressIndicator(strokeWidth: 2));
+                    return const Center(
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    );
                   },
-                  errorBuilder: (_, _, _) =>
-                      Icon(Icons.broken_image_outlined, color: tk.textSupporting),
+                  errorBuilder: (_, _, _) => Icon(
+                    Icons.broken_image_outlined,
+                    color: tk.textSupporting,
+                  ),
                 ),
               ),
             ),
@@ -213,22 +302,24 @@ class _ViewerPageState extends State<ViewerPage> {
           : null,
       actions: [
         IconButton(
-          tooltip: t('edit'),
-          icon: const Icon(Icons.edit_outlined),
-          onPressed: _openEdit,
-        ),
-        IconButton(
           tooltip: t('shareBtn'),
           icon: const Icon(Icons.ios_share_rounded),
-          onPressed: () => _shareDirect().catchError((Object e) => _msg('Could not share: $e')),
+          onPressed: () => _shareDirect().catchError(
+            (Object e) => _msg('Could not share: $e'),
+          ),
         ),
         PopupMenuButton<String>(
           onSelected: (action) {
             switch (action) {
               case 'saveDevice':
-                _saveToDevice().catchError((Object e) => _msg('Could not save: $e'));
+                _saveToDevice().catchError(
+                  (Object e) => _msg('Could not save: $e'),
+                );
               case 'exportCopy':
-                exportDialog(context, d).catchError((Object e) => _msg('Could not export: $e'));
+                exportDialog(
+                  context,
+                  d,
+                ).catchError((Object e) => _msg('Could not export: $e'));
               case 'extract':
                 _split();
               case 'ocr':
@@ -242,7 +333,10 @@ class _ViewerPageState extends State<ViewerPage> {
             PopupMenuItem(value: 'exportCopy', child: Text(t('exportCopy'))),
             PopupMenuItem(value: 'ocr', child: Text(t('extractTextTitle'))),
             if (d.pages > 1)
-              PopupMenuItem(value: 'extract', child: Text(t('extractPagesTitle'))),
+              PopupMenuItem(
+                value: 'extract',
+                child: Text(t('extractPagesTitle')),
+              ),
             PopupMenuItem(value: 'protect', child: Text(t('pdfPassword'))),
           ],
         ),
@@ -250,13 +344,18 @@ class _ViewerPageState extends State<ViewerPage> {
     );
 
     if (!hasText) {
-      return Scaffold(appBar: appBar, body: docView);
+      return Scaffold(
+        appBar: appBar,
+        body: docView,
+        bottomNavigationBar: bottomBar,
+      );
     }
 
     return DefaultTabController(
       length: 2,
       child: Scaffold(
         appBar: appBar,
+        bottomNavigationBar: bottomBar,
         body: TabBarView(
           children: [
             docView,
@@ -290,13 +389,17 @@ class _ViewerPageState extends State<ViewerPage> {
                           label: Text(t('translate')),
                           onPressed: () => Navigator.push(
                             context,
-                            MaterialPageRoute(builder: (_) => TranslatePage(text: d.text)),
+                            MaterialPageRoute(
+                              builder: (_) => TranslatePage(text: d.text),
+                            ),
                           ),
                         ),
                         OutlinedButton.icon(
                           icon: const Icon(Icons.ios_share_rounded, size: 18),
                           label: Text(t('shareText')),
-                          onPressed: () => SharePlus.instance.share(ShareParams(text: d.text)),
+                          onPressed: () => SharePlus.instance.share(
+                            ShareParams(text: d.text),
+                          ),
                         ),
                       ],
                     ),
@@ -305,6 +408,47 @@ class _ViewerPageState extends State<ViewerPage> {
               ],
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ViewerAction extends StatelessWidget {
+  const _ViewerAction({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tk = AppTokens.of(context);
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 22, color: tk.textPrimary),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppType.metadata(
+                  context,
+                ).copyWith(color: tk.textPrimary, fontWeight: FontWeight.w500),
+              ),
+            ],
+          ),
         ),
       ),
     );

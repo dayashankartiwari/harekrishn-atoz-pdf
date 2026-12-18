@@ -1,4 +1,4 @@
-
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -23,9 +23,10 @@ Uint8List _normalize(Uint8List bytes) {
 
 Future<Uint8List> rotate90(Uint8List bytes) => compute(_rotate, bytes);
 
-Uint8List _rotate(Uint8List bytes) =>
-    img.encodeJpg(img.copyRotate(img.decodeImage(bytes)!, angle: 90),
-        quality: 100);
+Uint8List _rotate(Uint8List bytes) => img.encodeJpg(
+  img.copyRotate(img.decodeImage(bytes)!, angle: 90),
+  quality: 100,
+);
 
 /// Fast native hardware-downsampled preview decoder using `dart:ui` codec
 /// (automatically applies EXIF orientation and avoids full-res Dart decode).
@@ -55,8 +56,11 @@ Future<Uint8List> makeFastPreview(Uint8List bytes, [int maxSide = 1100]) async {
 }
 
 /// Fast JPEG resize/compression off the UI thread for Recommended / Small PDF presets.
-Future<Uint8List> compressForPdf(Uint8List bytes, {int maxSide = 1800, int quality = 84}) =>
-    compute(_compressPdfImg, (bytes, maxSide, quality));
+Future<Uint8List> compressForPdf(
+  Uint8List bytes, {
+  int maxSide = 1800,
+  int quality = 84,
+}) => compute(_compressPdfImg, (bytes, maxSide, quality));
 
 Uint8List _compressPdfImg((Uint8List, int, int) a) {
   final im = img.decodeImage(a.$1);
@@ -74,7 +78,8 @@ Uint8List _compressPdfImg((Uint8List, int, int) a) {
 }
 
 /// Small copy for fast on-screen editing (long side at most [side] pixels, never enlarged).
-Future<Uint8List> makePreview(Uint8List bytes, [int side = 1100]) => compute(_preview, (bytes, side));
+Future<Uint8List> makePreview(Uint8List bytes, [int side = 1100]) =>
+    compute(_preview, (bytes, side));
 
 Uint8List _preview((Uint8List, int) a) {
   final im = img.decodeImage(a.$1)!;
@@ -82,19 +87,29 @@ Uint8List _preview((Uint8List, int) a) {
   if (m <= a.$2) return a.$1;
   final k = a.$2 / m;
   return img.encodeJpg(
-      img.copyResize(im, width: (im.width * k).round(), height: (im.height * k).round(), interpolation: img.Interpolation.average),
-      quality: 92);
+    img.copyResize(
+      im,
+      width: (im.width * k).round(),
+      height: (im.height * k).round(),
+      interpolation: img.Interpolation.average,
+    ),
+    quality: 92,
+  );
 }
 
 /// Turns the photo [turns] times 90 degrees clockwise, in one decode and one encode.
 Future<Uint8List> rotateTurns(Uint8List bytes, int turns) =>
     turns % 4 == 0 ? Future.value(bytes) : compute(_turns, (bytes, turns % 4));
 
-Uint8List _turns((Uint8List, int) a) =>
-    img.encodeJpg(img.copyRotate(img.decodeImage(a.$1)!, angle: 90.0 * a.$2), quality: 100);
+Uint8List _turns((Uint8List, int) a) => img.encodeJpg(
+  img.copyRotate(img.decodeImage(a.$1)!, angle: 90.0 * a.$2),
+  quality: 100,
+);
 
 Future<Uint8List> applyFilter(Uint8List bytes, PageFilter f) =>
-    f == PageFilter.original ? Future.value(bytes) : compute(_filter, (bytes, f));
+    f == PageFilter.original
+    ? Future.value(bytes)
+    : compute(_filter, (bytes, f));
 
 /// Applies [f] plus optional [brightness] (-0.5..0.5) and [contrast] (0.5..1.8) off the UI thread.
 Future<Uint8List> applyFilterAndAdjust(
@@ -125,7 +140,12 @@ Uint8List _filterAndAdjust((Uint8List, PageFilter, double, double) a) {
     px[k] = lut[px[k]];
   }
   return img.encodeJpg(
-    img.Image.fromBytes(width: im.width, height: im.height, bytes: px.buffer, numChannels: 3),
+    img.Image.fromBytes(
+      width: im.width,
+      height: im.height,
+      bytes: px.buffer,
+      numChannels: 3,
+    ),
     quality: 96,
   );
 }
@@ -152,20 +172,61 @@ Uint8List _filter((Uint8List, PageFilter) a) {
       }
     case PageFilter.grayscale:
       for (var k = 0; k < px.length; k += 3) {
-        final gray = (0.299 * px[k] + 0.587 * px[k + 1] + 0.114 * px[k + 2]).round();
+        final gray = (0.299 * px[k] + 0.587 * px[k + 1] + 0.114 * px[k + 2])
+            .round();
         px[k] = px[k + 1] = px[k + 2] = gray;
       }
     case PageFilter.clean:
       _flattenPaper(px, w, h);
       _sharpen(px, w, h);
     case PageFilter.blackWhite:
-      for (var k = 0; k < px.length; k += 3) {
-        final gray = 0.299 * px[k] + 0.587 * px[k + 1] + 0.114 * px[k + 2];
-        final v = ((gray - 128) * 1.3 + 128) > 140 ? 255 : 0;
-        px[k] = px[k + 1] = px[k + 2] = v;
-      }
+      _adaptiveBlackWhite(px, w, h);
   }
-  return img.encodeJpg(img.Image.fromBytes(width: w, height: h, bytes: px.buffer, numChannels: 3), quality: 100);
+  return img.encodeJpg(
+    img.Image.fromBytes(width: w, height: h, bytes: px.buffer, numChannels: 3),
+    quality: 100,
+  );
+}
+
+/// Adaptive local-mean thresholding using an integral image so faint printed
+/// text and low-contrast ink remain crisp while paper background turns white.
+void _adaptiveBlackWhite(Uint8List px, int w, int h) {
+  final gray = Uint8List(w * h);
+  for (var i = 0, p = 0; i < gray.length; i++, p += 3) {
+    gray[i] = (0.299 * px[p] + 0.587 * px[p + 1] + 0.114 * px[p + 2]).round();
+  }
+  final stride = w + 1;
+  final integral = Int64List((w + 1) * (h + 1));
+  for (var y = 0; y < h; y++) {
+    var rowSum = 0;
+    final rowIn = y * w;
+    final rowOut = (y + 1) * stride;
+    final prevOut = y * stride;
+    for (var x = 0; x < w; x++) {
+      rowSum += gray[rowIn + x];
+      integral[rowOut + x + 1] = integral[prevOut + x + 1] + rowSum;
+    }
+  }
+  final r = math.max(10, math.min(w, h) ~/ 30);
+  for (var y = 0; y < h; y++) {
+    final y0 = math.max(0, y - r);
+    final y1 = math.min(h - 1, y + r);
+    for (var x = 0; x < w; x++) {
+      final x0 = math.max(0, x - r);
+      final x1 = math.min(w - 1, x + r);
+      final area = (x1 - x0 + 1) * (y1 - y0 + 1);
+      final sum =
+          integral[(y1 + 1) * stride + (x1 + 1)] -
+          integral[y0 * stride + (x1 + 1)] -
+          integral[(y1 + 1) * stride + x0] +
+          integral[y0 * stride + x0];
+      final localMean = sum / area;
+      final g = gray[y * w + x];
+      final v = (g < localMean * 0.90 || g < 95) ? 0 : 255;
+      final p = (y * w + x) * 3;
+      px[p] = px[p + 1] = px[p + 2] = v;
+    }
+  }
 }
 
 /// Makes the paper white and even: finds the paper colour in every area (shadows, yellow tint),
@@ -177,7 +238,10 @@ void _flattenPaper(Uint8List px, int w, int h) {
   final bg = List.generate(3, (_) => Float32List(sw * sh));
   for (var by = 0; by < sh; by++) {
     for (var bx = 0; bx < sw; bx++) {
-      final x0 = bx * k, y0 = by * k, x1 = x0 + k < w ? x0 + k : w, y1 = y0 + k < h ? y0 + k : h;
+      final x0 = bx * k,
+          y0 = by * k,
+          x1 = x0 + k < w ? x0 + k : w,
+          y1 = y0 + k < h ? y0 + k : h;
       for (var c = 0; c < 3; c++) {
         var best = 0;
         // Looks at every 2nd pixel: enough to find the paper, and faster.
@@ -220,17 +284,23 @@ void _flattenPaper(Uint8List px, int w, int h) {
   }
   for (var y = 0; y < h; y++) {
     final fy = (y + 0.5) / k - 0.5;
-    final y0 = fy.floor().clamp(0, sh - 1), y1 = (y0 + 1).clamp(0, sh - 1), ty = (fy - y0).clamp(0.0, 1.0);
+    final y0 = fy.floor().clamp(0, sh - 1),
+        y1 = (y0 + 1).clamp(0, sh - 1),
+        ty = (fy - y0).clamp(0.0, 1.0);
     for (var x = 0; x < w; x++) {
       final fx = (x + 0.5) / k - 0.5;
-      final x0 = fx.floor().clamp(0, sw - 1), x1 = (x0 + 1).clamp(0, sw - 1), tx = (fx - x0).clamp(0.0, 1.0);
+      final x0 = fx.floor().clamp(0, sw - 1),
+          x1 = (x0 + 1).clamp(0, sw - 1),
+          tx = (fx - x0).clamp(0.0, 1.0);
       final i = (y * w + x) * 3;
       for (var c = 0; c < 3; c++) {
         final b = bg[c];
         final top = b[y0 * sw + x0] * (1 - tx) + b[y0 * sw + x1] * tx;
         final bot = b[y1 * sw + x0] * (1 - tx) + b[y1 * sw + x1] * tx;
         final paper = top * (1 - ty) + bot * ty;
-        final v = paper < 40 ? px[i + c] : (px[i + c] * 255 / paper).round().clamp(0, 255);
+        final v = paper < 40
+            ? px[i + c]
+            : (px[i + c] * 255 / paper).round().clamp(0, 255);
         px[i + c] = lut[v];
       }
     }
@@ -246,7 +316,8 @@ void _sharpen(Uint8List px, int w, int h) {
       final i = y * row + x * 3;
       for (var c = 0; c < 3; c++) {
         final j = i + c;
-        final v = 5 * src[j] - src[j - 3] - src[j + 3] - src[j - row] - src[j + row];
+        final v =
+            5 * src[j] - src[j - 3] - src[j + 3] - src[j - row] - src[j + row];
         final o = src[j] + ((v - src[j]) >> 1);
         px[j] = o < 0 ? 0 : (o > 255 ? 255 : o);
       }
@@ -262,13 +333,23 @@ Uint8List solidPng(int r, int g, int b) {
 }
 
 /// Paper colour (around the box) and ink colour (darkest part inside the box) of a text line, in pixels.
-Future<(List<int>, List<int>)> sampleLineColours(Uint8List jpg, double l, double t, double r, double b) =>
-    compute(_sampleColours, (jpg, l, t, r, b));
+Future<(List<int>, List<int>)> sampleLineColours(
+  Uint8List jpg,
+  double l,
+  double t,
+  double r,
+  double b,
+) => compute(_sampleColours, (jpg, l, t, r, b));
 
-(List<int>, List<int>) _sampleColours((Uint8List, double, double, double, double) a) {
+(List<int>, List<int>) _sampleColours(
+  (Uint8List, double, double, double, double) a,
+) {
   final im = img.decodeImage(a.$1)!;
   int cl(double v, int max) => v.round().clamp(0, max);
-  final l = cl(a.$2, im.width - 1), t = cl(a.$3, im.height - 1), r = cl(a.$4, im.width - 1), b = cl(a.$5, im.height - 1);
+  final l = cl(a.$2, im.width - 1),
+      t = cl(a.$3, im.height - 1),
+      r = cl(a.$4, im.width - 1),
+      b = cl(a.$5, im.height - 1);
   final paper = <List<int>>[], ink = <(double, List<int>)>[];
   for (var y = t; y <= b; y++) {
     for (var x = l; x <= r; x++) {
@@ -288,19 +369,39 @@ Future<(List<int>, List<int>)> sampleLineColours(Uint8List jpg, double l, double
   }
   List<int> avg(List<List<int>> v, List<int> fallback) {
     if (v.isEmpty) return fallback;
-    return [for (var c = 0; c < 3; c++) v.map((e) => e[c]).reduce((x, y) => x + y) ~/ v.length];
+    return [
+      for (var c = 0; c < 3; c++)
+        v.map((e) => e[c]).reduce((x, y) => x + y) ~/ v.length,
+    ];
   }
+
   ink.sort((x, y) => x.$1.compareTo(y.$1));
-  final darkest = ink.take((ink.length * 0.08).ceil().clamp(1, ink.length)).map((e) => e.$2).toList();
-  final lightest = ink.reversed.take((ink.length * 0.3).ceil().clamp(1, ink.length)).map((e) => e.$2).toList();
-  return (avg(paper.isEmpty ? lightest : paper, [255, 255, 255]), avg(darkest, [0, 0, 0]));
+  final darkest = ink
+      .take((ink.length * 0.08).ceil().clamp(1, ink.length))
+      .map((e) => e.$2)
+      .toList();
+  final lightest = ink.reversed
+      .take((ink.length * 0.3).ceil().clamp(1, ink.length))
+      .map((e) => e.$2)
+      .toList();
+  return (
+    avg(paper.isEmpty ? lightest : paper, [255, 255, 255]),
+    avg(darkest, [0, 0, 0]),
+  );
 }
 
 /// A [mask] overlay is a black box that hides a field. It is left out of the
 /// "unmasked" copy of a document.
 class PageOverlay {
-  PageOverlay(this.png, this.fx, this.fy, this.fw, this.aspect,
-      {this.mask = false, this.watermark = false});
+  PageOverlay(
+    this.png,
+    this.fx,
+    this.fy,
+    this.fw,
+    this.aspect, {
+    this.mask = false,
+    this.watermark = false,
+  });
 
   final Uint8List png;
   double fx, fy, fw;
@@ -319,18 +420,30 @@ Uint8List maskPng() {
 
 Future<Uint8List> bakeOverlays(Uint8List page, List<PageOverlay> overlays) {
   if (overlays.isEmpty) return Future.value(page);
-  final data = overlays.map((o) => (o.png, o.fx, o.fy, o.fw, o.aspect)).toList();
+  final data = overlays
+      .map((o) => (o.png, o.fx, o.fy, o.fw, o.aspect))
+      .toList();
   return compute(_bake, (page, data));
 }
 
-Uint8List _bake((Uint8List, List<(Uint8List, double, double, double, double)>) a) {
+Uint8List _bake(
+  (Uint8List, List<(Uint8List, double, double, double, double)>) a,
+) {
   final im = img.decodeImage(a.$1)!;
   for (final (png, fx, fy, fw, aspect) in a.$2) {
     final w = (fw * im.width).round();
-    final o = img.copyResize(img.decodePng(png)!,
-        width: w, height: (w * aspect).round().clamp(1, 100000), interpolation: img.Interpolation.nearest);
-    img.compositeImage(im, o,
-        dstX: (fx * im.width).round(), dstY: (fy * im.height).round());
+    final o = img.copyResize(
+      img.decodePng(png)!,
+      width: w,
+      height: (w * aspect).round().clamp(1, 100000),
+      interpolation: img.Interpolation.nearest,
+    );
+    img.compositeImage(
+      im,
+      o,
+      dstX: (fx * im.width).round(),
+      dstY: (fy * im.height).round(),
+    );
   }
   return img.encodeJpg(im, quality: 100);
 }
@@ -339,9 +452,17 @@ Uint8List _bake((Uint8List, List<(Uint8List, double, double, double, double)>) a
 /// page height / width before the turn.
 Future<PageOverlay> rotateOverlay(PageOverlay o, double pageAspect) async {
   final png = await compute(_rotatePng, o.png);
-  final heightFrac = o.fw * o.aspect / pageAspect; // overlay height / page height
-  return PageOverlay(png, 1 - o.fy - heightFrac, o.fx, heightFrac, 1 / o.aspect,
-      mask: o.mask, watermark: o.watermark);
+  final heightFrac =
+      o.fw * o.aspect / pageAspect; // overlay height / page height
+  return PageOverlay(
+    png,
+    1 - o.fy - heightFrac,
+    o.fx,
+    heightFrac,
+    1 / o.aspect,
+    mask: o.mask,
+    watermark: o.watermark,
+  );
 }
 
 Uint8List _rotatePng(Uint8List png) =>
@@ -353,11 +474,17 @@ Future<Uint8List> composeIdCard(Uint8List front, Uint8List? back) =>
 
 Uint8List _compose((Uint8List, Uint8List?) a) {
   // Cards keep the full size of the widest scan. The page is built around them.
-  final cards0 = [a.$1, if (a.$2 != null) a.$2!].map((b) => img.decodeImage(b)!).toList();
+  final cards0 = [
+    a.$1,
+    if (a.$2 != null) a.$2!,
+  ].map((b) => img.decodeImage(b)!).toList();
   final cardW = cards0.map((c) => c.width).reduce((x, y) => x > y ? x : y);
-  final cards = cards0.map((c) => c.width == cardW ? c : img.copyResize(c, width: cardW)).toList();
+  final cards = cards0
+      .map((c) => c.width == cardW ? c : img.copyResize(c, width: cardW))
+      .toList();
   final w = (cardW / 0.8).round(), gap = (cardW * 0.1).round();
-  final total = cards.fold<int>(0, (s, c) => s + c.height) + gap * (cards.length - 1);
+  final total =
+      cards.fold<int>(0, (s, c) => s + c.height) + gap * (cards.length - 1);
   final h = ((w * 1.414).round()).clamp(total + gap * 2, 100000);
   final page = img.Image(width: w, height: h);
   img.fill(page, color: img.ColorRgb8(255, 255, 255));

@@ -36,8 +36,11 @@ class _SplitPdfScreenState extends State<SplitPdfScreen> {
   bool _saving = false;
 
   SplitMode _mode = SplitMode.afterBoundary;
-  final Set<int> _splitAfter = {}; // 0-based page index after which a split occurs
-  late final TextEditingController _rangesCtrl = TextEditingController(text: '1-2');
+  final Set<int> _splitAfter =
+      {}; // 0-based page index after which a split occurs
+  late final TextEditingController _rangesCtrl = TextEditingController(
+    text: '1-2',
+  );
   late final TextEditingController _baseNameCtrl = TextEditingController(
     text: '${widget.sourceName} (part)',
   );
@@ -60,7 +63,10 @@ class _SplitPdfScreenState extends State<SplitPdfScreen> {
   Future<void> _load() async {
     try {
       final info = inspectPdf(widget.sourceBytes);
-      final thumbs = await renderPdfThumbnails(widget.sourceBytes, maxSide: 260);
+      final thumbs = await renderPdfThumbnails(
+        widget.sourceBytes,
+        maxSide: 260,
+      );
       if (!mounted) return;
       setState(() {
         _info = info;
@@ -68,7 +74,8 @@ class _SplitPdfScreenState extends State<SplitPdfScreen> {
         _loading = false;
         if (info.pageCount > 1) {
           _splitAfter.add((info.pageCount ~/ 2) - 1);
-          _rangesCtrl.text = '1-${info.pageCount ~/ 2}, ${(info.pageCount ~/ 2) + 1}-${info.pageCount}';
+          _rangesCtrl.text =
+              '1-${info.pageCount ~/ 2}, ${(info.pageCount ~/ 2) + 1}-${info.pageCount}';
         }
       });
     } catch (e) {
@@ -89,7 +96,12 @@ class _SplitPdfScreenState extends State<SplitPdfScreen> {
     }
     switch (_mode) {
       case SplitMode.individualPages:
-        return ([for (var i = 0; i < total; i++) [i]], null);
+        return (
+          [
+            for (var i = 0; i < total; i++) [i],
+          ],
+          null,
+        );
       case SplitMode.afterBoundary:
         if (_splitAfter.isEmpty) {
           return (null, 'Select at least one split boundary between pages.');
@@ -105,7 +117,9 @@ class _SplitPdfScreenState extends State<SplitPdfScreen> {
         if (start < total) {
           groups.add([for (var p = start; p < total; p++) p]);
         }
-        return groups.length < 2 ? (null, 'Select at least one split boundary.') : (groups, null);
+        return groups.length < 2
+            ? (null, 'Select at least one split boundary.')
+            : (groups, null);
       case SplitMode.customRanges:
         final raw = _rangesCtrl.text.trim();
         if (raw.isEmpty) return (null, 'Enter ranges such as 1-3, 4-6, 7.');
@@ -130,7 +144,9 @@ class _SplitPdfScreenState extends State<SplitPdfScreen> {
             }
             final g = <int>[];
             for (var p = a; p <= b; p++) {
-              if (!used.add(p - 1)) return (null, 'Overlapping page $p in "$part".');
+              if (!used.add(p - 1)) {
+                return (null, 'Overlapping page $p in "$part".');
+              }
               g.add(p - 1);
             }
             groups.add(g);
@@ -140,7 +156,10 @@ class _SplitPdfScreenState extends State<SplitPdfScreen> {
         }
         if (groups.isEmpty) return (null, 'No valid page ranges entered.');
         if (used.length < total) {
-          final omitted = [for (var i = 1; i <= total; i++) if (!used.contains(i - 1)) i];
+          final omitted = [
+            for (var i = 1; i <= total; i++)
+              if (!used.contains(i - 1)) i,
+          ];
           return (groups, 'Omitted pages: ${omitted.join(', ')}');
         }
         return (groups, null);
@@ -158,7 +177,8 @@ class _SplitPdfScreenState extends State<SplitPdfScreen> {
     }
     final (groups, warning) = _computeGroups();
     if (groups == null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(warning ?? 'Invalid split.')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(warning ?? 'Invalid split.')));
       return;
     }
     if (!await confirmSignedPdfModification(context, info)) return;
@@ -166,19 +186,17 @@ class _SplitPdfScreenState extends State<SplitPdfScreen> {
 
     setState(() => _saving = true);
     try {
-      final splitBytesList = splitPdf(widget.sourceBytes, groups);
+      final splitBytesList = await splitPdfAsync(widget.sourceBytes, groups);
       final base = _baseNameCtrl.text.trim().isEmpty
           ? '${widget.sourceName} (part)'
           : _baseNameCtrl.text.trim();
-      final saved = <ScanDoc>[];
-      for (var i = 0; i < splitBytesList.length; i++) {
-        final doc = await savePdfCopyToStore(
-          name: '$base ${i + 1}',
-          folder: widget.folder,
-          pdfBytes: splitBytesList[i],
-        );
-        saved.add(doc);
-      }
+      final saved = await savePdfBatchToStore(
+        folder: widget.folder,
+        parts: [
+          for (var i = 0; i < splitBytesList.length; i++)
+            (name: '$base ${i + 1}', pdfBytes: splitBytesList[i], text: ''),
+        ],
+      );
       if (mounted) {
         setState(() {
           _results = saved;
@@ -188,7 +206,8 @@ class _SplitPdfScreenState extends State<SplitPdfScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _saving = false);
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e')));
       }
     }
   }
@@ -199,8 +218,12 @@ class _SplitPdfScreenState extends State<SplitPdfScreen> {
     final box = context.findRenderObject() as RenderBox?;
     await SharePlus.instance.share(
       ShareParams(
-        files: [for (final d in docs) XFile(d.pdf.path, mimeType: 'application/pdf')],
-        sharePositionOrigin: box == null ? null : box.localToGlobal(Offset.zero) & box.size,
+        files: [
+          for (final d in docs) XFile(d.pdf.path, mimeType: 'application/pdf'),
+        ],
+        sharePositionOrigin: box == null
+            ? null
+            : box.localToGlobal(Offset.zero) & box.size,
       ),
     );
   }
@@ -221,15 +244,24 @@ class _SplitPdfScreenState extends State<SplitPdfScreen> {
         body: ListView(
           padding: const EdgeInsets.all(AppSpace.s16),
           children: [
-            Text('${docs.length} files created', style: AppType.section(context)),
+            Text(
+              '${docs.length} files created',
+              style: AppType.section(context),
+            ),
             const SizedBox(height: AppSpace.s12),
             for (final d in docs)
               Card(
                 color: tk.panel,
                 child: ListTile(
-                  leading: Icon(Icons.picture_as_pdf_outlined, color: tk.primary),
+                  leading: Icon(
+                    Icons.picture_as_pdf_outlined,
+                    color: tk.primary,
+                  ),
                   title: Text(d.name, style: AppType.toolTitle(context)),
-                  subtitle: Text('${d.pages} pages', style: AppType.metadata(context)),
+                  subtitle: Text(
+                    '${d.pages} pages',
+                    style: AppType.metadata(context),
+                  ),
                   trailing: TextButton(
                     onPressed: () => Navigator.push(
                       context,
@@ -265,113 +297,135 @@ class _SplitPdfScreenState extends State<SplitPdfScreen> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
-              ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_error!)))
-              : info!.pageCount <= 1
-                  ? Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Text(
-                          'This document has only 1 page and cannot be split.',
-                          textAlign: TextAlign.center,
-                          style: AppType.body(context),
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(_error!),
+              ),
+            )
+          : info!.pageCount <= 1
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  'This document has only 1 page and cannot be split.',
+                  textAlign: TextAlign.center,
+                  style: AppType.body(context),
+                ),
+              ),
+            )
+          : ListView(
+              padding: const EdgeInsets.all(AppSpace.s16),
+              children: [
+                Text(
+                  'Pages (${info.pageCount})',
+                  style: AppType.section(context),
+                ),
+                const SizedBox(height: AppSpace.s8),
+                SizedBox(
+                  height: 150,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: _thumbs.length,
+                    separatorBuilder: (_, i) {
+                      if (_mode != SplitMode.afterBoundary) {
+                        return const SizedBox(width: 10);
+                      }
+                      final isCut = _splitAfter.contains(i);
+                      return InkWell(
+                        onTap: () => setState(() {
+                          isCut ? _splitAfter.remove(i) : _splitAfter.add(i);
+                        }),
+                        child: Container(
+                          width: 28,
+                          alignment: Alignment.center,
+                          child: Icon(
+                            Icons.content_cut_rounded,
+                            size: 18,
+                            color: isCut
+                                ? tk.primary
+                                : tk.textSupporting.withValues(alpha: 0.45),
+                          ),
                         ),
-                      ),
-                    )
-                  : ListView(
-                      padding: const EdgeInsets.all(AppSpace.s16),
+                      );
+                    },
+                    itemBuilder: (_, i) => Column(
                       children: [
-                        Text('Pages (${info.pageCount})', style: AppType.section(context)),
-                        const SizedBox(height: AppSpace.s8),
-                        SizedBox(
-                          height: 150,
-                          child: ListView.separated(
-                            scrollDirection: Axis.horizontal,
-                            itemCount: _thumbs.length,
-                            separatorBuilder: (_, i) {
-                              if (_mode != SplitMode.afterBoundary) {
-                                return const SizedBox(width: 10);
-                              }
-                              final isCut = _splitAfter.contains(i);
-                              return InkWell(
-                                onTap: () => setState(() {
-                                  isCut ? _splitAfter.remove(i) : _splitAfter.add(i);
-                                }),
-                                child: Container(
-                                  width: 28,
-                                  alignment: Alignment.center,
-                                  child: Icon(
-                                    Icons.content_cut_rounded,
-                                    size: 18,
-                                    color: isCut ? tk.primary : tk.textSupporting.withValues(alpha: 0.45),
-                                  ),
-                                ),
-                              );
-                            },
-                            itemBuilder: (_, i) => Column(
-                              children: [
-                                Expanded(
-                                  child: Container(
-                                    width: 92,
-                                    decoration: BoxDecoration(
-                                      color: tk.panel,
-                                      borderRadius: BorderRadius.circular(10),
-                                      border: Border.all(color: tk.glassBorder),
-                                    ),
-                                    clipBehavior: Clip.antiAlias,
-                                    child: Image.memory(_thumbs[i], fit: BoxFit.contain),
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text('${i + 1}', style: AppType.metadata(context)),
-                              ],
+                        Expanded(
+                          child: Container(
+                            width: 92,
+                            decoration: BoxDecoration(
+                              color: tk.panel,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: tk.glassBorder),
+                            ),
+                            clipBehavior: Clip.antiAlias,
+                            child: Image.memory(
+                              _thumbs[i],
+                              fit: BoxFit.contain,
                             ),
                           ),
                         ),
-                        const SizedBox(height: AppSpace.s16),
-                        TextField(
-                          controller: _baseNameCtrl,
-                          decoration: InputDecoration(labelText: t('name')),
-                        ),
-                        const SizedBox(height: AppSpace.s12),
-                        SegmentedButton<SplitMode>(
-                          showSelectedIcon: false,
-                          segments: const [
-                            ButtonSegment(value: SplitMode.afterBoundary, label: Text('Boundaries')),
-                            ButtonSegment(value: SplitMode.individualPages, label: Text('Per page')),
-                            ButtonSegment(value: SplitMode.customRanges, label: Text('Ranges')),
-                          ],
-                          selected: {_mode},
-                          onSelectionChanged: (s) => setState(() => _mode = s.first),
-                        ),
-                        if (_mode == SplitMode.customRanges) ...[
-                          const SizedBox(height: AppSpace.s12),
-                          TextField(
-                            controller: _rangesCtrl,
-                            onChanged: (_) => setState(() {}),
-                            decoration: const InputDecoration(
-                              labelText: 'Custom ranges (e.g. 1-3, 4-6, 7)',
-                            ),
-                          ),
-                        ],
-                        const SizedBox(height: AppSpace.s12),
-                        if (note != null)
-                          Text(
-                            note,
-                            style: TextStyle(
-                              color: groups == null ? tk.destructive : tk.protect,
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        if (groups != null) ...[
-                          const SizedBox(height: AppSpace.s4),
-                          Text(
-                            'Outputs (${groups.length}): ${groups.map((g) => g.length == 1 ? '${g.first + 1}' : '${g.first + 1}-${g.last + 1}').join(' · ')}',
-                            style: AppType.metadata(context),
-                          ),
-                        ],
+                        const SizedBox(height: 4),
+                        Text('${i + 1}', style: AppType.metadata(context)),
                       ],
                     ),
+                  ),
+                ),
+                const SizedBox(height: AppSpace.s16),
+                TextField(
+                  controller: _baseNameCtrl,
+                  decoration: InputDecoration(labelText: t('name')),
+                ),
+                const SizedBox(height: AppSpace.s12),
+                SegmentedButton<SplitMode>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(
+                      value: SplitMode.afterBoundary,
+                      label: Text('Boundaries'),
+                    ),
+                    ButtonSegment(
+                      value: SplitMode.individualPages,
+                      label: Text('Per page'),
+                    ),
+                    ButtonSegment(
+                      value: SplitMode.customRanges,
+                      label: Text('Ranges'),
+                    ),
+                  ],
+                  selected: {_mode},
+                  onSelectionChanged: (s) => setState(() => _mode = s.first),
+                ),
+                if (_mode == SplitMode.customRanges) ...[
+                  const SizedBox(height: AppSpace.s12),
+                  TextField(
+                    controller: _rangesCtrl,
+                    onChanged: (_) => setState(() {}),
+                    decoration: const InputDecoration(
+                      labelText: 'Custom ranges (e.g. 1-3, 4-6, 7)',
+                    ),
+                  ),
+                ],
+                const SizedBox(height: AppSpace.s12),
+                if (note != null)
+                  Text(
+                    note,
+                    style: TextStyle(
+                      color: groups == null ? tk.destructive : tk.protect,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                if (groups != null) ...[
+                  const SizedBox(height: AppSpace.s4),
+                  Text(
+                    'Outputs (${groups.length}): ${groups.map((g) => g.length == 1 ? '${g.first + 1}' : '${g.first + 1}-${g.last + 1}').join(' · ')}',
+                    style: AppType.metadata(context),
+                  ),
+                ],
+              ],
+            ),
       bottomNavigationBar: info != null && info.pageCount > 1
           ? SafeArea(
               child: Padding(
@@ -382,7 +436,10 @@ class _SplitPdfScreenState extends State<SplitPdfScreen> {
                       ? const SizedBox(
                           width: 20,
                           height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
                         )
                       : Text(t('splitPdfTitle')),
                 ),

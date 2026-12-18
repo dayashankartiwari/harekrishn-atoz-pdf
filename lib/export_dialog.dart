@@ -24,19 +24,28 @@ enum ExportFormat {
   txt;
 
   String get label => switch (this) {
-        pdf => 'PDF',
-        pdfSmall => t('pdfSize'),
-        jpg => t('fmtJpg'),
-        png => t('fmtPng'),
-        txt => t('fmtTxt'),
-      };
+    pdf => 'PDF',
+    pdfSmall => t('pdfSize'),
+    jpg => t('fmtJpg'),
+    png => t('fmtPng'),
+    txt => t('fmtTxt'),
+  };
   bool get isPdf => this == pdf || this == pdfSmall;
 }
 
 enum _Action { share, save }
 
 // Keeps the full pixel size as long as possible: lower JPEG quality first, then shrink.
-const _attempts = [(1.0, 92), (1.0, 85), (1.0, 78), (0.85, 75), (0.7, 70), (0.55, 60), (0.45, 50), (0.35, 40)];
+const _attempts = [
+  (1.0, 92),
+  (1.0, 85),
+  (1.0, 78),
+  (0.85, 75),
+  (0.7, 70),
+  (0.55, 60),
+  (0.45, 50),
+  (0.35, 40),
+];
 
 /// Share a document (WhatsApp, Gmail, Drive and so on) or save it on the phone, as PDF
 /// (optionally smaller and password protected), pictures, or text. Masked or unmasked
@@ -55,9 +64,14 @@ Future<void> exportDialog(
   var pageSize = PdfPageSizeMode.fit;
   var marginMode = PdfMarginMode.none;
   var unit = _SizeUnit.kb;
+  var compressPreset = 'recommended'; // recommended | high | small | custom
+  final origBytes = d.pdfSizeBytes ?? 0;
+  final defaultKb = origBytes > 0
+      ? ((origBytes * 0.55) / 1000).round().clamp(20, 500)
+      : 500;
   final nameCtrl = TextEditingController(text: d.name);
   final pw1 = TextEditingController(), pw2 = TextEditingController();
-  final size = TextEditingController(text: '500');
+  final size = TextEditingController(text: '$defaultKb');
   final origSize = formatBytes(d.pdfSizeBytes);
   final isTablet = MediaQuery.sizeOf(context).width >= 760;
 
@@ -77,7 +91,9 @@ Future<void> exportDialog(
           children: [
             Row(
               children: [
-                Expanded(child: Text(t('exportTitle'), style: AppType.section(ctx))),
+                Expanded(
+                  child: Text(t('exportTitle'), style: AppType.section(ctx)),
+                ),
                 IconButton(
                   tooltip: t('close'),
                   icon: const Icon(Icons.close_rounded),
@@ -97,10 +113,21 @@ Future<void> exportDialog(
                     height: 52,
                     color: tk.raised,
                     child: d.locked
-                        ? Icon(Icons.lock_outline_rounded, size: 18, color: tk.protect)
+                        ? Icon(
+                            Icons.lock_outline_rounded,
+                            size: 18,
+                            color: tk.protect,
+                          )
                         : (d.thumb.existsSync()
-                            ? Image.file(d.thumb, fit: BoxFit.cover, cacheWidth: 100)
-                            : Icon(Icons.description_outlined, color: tk.textSupporting)),
+                              ? Image.file(
+                                  d.thumb,
+                                  fit: BoxFit.cover,
+                                  cacheWidth: 100,
+                                )
+                              : Icon(
+                                  Icons.description_outlined,
+                                  color: tk.textSupporting,
+                                )),
                   ),
                 ),
                 const SizedBox(width: AppSpace.s12),
@@ -113,7 +140,10 @@ Future<void> exportDialog(
                         style: AppType.toolTitle(ctx),
                         decoration: InputDecoration(
                           isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
                           hintText: t('name'),
                         ),
                       ),
@@ -150,52 +180,100 @@ Future<void> exportDialog(
 
             if (format == ExportFormat.pdfSmall) ...[
               const SizedBox(height: AppSpace.s16),
+              if (origSize.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    'Original size: $origSize',
+                    style: AppType.metadata(ctx),
+                  ),
+                ),
               Wrap(
                 spacing: 6,
                 runSpacing: 6,
                 children: [
-                  for (final preset in [
-                    (100, _SizeUnit.kb, '100 KB'),
-                    (200, _SizeUnit.kb, '200 KB'),
-                    (500, _SizeUnit.kb, '500 KB'),
-                    (1, _SizeUnit.mb, '1 MB'),
-                    (2, _SizeUnit.mb, '2 MB'),
-                    (5, _SizeUnit.mb, '5 MB'),
-                    (10, _SizeUnit.mb, '10 MB'),
+                  for (final item in [
+                    ('recommended', 'Balanced', 0.55),
+                    ('high', 'High quality', 0.80),
+                    ('small', 'Maximum compression', 0.30),
+                    ('custom', 'Custom size', 0.0),
                   ])
-                    ActionChip(
-                      label: Text(preset.$3),
-                      onPressed: () => set(() {
-                        unit = preset.$2;
-                        size.text = '${preset.$1}';
+                    ChoiceChip(
+                      label: Text(item.$2),
+                      selected: compressPreset == item.$1,
+                      onSelected: (_) => set(() {
+                        compressPreset = item.$1;
+                        if (item.$3 > 0 && origBytes > 0) {
+                          final targetKb = ((origBytes * item.$3) / 1000)
+                              .round()
+                              .clamp(10, 50000);
+                          unit = _SizeUnit.kb;
+                          size.text = '$targetKb';
+                        }
                       }),
                     ),
                 ],
               ),
-              const SizedBox(height: AppSpace.s8),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: size,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: InputDecoration(
-                        labelText: '${t('compressPdfTitle')} (${unit == _SizeUnit.kb ? 'KB' : 'MB'})',
+              if (compressPreset != 'custom' && origBytes > 0)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    'Estimated target: ~${size.text} KB',
+                    style: AppType.metadata(ctx),
+                  ),
+                ),
+              if (compressPreset == 'custom') ...[
+                const SizedBox(height: AppSpace.s8),
+                if (origBytes > 0)
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final preset in [
+                        (100, _SizeUnit.kb, '100 KB', 100 * 1000),
+                        (200, _SizeUnit.kb, '200 KB', 200 * 1000),
+                        (500, _SizeUnit.kb, '500 KB', 500 * 1000),
+                        (1, _SizeUnit.mb, '1 MB', 1000 * 1000),
+                        (2, _SizeUnit.mb, '2 MB', 2 * 1000 * 1000),
+                      ])
+                        if (preset.$4 < origBytes)
+                          ActionChip(
+                            label: Text(preset.$3),
+                            onPressed: () => set(() {
+                              unit = preset.$2;
+                              size.text = '${preset.$1}';
+                            }),
+                          ),
+                    ],
+                  ),
+                const SizedBox(height: AppSpace.s8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: size,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: InputDecoration(
+                          labelText:
+                              '${t('compressPdfTitle')} (${unit == _SizeUnit.kb ? 'KB' : 'MB'})',
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: AppSpace.s8),
-                  SegmentedButton<_SizeUnit>(
-                    showSelectedIcon: false,
-                    segments: const [
-                      ButtonSegment(value: _SizeUnit.kb, label: Text('KB')),
-                      ButtonSegment(value: _SizeUnit.mb, label: Text('MB')),
-                    ],
-                    selected: {unit},
-                    onSelectionChanged: (v) => set(() => unit = v.first),
-                  ),
-                ],
-              ),
+                    const SizedBox(width: AppSpace.s8),
+                    SegmentedButton<_SizeUnit>(
+                      showSelectedIcon: false,
+                      segments: const [
+                        ButtonSegment(value: _SizeUnit.kb, label: Text('KB')),
+                        ButtonSegment(value: _SizeUnit.mb, label: Text('MB')),
+                      ],
+                      selected: {unit},
+                      onSelectionChanged: (v) => set(() => unit = v.first),
+                    ),
+                  ],
+                ),
+              ],
             ],
 
             if (d.hasMask && format != ExportFormat.txt) ...[
@@ -252,8 +330,14 @@ Future<void> exportDialog(
                     child: SegmentedButton<PdfPageSizeMode>(
                       showSelectedIcon: false,
                       segments: [
-                        ButtonSegment(value: PdfPageSizeMode.fit, label: Text(t('fitPage'))),
-                        const ButtonSegment(value: PdfPageSizeMode.a4, label: Text('A4')),
+                        ButtonSegment(
+                          value: PdfPageSizeMode.fit,
+                          label: Text(t('fitPage')),
+                        ),
+                        const ButtonSegment(
+                          value: PdfPageSizeMode.a4,
+                          label: Text('A4'),
+                        ),
                       ],
                       selected: {pageSize},
                       onSelectionChanged: (v) => set(() => pageSize = v.first),
@@ -270,11 +354,18 @@ Future<void> exportDialog(
                     child: SegmentedButton<PdfMarginMode>(
                       showSelectedIcon: false,
                       segments: [
-                        ButtonSegment(value: PdfMarginMode.none, label: Text(t('noMargins'))),
-                        ButtonSegment(value: PdfMarginMode.standard, label: Text(t('standardMargins'))),
+                        ButtonSegment(
+                          value: PdfMarginMode.none,
+                          label: Text(t('noMargins')),
+                        ),
+                        ButtonSegment(
+                          value: PdfMarginMode.standard,
+                          label: Text(t('standardMargins')),
+                        ),
                       ],
                       selected: {marginMode},
-                      onSelectionChanged: (v) => set(() => marginMode = v.first),
+                      onSelectionChanged: (v) =>
+                          set(() => marginMode = v.first),
                     ),
                   ),
                   const SizedBox(height: AppSpace.s8),
@@ -302,7 +393,9 @@ Future<void> exportDialog(
                     TextField(
                       controller: pw2,
                       obscureText: true,
-                      decoration: InputDecoration(labelText: t('repeatPassword')),
+                      decoration: InputDecoration(
+                        labelText: t('repeatPassword'),
+                      ),
                     ),
                   ],
                 ],
@@ -316,7 +409,15 @@ Future<void> exportDialog(
                   child: OutlinedButton.icon(
                     icon: const Icon(Icons.download_outlined, size: 18),
                     label: Text(t('saveToPhone')),
-                    onPressed: () => _checkThen(ctx, format, protectWithPassword, pw1, pw2, size, _Action.save),
+                    onPressed: () => _checkThen(
+                      ctx,
+                      format,
+                      protectWithPassword,
+                      pw1,
+                      pw2,
+                      size,
+                      _Action.save,
+                    ),
                   ),
                 ),
                 const SizedBox(width: AppSpace.s12),
@@ -324,7 +425,15 @@ Future<void> exportDialog(
                   child: FilledButton.icon(
                     icon: const Icon(Icons.ios_share_rounded, size: 18),
                     label: Text(t('shareBtn')),
-                    onPressed: () => _checkThen(ctx, format, protectWithPassword, pw1, pw2, size, _Action.share),
+                    onPressed: () => _checkThen(
+                      ctx,
+                      format,
+                      protectWithPassword,
+                      pw1,
+                      pw2,
+                      size,
+                      _Action.share,
+                    ),
                   ),
                 ),
               ],
@@ -352,12 +461,15 @@ Future<void> exportDialog(
           builder: (_) => StatefulBuilder(builder: buildSheetBody),
         );
 
-  final exportName = nameCtrl.text.trim().isEmpty ? d.name : nameCtrl.text.trim();
+  final exportName = nameCtrl.text.trim().isEmpty
+      ? d.name
+      : nameCtrl.text.trim();
   final password = protectWithPassword ? pw1.text : '';
   final parsedSize = double.tryParse(size.text) ?? 500;
   final multiplier = unit == _SizeUnit.kb ? 1000 : 1000 * 1000;
   final maxBytes = (parsedSize * multiplier).round();
-  final targetLabel = '${size.text.trim()} ${unit == _SizeUnit.kb ? 'KB' : 'MB'}';
+  final targetLabel =
+      '${size.text.trim()} ${unit == _SizeUnit.kb ? 'KB' : 'MB'}';
   nameCtrl.dispose();
   pw1.dispose();
   pw2.dispose();
@@ -374,7 +486,9 @@ Future<void> exportDialog(
     builder: (_) => ValueListenableBuilder<String>(
       valueListenable: status,
       builder: (_, v, _) => ProgressSheet(
-        title: format == ExportFormat.pdfSmall ? t('compressPdfTitle') : t('exportTitle'),
+        title: format == ExportFormat.pdfSmall
+            ? t('compressPdfTitle')
+            : t('exportTitle'),
         status: v,
         cancelLabel: t('cancel'),
         onCancel: () {
@@ -416,10 +530,18 @@ Future<void> exportDialog(
           context: context,
           builder: (ctx) => AlertDialog(
             title: Text(t('sizeMissTitle').replaceAll('{target}', targetLabel)),
-            content: Text(t('sizeMissSub').replaceAll('{actual}', formatBytes(actualBytes))),
+            content: Text(
+              t('sizeMissSub').replaceAll('{actual}', formatBytes(actualBytes)),
+            ),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(t('cancel'))),
-              FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(t('save'))),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(t('cancel')),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(t('save')),
+              ),
             ],
           ),
         );
@@ -428,7 +550,9 @@ Future<void> exportDialog(
     }
 
     if (action == _Action.share) {
-      await SharePlus.instance.share(ShareParams(files: [for (final f in files) XFile(f.path)]));
+      await SharePlus.instance.share(
+        ShareParams(files: [for (final f in files) XFile(f.path)]),
+      );
       if (isNewCreation && context.mounted) {
         await Navigator.push<void>(
           context,
@@ -446,7 +570,11 @@ Future<void> exportDialog(
           );
         } else {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('${t('pdfSaved')} (${formatBytes(files.first.lengthSync())})')),
+            SnackBar(
+              content: Text(
+                '${t('pdfSaved')} (${formatBytes(files.first.lengthSync())})',
+              ),
+            ),
           );
         }
       }
@@ -459,7 +587,12 @@ Future<void> exportDialog(
         builder: (_) => AlertDialog(
           title: Text(t('couldNotFinish')),
           content: SingleChildScrollView(child: SelectableText('$e')),
-          actions: [TextButton(onPressed: () => Navigator.pop(context), child: Text(t('ok')))],
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(t('ok')),
+            ),
+          ],
         ),
       );
     }
@@ -485,7 +618,8 @@ void _checkThen(
       problem = 'Passwords do not match';
     }
   }
-  if (format == ExportFormat.pdfSmall && ((double.tryParse(size.text) ?? 0) <= 0)) {
+  if (format == ExportFormat.pdfSmall &&
+      ((double.tryParse(size.text) ?? 0) <= 0)) {
     problem = 'Enter a valid target size';
   }
   if (problem != null) {
@@ -513,11 +647,14 @@ Future<List<File>> _prepare(
   final safe = exportName.replaceAll(RegExp(r'[^A-Za-z0-9 _.-]'), '_');
   final tag = [
     if (d.hasMask && format != ExportFormat.txt) masked ? 'masked' : 'unmasked',
-    if (d.hasWatermark && !watermark && format != ExportFormat.txt) 'no watermark',
+    if (d.hasWatermark && !watermark && format != ExportFormat.txt)
+      'no watermark',
   ].join(', ');
 
   if (format == ExportFormat.txt) {
-    if (d.text.trim().isEmpty) throw StateError('This document has no text. Save it with OCR on.');
+    if (d.text.trim().isEmpty) {
+      throw StateError('This document has no text. Save it with OCR on.');
+    }
     final f = File('${dir.path}/$safe.txt');
     await f.writeAsString(d.text);
     return [f];
@@ -533,7 +670,9 @@ Future<List<File>> _prepare(
       d.pdf.existsSync()) {
     status.value = 'Preparing PDF…';
     final tags = [if (tag.isNotEmpty) tag];
-    final out = File('${dir.path}/$safe${tags.isEmpty ? '' : ' (${tags.join(', ')})'}.pdf');
+    final out = File(
+      '${dir.path}/$safe${tags.isEmpty ? '' : ' (${tags.join(', ')})'}.pdf',
+    );
     await d.pdf.copy(out.path);
     return [out];
   }
@@ -542,12 +681,16 @@ Future<List<File>> _prepare(
   final pages = <Uint8List>[];
   for (var i = 0; i < saves.length; i++) {
     status.value = 'Preparing page ${i + 1} of ${saves.length}';
-    pages.add(await Store.renderPage(saves[i], masked: masked, watermark: watermark));
+    pages.add(
+      await Store.renderPage(saves[i], masked: masked, watermark: watermark),
+    );
   }
 
   if (format.isPdf) {
     status.value = 'Building the PDF';
-    final ocr = Store.loadOcr(d); // read from the masked pages, so no hidden digits in it
+    final ocr = Store.loadOcr(
+      d,
+    ); // read from the masked pages, so no hidden digits in it
     var bytes = await buildPdf(
       pages,
       ocr: ocr,
@@ -561,18 +704,26 @@ Future<List<File>> _prepare(
       for (final (scale, quality) in _attempts) {
         if (isCancelled?.call() == true) throw StateError('Cancelled');
         status.value = 'Making it smaller (try ${++n} of ${_attempts.length})';
-        final small = [for (final p in pages) await recompress(p, scale, quality)];
+        final small = [
+          for (final p in pages) await recompress(p, scale, quality),
+        ];
         final pdf = await buildPdf(small, ocr: ocr, password: password);
         if (best == null || pdf.length < best.length) best = pdf;
         if (pdf.length <= maxBytes) break;
       }
       bytes = best!;
       if (bytes.length > maxBytes) {
-        status.value = 'Smallest possible is ${(bytes.length / 1048576).toStringAsFixed(2)} MB';
+        status.value =
+            'Smallest possible is ${(bytes.length / 1048576).toStringAsFixed(2)} MB';
       }
     }
-    final tags = [if (tag.isNotEmpty) tag, if (password.isNotEmpty) 'protected'];
-    final f = File('${dir.path}/$safe${tags.isEmpty ? '' : ' (${tags.join(', ')})'}.pdf');
+    final tags = [
+      if (tag.isNotEmpty) tag,
+      if (password.isNotEmpty) 'protected',
+    ];
+    final f = File(
+      '${dir.path}/$safe${tags.isEmpty ? '' : ' (${tags.join(', ')})'}.pdf',
+    );
     await f.writeAsBytes(bytes);
     return [f];
   }
@@ -581,8 +732,12 @@ Future<List<File>> _prepare(
   final files = <File>[];
   for (var i = 0; i < pages.length; i++) {
     status.value = 'Saving picture ${i + 1} of ${pages.length}';
-    final f = File('${dir.path}/$safe${tag.isEmpty ? '' : ' ($tag)'} page ${i + 1}.$ext');
-    await f.writeAsBytes(format == ExportFormat.png ? await jpgToPng(pages[i]) : pages[i]);
+    final f = File(
+      '${dir.path}/$safe${tag.isEmpty ? '' : ' ($tag)'} page ${i + 1}.$ext',
+    );
+    await f.writeAsBytes(
+      format == ExportFormat.png ? await jpgToPng(pages[i]) : pages[i],
+    );
     files.add(f);
   }
   return files;
@@ -597,7 +752,9 @@ Future<bool> _save(List<File> files) async {
   if (files.length == 1) {
     name = files.first.path.split('/').last;
     bytes = await files.first.readAsBytes();
-    mime = name.endsWith('.pdf') ? 'application/pdf' : (name.endsWith('.txt') ? 'text/plain' : 'image/*');
+    mime = name.endsWith('.pdf')
+        ? 'application/pdf'
+        : (name.endsWith('.txt') ? 'text/plain' : 'image/*');
   } else {
     final zip = Archive();
     for (final f in files) {
@@ -606,10 +763,16 @@ Future<bool> _save(List<File> files) async {
     }
     final encoded = ZipEncoder().encode(zip);
     bytes = Uint8List.fromList(encoded);
-    name = '${files.first.path.split('/').last.replaceAll(RegExp(r' page \d+\.\w+$'), '')}.zip';
+    name =
+        '${files.first.path.split('/').last.replaceAll(RegExp(r' page \d+\.\w+$'), '')}.zip';
     mime = 'application/zip';
   }
-  final saved = await FilePicker.saveFile(fileName: name, bytes: bytes, mimeType: mime, dialogTitle: 'Save to');
+  final saved = await FilePicker.saveFile(
+    fileName: name,
+    bytes: bytes,
+    mimeType: mime,
+    dialogTitle: 'Save to',
+  );
   return saved != null;
 }
 
@@ -620,13 +783,20 @@ Future<void> deliverFile(BuildContext context, File f) async {
     builder: (ctx) => AlertDialog(
       title: Text(t('shareTitle')),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: Text(t('cancel'))),
+        TextButton(
+          onPressed: () => Navigator.pop(ctx),
+          child: Text(t('cancel')),
+        ),
         OutlinedButton.icon(
-            icon: const Icon(Icons.download),
-            label: Text(t('saveToPhone')),
-            onPressed: () => Navigator.pop(ctx, _Action.save)),
+          icon: const Icon(Icons.download),
+          label: Text(t('saveToPhone')),
+          onPressed: () => Navigator.pop(ctx, _Action.save),
+        ),
         FilledButton.icon(
-            icon: const Icon(Icons.share), label: Text(t('shareBtn')), onPressed: () => Navigator.pop(ctx, _Action.share)),
+          icon: const Icon(Icons.share),
+          label: Text(t('shareBtn')),
+          onPressed: () => Navigator.pop(ctx, _Action.share),
+        ),
       ],
     ),
   );
@@ -634,6 +804,7 @@ Future<void> deliverFile(BuildContext context, File f) async {
   if (action == _Action.share) {
     await SharePlus.instance.share(ShareParams(files: [XFile(f.path)]));
   } else if (await _save([f]) && context.mounted) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('savedMsg'))));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(t('savedMsg'))));
   }
 }

@@ -124,7 +124,7 @@ void main() {
 
       // Should land directly on Filters (EditPage)
       expect(find.byType(EditPage), findsOneWidget);
-      expect(find.text('1/3'), findsOneWidget);
+      expect(find.text('1 of 3'), findsOneWidget);
       expect(find.text('Original'), findsOneWidget);
 
       // Navigate to page 3/3 and apply Grayscale ONLY to C
@@ -132,7 +132,7 @@ void main() {
       await waitAsync(5);
       await tester.fling(find.byType(InteractiveViewer), const Offset(-300, 0), 900);
       await waitAsync(5);
-      expect(find.text('3/3'), findsOneWidget);
+      expect(find.text('3 of 3'), findsOneWidget);
       await tester.tap(find.text('Grayscale'));
       await waitAsync(10);
 

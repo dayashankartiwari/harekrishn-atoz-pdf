@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -64,6 +65,8 @@ class _CropViewState extends State<CropView> {
   Quad _quad = Quad.full;
   double _aspect = 1;
   bool _ready = false;
+  String? _loadError;
+  ui.Image? _decodedImg;
   bool _detecting = false;
   bool _userEdited = false;
   int? _active;
@@ -81,7 +84,8 @@ class _CropViewState extends State<CropView> {
   @override
   void didUpdateWidget(covariant CropView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.image, widget.image) || oldWidget.index != widget.index) {
+    if (!identical(oldWidget.image, widget.image) ||
+        oldWidget.index != widget.index) {
       _image = widget.image;
       _active = null;
       _touch = null;
@@ -91,16 +95,38 @@ class _CropViewState extends State<CropView> {
     }
   }
 
+  @override
+  void dispose() {
+    _decodedImg?.dispose();
+    _decodedImg = null;
+    super.dispose();
+  }
+
   Future<void> _init() async {
     final token = ++_gen;
-    final im = await decodeImageFromList(_image);
-    final aspect = im.width / im.height;
-    im.dispose();
-    if (!mounted || token != _gen) return;
-    setState(() {
-      _aspect = aspect;
-      _ready = true;
-    });
+    try {
+      final im = await decodeImageFromList(_image);
+      if (!mounted || token != _gen) {
+        im.dispose();
+        return;
+      }
+      final prev = _decodedImg;
+      setState(() {
+        _decodedImg = im;
+        _aspect = im.width / im.height;
+        _ready = true;
+        _loadError = null;
+      });
+      prev?.dispose();
+    } catch (e) {
+      if (mounted && token == _gen) {
+        setState(() {
+          _ready = false;
+          _loadError = '$e';
+        });
+      }
+      return;
+    }
     if (widget.initialQuad != null) {
       setState(() {
         _quad = widget.initialQuad!;
@@ -202,7 +228,11 @@ class _CropViewState extends State<CropView> {
           cropHeader,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(color: Color(0xFFF4F6FA), fontSize: 17, fontWeight: FontWeight.w600),
+          style: const TextStyle(
+            color: Color(0xFFF4F6FA),
+            fontSize: 17,
+            fontWeight: FontWeight.w600,
+          ),
         ),
         actions: [
           if (widget.onSkipAll != null && widget.total > 1)
@@ -228,8 +258,31 @@ class _CropViewState extends State<CropView> {
               valueColor: AlwaysStoppedAnimation(_editorAccent),
             ),
           Expanded(
-            child: !_ready
-                ? const Center(child: CircularProgressIndicator(color: _editorAccent))
+            child: _loadError != null
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            _loadError!,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(color: Color(0xFFA0ABBE)),
+                          ),
+                          const SizedBox(height: 12),
+                          FilledButton(
+                            onPressed: _init,
+                            child: Text(t('retry')),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                : !_ready || _decodedImg == null
+                ? const Center(
+                    child: CircularProgressIndicator(color: _editorAccent),
+                  )
                 : LayoutBuilder(
                     builder: (_, box) {
                       final availW = box.maxWidth - 2 * _margin;
@@ -241,12 +294,16 @@ class _CropViewState extends State<CropView> {
                       }
                       final ox = (box.maxWidth - w) / 2;
                       final oy = (box.maxHeight - h - 20) / 2;
-                      Offset screen((double, double) p) => Offset(ox + p.$1 * w, oy + p.$2 * h);
+                      Offset screen((double, double) p) =>
+                          Offset(ox + p.$1 * w, oy + p.$2 * h);
                       final corners = [for (final p in _quad.points) screen(p)];
 
                       return GestureDetector(
                         behavior: HitTestBehavior.translucent,
-                        onHorizontalDragEnd: _active != null || widget.onPageChanged == null || widget.total <= 1
+                        onHorizontalDragEnd:
+                            _active != null ||
+                                widget.onPageChanged == null ||
+                                widget.total <= 1
                             ? null
                             : (d) {
                                 final v = d.primaryVelocity ?? 0;
@@ -261,10 +318,10 @@ class _CropViewState extends State<CropView> {
                           onPointerDown: disabled
                               ? null
                               : (e) => setState(() {
-                                    _active = _pick(e.localPosition, corners);
-                                    if (_active != null) _userEdited = true;
-                                    _touch = e.localPosition;
-                                  }),
+                                  _active = _pick(e.localPosition, corners);
+                                  if (_active != null) _userEdited = true;
+                                  _touch = e.localPosition;
+                                }),
                           onPointerMove: disabled
                               ? null
                               : (e) {
@@ -292,15 +349,23 @@ class _CropViewState extends State<CropView> {
                                 top: oy,
                                 width: w,
                                 height: h,
-                                child: Image.memory(_image, fit: BoxFit.fill, gaplessPlayback: true),
+                                child: RawImage(
+                                  image: _decodedImg,
+                                  fit: BoxFit.fill,
+                                ),
                               ),
                               if (_ready)
                                 Positioned.fill(
                                   child: CustomPaint(
-                                    painter: _QuadPainter(corners, Rect.fromLTWH(ox, oy, w, h), _active),
+                                    painter: _QuadPainter(
+                                      corners,
+                                      Rect.fromLTWH(ox, oy, w, h),
+                                      _active,
+                                    ),
                                   ),
                                 ),
-                              if (_active != null && _touch != null) _loupe(box.biggest),
+                              if (_active != null && _touch != null)
+                                _loupe(box.biggest),
                             ],
                           ),
                         ),
@@ -369,11 +434,17 @@ class _CropViewState extends State<CropView> {
                         shape: const CircleBorder(),
                         child: InkWell(
                           customBorder: const CircleBorder(),
-                          onTap: disabled ? null : () => widget.onConfirm(_quad),
+                          onTap: disabled
+                              ? null
+                              : () => widget.onConfirm(_quad),
                           child: const SizedBox(
                             width: 48,
                             height: 48,
-                            child: Icon(Icons.check_rounded, color: Colors.white, size: 26),
+                            child: Icon(
+                              Icons.check_rounded,
+                              color: Colors.white,
+                              size: 26,
+                            ),
                           ),
                         ),
                       ),
@@ -404,7 +475,9 @@ class _CropViewState extends State<CropView> {
           magnificationScale: 2.5,
           focalPointOffset: Offset(tPos.dx - cx, tPos.dy - cy),
           decoration: const MagnifierDecoration(
-            shape: CircleBorder(side: BorderSide(color: _editorAccent, width: 2.5)),
+            shape: CircleBorder(
+              side: BorderSide(color: _editorAccent, width: 2.5),
+            ),
             shadows: [BoxShadow(blurRadius: 10, color: Colors.black54)],
           ),
         ),
@@ -414,7 +487,11 @@ class _CropViewState extends State<CropView> {
 }
 
 class _CropActionBtn extends StatelessWidget {
-  const _CropActionBtn({required this.icon, required this.label, required this.onTap});
+  const _CropActionBtn({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
 
   final IconData icon;
   final String label;
@@ -422,7 +499,9 @@ class _CropActionBtn extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = onTap == null ? const Color(0xFF5A6577) : const Color(0xFFF4F6FA);
+    final color = onTap == null
+        ? const Color(0xFF5A6577)
+        : const Color(0xFFF4F6FA);
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
@@ -439,7 +518,11 @@ class _CropActionBtn extends StatelessWidget {
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w500),
+                style: TextStyle(
+                  color: color,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
             ],
           ),
@@ -451,7 +534,12 @@ class _CropActionBtn extends StatelessWidget {
 
 /// Standalone route wrapper kept for backward compatibility (e.g. direct crop calls).
 class CropPage extends StatelessWidget {
-  const CropPage({super.key, required this.image, this.index = 1, this.total = 1});
+  const CropPage({
+    super.key,
+    required this.image,
+    this.index = 1,
+    this.total = 1,
+  });
 
   final Uint8List image;
   final int index;
@@ -459,19 +547,21 @@ class CropPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => PopScope(
-        canPop: false,
-        onPopInvokedWithResult: (didPop, _) {
-          if (!didPop) Navigator.pop(context, const CropDecision(null, back: true));
-        },
-        child: CropView(
-          image: image,
-          index: index,
-          total: total,
-          onBack: () => Navigator.pop(context, const CropDecision(null, back: true)),
-          onConfirm: (q) => Navigator.pop(context, CropDecision(q)),
-          onAutoForRest: (q) => Navigator.pop(context, CropDecision(q, autoForRest: true)),
-        ),
-      );
+    canPop: false,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop) Navigator.pop(context, const CropDecision(null, back: true));
+    },
+    child: CropView(
+      image: image,
+      index: index,
+      total: total,
+      onBack: () =>
+          Navigator.pop(context, const CropDecision(null, back: true)),
+      onConfirm: (q) => Navigator.pop(context, CropDecision(q)),
+      onAutoForRest: (q) =>
+          Navigator.pop(context, CropDecision(q, autoForRest: true)),
+    ),
+  );
 }
 
 class _QuadPainter extends CustomPainter {
@@ -484,8 +574,15 @@ class _QuadPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final path = Path()..addPolygon(c, true);
-    final outside = Path.combine(PathOperation.difference, Path()..addRect(image), path);
-    canvas.drawPath(outside, Paint()..color = Colors.black.withValues(alpha: 0.56));
+    final outside = Path.combine(
+      PathOperation.difference,
+      Path()..addRect(image),
+      path,
+    );
+    canvas.drawPath(
+      outside,
+      Paint()..color = Colors.black.withValues(alpha: 0.56),
+    );
     canvas.drawPath(
       path,
       Paint()
@@ -500,7 +597,11 @@ class _QuadPainter extends CustomPainter {
       ..strokeWidth = 2.5;
     for (var i = 0; i < 4; i++) {
       final m = (c[i] + c[(i + 1) % 4]) / 2;
-      final r = Rect.fromCenter(center: m, width: i.isEven ? 30 : 12, height: i.isEven ? 12 : 30);
+      final r = Rect.fromCenter(
+        center: m,
+        width: i.isEven ? 30 : 12,
+        height: i.isEven ? 12 : 30,
+      );
       final rr = RRect.fromRectAndRadius(r, const Radius.circular(6));
       canvas.drawRRect(rr, fill);
       canvas.drawRRect(rr, ring..strokeWidth = active == 4 + i ? 4 : 2.5);

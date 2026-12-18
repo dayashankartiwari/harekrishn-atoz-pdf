@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'design/tokens.dart' show appBrandWorkingName;
+
 const _key = 'app_lock';
 final _auth = LocalAuthentication();
 
@@ -36,7 +38,9 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
-    if (s == AppLifecycleState.paused && (widget.prefs.getBool(_key) ?? false) && !_asking) {
+    if (s == AppLifecycleState.paused &&
+        (widget.prefs.getBool(_key) ?? false) &&
+        !_asking) {
       setState(() => _locked = true);
     }
     if (s == AppLifecycleState.resumed && _locked) _unlock();
@@ -46,8 +50,15 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
     if (_asking) return;
     _asking = true;
     try {
-      final ok = await _auth.authenticate(localizedReason: 'Unlock Harekrishn AtoZ PDF');
-      if (mounted) setState(() { _locked = !ok; _error = null; });
+      final ok = await _auth.authenticate(
+        localizedReason: 'Unlock $appBrandWorkingName',
+      );
+      if (mounted) {
+        setState(() {
+          _locked = !ok;
+          _error = null;
+        });
+      }
     } on LocalAuthException catch (e) {
       if (mounted) setState(() => _error = e.code.name);
     } finally {
@@ -71,7 +82,11 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
                 child: Image.asset('assets/icon.png', width: 72, height: 72),
               ),
               const SizedBox(height: 16),
-              const Icon(Icons.lock_outline_rounded, size: 28, color: Color(0xFF8BB5FF)),
+              const Icon(
+                Icons.lock_outline_rounded,
+                size: 28,
+                color: Color(0xFF8BB5FF),
+              ),
               const SizedBox(height: 12),
               if (_error != null)
                 Text(
@@ -103,18 +118,28 @@ class _AppLockSwitchState extends State<AppLockSwitch> {
   @override
   void initState() {
     super.initState();
-    SharedPreferences.getInstance().then((p) => setState(() => _on = p.getBool(_key) ?? false));
+    SharedPreferences.getInstance().then(
+      (p) => setState(() => _on = p.getBool(_key) ?? false),
+    );
   }
 
   Future<void> _toggle() async {
     final p = await SharedPreferences.getInstance();
     final turnOn = !(_on ?? false);
     try {
-      if (turnOn && !await _auth.authenticate(localizedReason: 'Turn on app lock')) return;
+      if (turnOn &&
+          !await _auth.authenticate(localizedReason: 'Turn on app lock')) {
+        return;
+      }
     } on LocalAuthException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text('App lock needs a screen lock or biometrics on this phone (${e.code.name})')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'App lock needs a screen lock or biometrics on this phone (${e.code.name})',
+            ),
+          ),
+        );
       }
       return;
     }
@@ -124,17 +149,19 @@ class _AppLockSwitchState extends State<AppLockSwitch> {
 
   @override
   Widget build(BuildContext context) => IconButton(
-        tooltip: (_on ?? false) ? 'App lock on' : 'App lock off',
-        icon: Icon((_on ?? false) ? Icons.lock : Icons.lock_open),
-        onPressed: _on == null ? null : _toggle,
-      );
+    tooltip: (_on ?? false) ? 'App lock on' : 'App lock off',
+    icon: Icon((_on ?? false) ? Icons.lock : Icons.lock_open),
+    onPressed: _on == null ? null : _toggle,
+  );
 }
 
 /// Asks for the phone's fingerprint, face or PIN. Returns null when it worked,
 /// otherwise a message to show the user.
 Future<String?> deviceAuth(String reason) async {
   try {
-    return await _auth.authenticate(localizedReason: reason) ? null : 'Not unlocked';
+    return await _auth.authenticate(localizedReason: reason)
+        ? null
+        : 'Not unlocked';
   } on LocalAuthException catch (e) {
     return 'This needs a screen lock or biometrics set up on the phone (${e.code.name})';
   }

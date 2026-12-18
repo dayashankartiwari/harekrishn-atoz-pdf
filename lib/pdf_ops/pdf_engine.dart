@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart' show Color, Offset, Rect;
 
@@ -14,6 +15,94 @@ class PdfOpException implements Exception {
   @override
   String toString() => message;
 }
+
+/// Isolate-offloaded PDF inspection to keep the UI thread responsive.
+Future<PdfInspectInfo> inspectPdfAsync(Uint8List pdfBytes) =>
+    compute(_inspectPdfWorker, pdfBytes);
+
+PdfInspectInfo _inspectPdfWorker(Uint8List bytes) => inspectPdf(bytes);
+
+/// Isolate-offloaded PDF split.
+Future<List<Uint8List>> splitPdfAsync(
+  Uint8List pdfBytes,
+  List<List<int>> pageGroups,
+) => compute(_splitPdfWorker, (pdfBytes, pageGroups));
+
+List<Uint8List> _splitPdfWorker((Uint8List, List<List<int>>) args) =>
+    splitPdf(args.$1, args.$2);
+
+/// Isolate-offloaded PDF reorder.
+Future<Uint8List> reorderPdfAsync(Uint8List pdfBytes, List<int> newOrder) =>
+    compute(_reorderPdfWorker, (pdfBytes, newOrder));
+
+Uint8List _reorderPdfWorker((Uint8List, List<int>) args) =>
+    reorderPdf(args.$1, args.$2);
+
+/// Isolate-offloaded watermark addition using primitive/transferable arguments
+/// so no UI objects cross isolate boundaries.
+Future<Uint8List> addWatermarkToPdfAsync(
+  Uint8List pdfBytes,
+  WatermarkSpec spec, {
+  Set<int>? targetPages,
+}) => compute(_addWatermarkWorker, (
+  pdfBytes,
+  spec.text,
+  spec.logoPng,
+  spec.color.toARGB32(),
+  spec.fontSize,
+  spec.opacity,
+  spec.angleDeg,
+  spec.placement.index,
+  spec.tiled,
+  targetPages?.toList(),
+));
+
+Uint8List _addWatermarkWorker(
+  (
+    Uint8List,
+    String,
+    Uint8List?,
+    int,
+    double,
+    double,
+    double,
+    int,
+    bool,
+    List<int>?,
+  )
+  args,
+) => addWatermarkToPdf(
+  args.$1,
+  WatermarkSpec(
+    text: args.$2,
+    logoPng: args.$3,
+    color: Color(args.$4),
+    fontSize: args.$5,
+    opacity: args.$6,
+    angleDeg: args.$7,
+    placement: WatermarkPlacement.values[args.$8],
+    tiled: args.$9,
+  ),
+  targetPages: args.$10?.toSet(),
+);
+
+/// Isolate-offloaded watermark removal.
+Future<Uint8List> removeWatermarkFromPdfAsync(
+  Uint8List pdfBytes, {
+  required List<String> watermarkIds,
+  Set<int>? targetPages,
+}) => compute(_removeWatermarkWorker, (
+  pdfBytes,
+  watermarkIds,
+  targetPages?.toList(),
+));
+
+Uint8List _removeWatermarkWorker((Uint8List, List<String>, List<int>?) args) =>
+    removeWatermarkFromPdf(
+      args.$1,
+      watermarkIds: args.$2,
+      targetPages: args.$3?.toSet(),
+    );
 
 class PdfInspectInfo {
   const PdfInspectInfo({
@@ -98,7 +187,9 @@ List<Uint8List> splitPdf(Uint8List pdfBytes, List<List<int>> pageGroups) {
     }
     for (final p in group) {
       if (p < 0 || p >= doc.pageObjNums.length) {
-        throw PdfOpException('Page ${p + 1} is out of bounds (1-${doc.pageObjNums.length}).');
+        throw PdfOpException(
+          'Page ${p + 1} is out of bounds (1-${doc.pageObjNums.length}).',
+        );
       }
     }
   }
@@ -117,7 +208,9 @@ Uint8List reorderPdf(Uint8List pdfBytes, List<int> newOrder) {
   }
   final n = doc.pageObjNums.length;
   if (newOrder.length != n || newOrder.toSet().length != n) {
-    throw const PdfOpException('Reordered pages must include every page exactly once.');
+    throw const PdfOpException(
+      'Reordered pages must include every page exactly once.',
+    );
   }
   for (final p in newOrder) {
     if (p < 0 || p >= n) {
@@ -141,7 +234,9 @@ Uint8List addWatermarkToPdf(
   if (spec.logoPng == null && spec.text.trim().isEmpty) {
     throw const PdfOpException('Enter watermark text or choose a logo.');
   }
-  final pages = targetPages ?? Set<int>.from(List.generate(doc.pageObjNums.length, (i) => i));
+  final pages =
+      targetPages ??
+      Set<int>.from(List.generate(doc.pageObjNums.length, (i) => i));
   if (pages.isEmpty) {
     throw const PdfOpException('Select at least one page.');
   }
@@ -271,10 +366,14 @@ Uint8List removeWatermarkFromPdf(
   }
   final detected = _findWatermarks(doc);
   if (detected.isEmpty) {
-    throw const PdfOpException('No removable watermark found. Try the original document.');
+    throw const PdfOpException(
+      'No removable watermark found. Try the original document.',
+    );
   }
   final idSet = watermarkIds.toSet();
-  final pages = targetPages ?? Set<int>.from(List.generate(doc.pageObjNums.length, (i) => i));
+  final pages =
+      targetPages ??
+      Set<int>.from(List.generate(doc.pageObjNums.length, (i) => i));
   var removedAny = false;
 
   for (final pIdx in pages) {
@@ -313,7 +412,9 @@ Uint8List removeWatermarkFromPdf(
   }
 
   if (!removedAny) {
-    throw const PdfOpException('No removable watermark found on the selected pages.');
+    throw const PdfOpException(
+      'No removable watermark found on the selected pages.',
+    );
   }
   return doc.serialize();
 }
@@ -335,8 +436,10 @@ List<DetectedWatermark> _findWatermarks(_ParsedPdf doc) {
       final name = entry.key;
       final obj = doc.objects[entry.value];
       if (obj == null) continue;
-      final isScantra = name.startsWith('ScantraWM_') || obj.body.contains('/ScantraWM');
-      final isThirdPartyWm = !isScantra &&
+      final isScantra =
+          name.startsWith('ScantraWM_') || obj.body.contains('/ScantraWM');
+      final isThirdPartyWm =
+          !isScantra &&
           (name.toLowerCase().contains('watermark') ||
               obj.body.contains('/Type /Watermark') ||
               obj.body.contains('/Watermark'));
@@ -383,7 +486,11 @@ List<DetectedWatermark> _findWatermarks(_ParsedPdf doc) {
   ];
 }
 
-Set<String> _matchingPageXObjects(_ParsedPdf doc, String pageBody, Set<String> idSet) {
+Set<String> _matchingPageXObjects(
+  _ParsedPdf doc,
+  String pageBody,
+  Set<String> idSet,
+) {
   final xobjs = _resolveXObjectMap(doc, pageBody);
   return {
     for (final k in xobjs.keys)
@@ -419,7 +526,8 @@ String _buildWatermarkFormStream({
     final stepY = math.max(120.0, h / 3.2);
     anchors = [
       for (var y = box.top + stepY * 0.4; y < box.bottom; y += stepY)
-        for (var x = box.left + stepX * 0.4; x < box.right; x += stepX) Offset(x, y),
+        for (var x = box.left + stepX * 0.4; x < box.right; x += stepX)
+          Offset(x, y),
     ];
   } else {
     final yAnchor = switch (spec.placement) {
@@ -432,7 +540,9 @@ String _buildWatermarkFormStream({
 
   for (final pt in anchors) {
     if (hasImage) {
-      final targetW = spec.tiled ? math.min(w, h) * 0.22 : math.min(w, h) * 0.36;
+      final targetW = spec.tiled
+          ? math.min(w, h) * 0.22
+          : math.min(w, h) * 0.36;
       final targetH = imgW == 0 ? targetW : targetW * (imgH / imgW);
       sb.writeln(
         'q ${cosA.toStringAsFixed(4)} ${sinA.toStringAsFixed(4)} '
@@ -446,7 +556,9 @@ String _buildWatermarkFormStream({
       sb.writeln('/WMLogo Do Q');
     } else {
       final txt = spec.text.trim();
-      final fSize = spec.tiled ? (spec.fontSize * 0.68).clamp(12.0, 48.0) : spec.fontSize;
+      final fSize = spec.tiled
+          ? (spec.fontSize * 0.68).clamp(12.0, 48.0)
+          : spec.fontSize;
       final estW = txt.length * fSize * 0.52;
       sb.writeln('BT');
       sb.writeln('/WMFont ${fSize.toStringAsFixed(1)} Tf');
@@ -527,7 +639,9 @@ class _ParsedPdf {
 
   int allocObjNum() {
     if (_nextObjNum == 0) {
-      _nextObjNum = objects.keys.isEmpty ? 1 : objects.keys.reduce(math.max) + 1;
+      _nextObjNum = objects.keys.isEmpty
+          ? 1
+          : objects.keys.reduce(math.max) + 1;
     }
     return _nextObjNum++;
   }
@@ -563,9 +677,16 @@ class _ParsedPdf {
           continue;
         }
         var streamEndByte = sEnd;
-        if (streamEndByte > sStart && bytes[streamEndByte - 1] == 0x0A) streamEndByte--;
-        if (streamEndByte > sStart && bytes[streamEndByte - 1] == 0x0D) streamEndByte--;
-        final streamBytes = bytes.sublist(sStart, math.max(sStart, streamEndByte));
+        if (streamEndByte > sStart && bytes[streamEndByte - 1] == 0x0A) {
+          streamEndByte--;
+        }
+        if (streamEndByte > sStart && bytes[streamEndByte - 1] == 0x0D) {
+          streamEndByte--;
+        }
+        final streamBytes = bytes.sublist(
+          sStart,
+          math.max(sStart, streamEndByte),
+        );
         objects[objNum] = _PdfObject.stream(dictPart, streamBytes);
       } else {
         objects[objNum] = _PdfObject.raw(rawSegment.trim());
@@ -580,13 +701,16 @@ class _ParsedPdf {
       }
     }
 
-    final isEncrypted = text.contains('/Encrypt ') &&
+    final isEncrypted =
+        text.contains('/Encrypt ') &&
         objects.values.any((o) => o.body.contains('/Filter /Standard'));
     final hasSig = objects.values.any(
       (o) => o.body.contains('/Type /Sig') && o.body.contains('/ByteRange'),
     );
 
-    final rootMatch = RegExp(r'/Root\s+(\d+)\s+\d+\s+R').allMatches(text).lastOrNull;
+    final rootMatch = RegExp(r'/Root\s+(\d+)\s+\d+\s+R')
+        .allMatches(text)
+        .lastOrNull;
     var rootObjNum = rootMatch != null ? int.parse(rootMatch.group(1)!) : 0;
     if (rootObjNum == 0) {
       for (final e in objects.entries) {
@@ -601,7 +725,8 @@ class _ParsedPdf {
     }
 
     final rootObj = objects[rootObjNum]!;
-    final pagesRootMatch = RegExp(r'/Pages\s+(\d+)\s+\d+\s+R').firstMatch(rootObj.body);
+    final pagesRootMatch = RegExp(r'/Pages\s+(\d+)\s+\d+\s+R')
+        .firstMatch(rootObj.body);
     if (pagesRootMatch == null) {
       throw const PdfOpException('Could not locate PDF pages tree.');
     }
@@ -627,7 +752,10 @@ class _ParsedPdf {
     final first = _readIntKey(stmObj.body, '/First') ?? 0;
     final n = _readIntKey(stmObj.body, '/N') ?? 0;
     if (first <= 0 || n <= 0 || first > decoded.length) return;
-    final header = latin1.decode(decoded.sublist(0, first), allowInvalid: true).trim().split(RegExp(r'\s+'));
+    final header = latin1
+        .decode(decoded.sublist(0, first), allowInvalid: true)
+        .trim()
+        .split(RegExp(r'\s+'));
     final dataStr = latin1.decode(decoded.sublist(first), allowInvalid: true);
     final pairs = <(int, int)>[];
     for (var i = 0; i + 1 < header.length && pairs.length < n; i += 2) {
@@ -639,7 +767,10 @@ class _ParsedPdf {
       final (num, start) = pairs[i];
       final end = (i + 1 < pairs.length) ? pairs[i + 1].$2 : dataStr.length;
       if (start >= 0 && end <= dataStr.length && start < end) {
-        objects.putIfAbsent(num, () => _PdfObject.raw(dataStr.substring(start, end).trim()));
+        objects.putIfAbsent(
+          num,
+          () => _PdfObject.raw(dataStr.substring(start, end).trim()),
+        );
       }
     }
   }
@@ -654,7 +785,10 @@ class _ParsedPdf {
     final obj = objects[nodeNum];
     if (obj == null) return;
     final kids = _extractArrayRefs(obj.body, '/Kids');
-    if (kids.isNotEmpty && !obj.body.contains('/Type /Page\n') && !obj.body.contains('/Type /Page ') && !obj.body.contains('/Type /Page/')) {
+    if (kids.isNotEmpty &&
+        !obj.body.contains('/Type /Page\n') &&
+        !obj.body.contains('/Type /Page ') &&
+        !obj.body.contains('/Type /Page/')) {
       for (final k in kids) {
         _collectPages(objects, k, out, visited);
       }
@@ -667,12 +801,153 @@ class _ParsedPdf {
     }
   }
 
+  /// Resolves an inheritable key (`/MediaBox`, `/CropBox`, `/Rotate`, `/Resources`)
+  /// by walking up `/Parent` `/Pages` nodes when absent on a leaf `/Page`.
+  String? _resolveInheritedKey(int pageObjNum, String key) {
+    final visited = <int>{};
+    int? cur = pageObjNum;
+    while (cur != null && visited.add(cur)) {
+      final body = objects[cur]?.body;
+      if (body == null) break;
+      final val = _extractDictValue(body, key);
+      if (val != null) return val;
+      final pM = RegExp(r'/Parent\s+(\d+)\s+\d+\s+R').firstMatch(body);
+      cur = pM != null ? int.tryParse(pM.group(1)!) : null;
+    }
+    return null;
+  }
+
+  static String? _extractDictValue(String body, String key) {
+    final m = RegExp('${RegExp.escape(key)}(?=[\\s\\[<(/])').firstMatch(body);
+    if (m == null) return null;
+    var i = m.end;
+    while (i < body.length && body[i].trim().isEmpty) {
+      i++;
+    }
+    if (i >= body.length) return null;
+    if (body.startsWith('<<', i)) {
+      var depth = 0;
+      final start = i;
+      while (i < body.length - 1) {
+        if (body[i] == '<' && body[i + 1] == '<') {
+          depth++;
+          i += 2;
+        } else if (body[i] == '>' && body[i + 1] == '>') {
+          depth--;
+          i += 2;
+          if (depth == 0) return body.substring(start, i);
+        } else {
+          i++;
+        }
+      }
+      return null;
+    }
+    if (body[i] == '[') {
+      var depth = 0;
+      final start = i;
+      while (i < body.length) {
+        if (body[i] == '[') depth++;
+        if (body[i] == ']') {
+          depth--;
+          if (depth == 0) return body.substring(start, i + 1);
+        }
+        i++;
+      }
+      return null;
+    }
+    final rest = body.substring(i);
+    final refM = RegExp(r'^(\d+\s+\d+\s+R)').firstMatch(rest);
+    if (refM != null) return refM.group(1)!;
+    final tokM = RegExp(r'^([^\s/<>\[\]]+)').firstMatch(rest);
+    return tokM?.group(1);
+  }
+
+  static String _rewriteRefsOutsideStrings(
+    String body,
+    String Function(int oldNum) resolveRef,
+  ) {
+    final out = StringBuffer();
+    final refAt = RegExp(r'^(\d+)\s+(\d+)\s+R\b');
+    var i = 0;
+    while (i < body.length) {
+      final ch = body[i];
+      // Skip PDF literal strings (...) including escaped \( \) and nested parens
+      if (ch == '(') {
+        var depth = 1;
+        out.write(ch);
+        i++;
+        while (i < body.length && depth > 0) {
+          final c = body[i];
+          out.write(c);
+          if (c == r'\' && i + 1 < body.length) {
+            i++;
+            out.write(body[i]);
+          } else if (c == '(') {
+            depth++;
+          } else if (c == ')') {
+            depth--;
+          }
+          i++;
+        }
+        continue;
+      }
+      // Skip dictionary delimiters << and >> without mistaking second < for hex string
+      if (ch == '<' && i + 1 < body.length && body[i + 1] == '<') {
+        out.write('<<');
+        i += 2;
+        continue;
+      }
+      if (ch == '>' && i + 1 < body.length && body[i + 1] == '>') {
+        out.write('>>');
+        i += 2;
+        continue;
+      }
+      // Skip hex strings <...>
+      if (ch == '<') {
+        out.write(ch);
+        i++;
+        while (i < body.length) {
+          out.write(body[i]);
+          if (body[i] == '>') {
+            i++;
+            break;
+          }
+          i++;
+        }
+        continue;
+      }
+      // Skip PDF comments %...\n
+      if (ch == '%') {
+        while (i < body.length && body[i] != '\n' && body[i] != '\r') {
+          out.write(body[i]);
+          i++;
+        }
+        continue;
+      }
+      // Check for "<num> <gen> R" at a token boundary
+      final prevOk = i == 0 || ' \t\r\n[</('.contains(body[i - 1]);
+      if (prevOk && ch.codeUnitAt(0) >= 0x30 && ch.codeUnitAt(0) <= 0x39) {
+        final m = refAt.firstMatch(body.substring(i));
+        if (m != null) {
+          final refOld = int.parse(m.group(1)!);
+          out.write(resolveRef(refOld));
+          i += m.end;
+          continue;
+        }
+      }
+      out.write(ch);
+      i++;
+    }
+    return out.toString();
+  }
+
   Uint8List buildSubsetPdf(List<int> targetPageObjNums) {
     final subset = <int, _PdfObject>{};
     const newCatalogNum = 1;
     const newPagesNum = 2;
     var nextId = 3;
     final remap = <int, int>{};
+    final targetSet = targetPageObjNums.toSet();
 
     int mapObj(int oldNum) {
       if (remap.containsKey(oldNum)) return remap[oldNum]!;
@@ -680,19 +955,30 @@ class _ParsedPdf {
       if (obj == null) return oldNum;
       final assigned = nextId++;
       remap[oldNum] = assigned;
-      // Do not follow /Parent into old /Pages tree
-      final refPattern = RegExp(r'(\d+)\s+\d+\s+R');
       var body = obj.body;
-      final isPageLeaf = targetPageObjNums.contains(oldNum);
+      final isPageLeaf = targetSet.contains(oldNum);
       if (isPageLeaf) {
+        // Materialize inherited /MediaBox, /CropBox, /Rotate, /Resources onto leaf page
+        for (final key in ['/MediaBox', '/CropBox', '/Rotate', '/Resources']) {
+          if (_extractDictValue(body, key) == null) {
+            final inherited = _resolveInheritedKey(oldNum, key);
+            if (inherited != null) {
+              final last = body.lastIndexOf('>>');
+              if (last > 0) {
+                body = '${body.substring(0, last)} $key $inherited >>';
+              }
+            }
+          }
+        }
         body = _replaceKey(body, '/Parent', '$newPagesNum 0 R');
       }
-      final rewritten = body.replaceAllMapped(refPattern, (m) {
-        final refOld = int.parse(m.group(1)!);
-        if (isPageLeaf && m.start >= 0 && body.substring(math.max(0, m.start - 10), m.start).contains('/Parent')) {
+      final rewritten = _rewriteRefsOutsideStrings(body, (refOld) {
+        if (refOld == newPagesNum &&
+            isPageLeaf &&
+            body.contains('/Parent $newPagesNum 0 R')) {
           return '$newPagesNum 0 R';
         }
-        if (!objects.containsKey(refOld)) return m.group(0)!;
+        if (!objects.containsKey(refOld)) return '$refOld 0 R';
         final refNew = mapObj(refOld);
         return '$refNew 0 R';
       });
@@ -707,7 +993,9 @@ class _ParsedPdf {
       newKids.add(mapObj(p));
     }
 
-    subset[newCatalogNum] = _PdfObject.raw('<< /Type /Catalog /Pages $newPagesNum 0 R >>');
+    subset[newCatalogNum] = _PdfObject.raw(
+      '<< /Type /Catalog /Pages $newPagesNum 0 R >>',
+    );
     subset[newPagesNum] = _PdfObject.raw(
       '<< /Type /Pages /Count ${newKids.length} /Kids [${newKids.map((k) => '$k 0 R').join(' ')}] >>',
     );
@@ -727,7 +1015,11 @@ class _ParsedPdf {
       final obj = objs[id]!;
       offsets[id] = out.length;
       if (obj.stream != null) {
-        final fixedDict = _replaceKey(obj.body, '/Length', '${obj.stream!.length}');
+        final fixedDict = _replaceKey(
+          obj.body,
+          '/Length',
+          '${obj.stream!.length}',
+        );
         out.add(latin1.encode('$id 0 obj\n$fixedDict\nstream\n'));
         out.add(obj.stream!);
         out.add(latin1.encode('\nendstream\nendobj\n'));
@@ -747,9 +1039,11 @@ class _ParsedPdf {
         out.add(latin1.encode('${off.toString().padLeft(10, '0')} 00000 n \n'));
       }
     }
-    out.add(latin1.encode(
-      'trailer\n<< /Size ${maxId + 1} /Root $rootNum 0 R >>\nstartxref\n$xrefOffset\n%%EOF\n',
-    ));
+    out.add(
+      latin1.encode(
+        'trailer\n<< /Size ${maxId + 1} /Root $rootNum 0 R >>\nstartxref\n$xrefOffset\n%%EOF\n',
+      ),
+    );
     return out.toBytes();
   }
 }
@@ -773,12 +1067,14 @@ List<int> _extractArrayRefs(String dict, String key) {
 }
 
 List<int> _resolveRefList(_ParsedPdf doc, String pageBody, String key) {
-  final single = RegExp('${RegExp.escape(key)}\\s+(\\d+)\\s+\\d+\\s+R').firstMatch(pageBody);
+  final single = RegExp('${RegExp.escape(key)}\\s+(\\d+)\\s+\\d+\\s+R')
+      .firstMatch(pageBody);
   if (single != null) {
     final target = doc.objects[int.parse(single.group(1)!)]?.body ?? '';
     if (target.trimLeft().startsWith('[')) {
       return [
-        for (final r in RegExp(r'(\d+)\s+\d+\s+R').allMatches(target)) int.parse(r.group(1)!),
+        for (final r in RegExp(r'(\d+)\s+\d+\s+R').allMatches(target))
+          int.parse(r.group(1)!),
       ];
     }
     return [int.parse(single.group(1)!)];
@@ -787,8 +1083,9 @@ List<int> _resolveRefList(_ParsedPdf doc, String pageBody, String key) {
 }
 
 Rect _resolvePageBox(_ParsedPdf doc, String pageBody) {
-  final m = RegExp(r'/(?:CropBox|MediaBox)\s*\[\s*([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s*\]')
-      .firstMatch(pageBody);
+  final m = RegExp(
+    r'/(?:CropBox|MediaBox)\s*\[\s*([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s*\]',
+  ).firstMatch(pageBody);
   if (m != null) {
     return Rect.fromLTRB(
       double.parse(m.group(1)!),
@@ -806,7 +1103,9 @@ Rect _resolvePageBox(_ParsedPdf doc, String pageBody) {
 }
 
 String _replaceKey(String dict, String key, String newValue) {
-  final pattern = RegExp('${RegExp.escape(key)}\\s+(?:\\d+\\s+\\d+\\s+R|\\[[^\\]]*\\]|\\d+|/\\S+)');
+  final pattern = RegExp(
+    '${RegExp.escape(key)}\\s+(?:\\d+\\s+\\d+\\s+R|\\[[^\\]]*\\]|\\d+|/\\S+)',
+  );
   if (pattern.hasMatch(dict)) {
     return dict.replaceFirst(pattern, '$key $newValue');
   }
@@ -821,14 +1120,17 @@ Map<String, int> _resolveXObjectMap(_ParsedPdf doc, String pageBody) {
   final xDict = _resolveSubDict(doc, resDict, '/XObject');
   if (xDict == null) return const {};
   final map = <String, int>{};
-  for (final m in RegExp(r'/([A-Za-z0-9_.-]+)\s+(\d+)\s+\d+\s+R').allMatches(xDict)) {
+  for (final m in RegExp(
+    r'/([A-Za-z0-9_.-]+)\s+(\d+)\s+\d+\s+R',
+  ).allMatches(xDict)) {
     map[m.group(1)!] = int.parse(m.group(2)!);
   }
   return map;
 }
 
 String? _resolveSubDict(_ParsedPdf doc, String dict, String key) {
-  final refM = RegExp('${RegExp.escape(key)}\\s+(\\d+)\\s+\\d+\\s+R').firstMatch(dict);
+  final refM = RegExp('${RegExp.escape(key)}\\s+(\\d+)\\s+\\d+\\s+R')
+      .firstMatch(dict);
   if (refM != null) {
     return doc.objects[int.parse(refM.group(1)!)]?.body;
   }
@@ -850,37 +1152,59 @@ String? _resolveSubDict(_ParsedPdf doc, String dict, String key) {
   return null;
 }
 
-String _addXObjectToPage(_ParsedPdf doc, String pageBody, String xName, int formObjNum) {
-  // Ensure /Resources is an inline or separate dict we can update safely
+String _addXObjectToPage(
+  _ParsedPdf doc,
+  String pageBody,
+  String xName,
+  int formObjNum,
+) {
+  // Clone-on-write indirect /Resources so untargeted pages sharing resources are untouched.
   final resRef = RegExp(r'/Resources\s+(\d+)\s+\d+\s+R').firstMatch(pageBody);
   if (resRef != null) {
     final resNum = int.parse(resRef.group(1)!);
     final resObj = doc.objects[resNum];
     if (resObj != null) {
-      doc.objects[resNum] = _PdfObject.raw(_addXObjectToResources(doc, resObj.body, xName, formObjNum));
-      return pageBody;
+      final clonedResNum = doc.allocObjNum();
+      doc.objects[clonedResNum] = _PdfObject.raw(
+        _addXObjectToResources(doc, resObj.body, xName, formObjNum),
+      );
+      return pageBody.replaceFirst(
+        resRef.group(0)!,
+        '/Resources $clonedResNum 0 R',
+      );
     }
   }
   final resInline = _resolveSubDict(doc, pageBody, '/Resources');
   if (resInline != null) {
-    final updatedRes = _addXObjectToResources(doc, resInline, xName, formObjNum);
+    final updatedRes = _addXObjectToResources(
+      doc,
+      resInline,
+      xName,
+      formObjNum,
+    );
     return pageBody.replaceFirst(resInline, updatedRes);
   }
   final last = pageBody.lastIndexOf('>>');
   return '${pageBody.substring(0, last)} /Resources << /XObject << /$xName $formObjNum 0 R >> >> >>';
 }
 
-String _addXObjectToResources(_ParsedPdf doc, String resBody, String xName, int formObjNum) {
+String _addXObjectToResources(
+  _ParsedPdf doc,
+  String resBody,
+  String xName,
+  int formObjNum,
+) {
   final xRef = RegExp(r'/XObject\s+(\d+)\s+\d+\s+R').firstMatch(resBody);
   if (xRef != null) {
     final xNum = int.parse(xRef.group(1)!);
     final xObj = doc.objects[xNum];
     if (xObj != null) {
+      final clonedXNum = doc.allocObjNum();
       final last = xObj.body.lastIndexOf('>>');
-      doc.objects[xNum] = _PdfObject.raw(
+      doc.objects[clonedXNum] = _PdfObject.raw(
         '${xObj.body.substring(0, last)} /$xName $formObjNum 0 R >>',
       );
-      return resBody;
+      return resBody.replaceFirst(xRef.group(0)!, '/XObject $clonedXNum 0 R');
     }
   }
   final xInline = _resolveSubDict(doc, resBody, '/XObject');
@@ -912,30 +1236,57 @@ String _appendContentToPage(_ParsedPdf doc, String pageBody, int invObjNum) {
   return '${pageBody.substring(0, last)} /Contents [$invObjNum 0 R] >>';
 }
 
-String _removeXObjectRefFromPage(_ParsedPdf doc, String pageBody, String xName) {
+String _removeXObjectRefFromPage(
+  _ParsedPdf doc,
+  String pageBody,
+  String xName,
+) {
   final pattern = RegExp('/${RegExp.escape(xName)}\\s+\\d+\\s+\\d+\\s+R');
   final resRef = RegExp(r'/Resources\s+(\d+)\s+\d+\s+R').firstMatch(pageBody);
   if (resRef != null) {
     final resNum = int.parse(resRef.group(1)!);
     final resObj = doc.objects[resNum];
     if (resObj != null) {
-      final xRef = RegExp(r'/XObject\s+(\d+)\s+\d+\s+R').firstMatch(resObj.body);
+      final clonedResNum = doc.allocObjNum();
+      final xRef = RegExp(r'/XObject\s+(\d+)\s+\d+\s+R')
+          .firstMatch(resObj.body);
       if (xRef != null) {
         final xNum = int.parse(xRef.group(1)!);
         final xObj = doc.objects[xNum];
         if (xObj != null) {
-          doc.objects[xNum] = _PdfObject.raw(xObj.body.replaceAll(pattern, ''));
+          final clonedXNum = doc.allocObjNum();
+          doc.objects[clonedXNum] = _PdfObject.raw(
+            xObj.body.replaceAll(pattern, ''),
+          );
+          doc.objects[clonedResNum] = _PdfObject.raw(
+            resObj.body.replaceFirst(
+              xRef.group(0)!,
+              '/XObject $clonedXNum 0 R',
+            ),
+          );
+        } else {
+          doc.objects[clonedResNum] = _PdfObject.raw(resObj.body);
         }
       } else {
-        doc.objects[resNum] = _PdfObject.raw(resObj.body.replaceAll(pattern, ''));
+        doc.objects[clonedResNum] = _PdfObject.raw(
+          resObj.body.replaceAll(pattern, ''),
+        );
       }
+      return pageBody.replaceFirst(
+        resRef.group(0)!,
+        '/Resources $clonedResNum 0 R',
+      );
     }
     return pageBody;
   }
   return pageBody.replaceAll(pattern, '');
 }
 
-void _stripDoCallsFromPageContents(_ParsedPdf doc, String pageBody, Set<String> xNames) {
+void _stripDoCallsFromPageContents(
+  _ParsedPdf doc,
+  String pageBody,
+  Set<String> xNames,
+) {
   final cNums = _resolveRefList(doc, pageBody, '/Contents');
   for (final cNum in cNums) {
     final cObj = doc.objects[cNum];
@@ -974,5 +1325,9 @@ String _removeWatermarkAnnotsFromPage(_ParsedPdf doc, String pageBody) {
     }
   }
   if (!removed) return pageBody;
-  return _replaceKey(pageBody, '/Annots', '[${kept.map((k) => '$k 0 R').join(' ')}]');
+  return _replaceKey(
+    pageBody,
+    '/Annots',
+    '[${kept.map((k) => '$k 0 R').join(' ')}]',
+  );
 }

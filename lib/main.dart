@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -14,11 +15,7 @@ String? lastStartStoppedAt;
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(
-    StartupHost(
-      onBootStep: (prev) => lastStartStoppedAt = prev,
-    ),
-  );
+  runApp(StartupHost(onBootStep: (prev) => lastStartStoppedAt = prev));
 }
 
 class HarekrishnApp extends StatelessWidget {
@@ -28,26 +25,27 @@ class HarekrishnApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<String>(
-        valueListenable: appLang,
-        builder: (_, lang, _) => ValueListenableBuilder<ThemeMode>(
-          valueListenable: appTheme,
-          builder: (_, mode, _) => ValueListenableBuilder<bool>(
-            valueListenable: reducedEffects,
-            builder: (_, _, _) => MaterialApp(
-              debugShowCheckedModeBanner: false,
-              title: appTitle,
-              locale: Locale(lang),
-              supportedLocales: [for (final c in langs.keys) Locale(c)],
-              localizationsDelegates: GlobalMaterialLocalizations.delegates,
-              theme: buildAppTheme(Brightness.light),
-              darkTheme: buildAppTheme(Brightness.dark),
-              themeMode: mode,
-              builder: (context, child) => GlassBackground(child: SafeArea(top: false, child: child!)),
-              home: LockGate(prefs: prefs, child: const LibraryPage()),
-            ),
-          ),
+    valueListenable: appLang,
+    builder: (_, lang, _) => ValueListenableBuilder<ThemeMode>(
+      valueListenable: appTheme,
+      builder: (_, mode, _) => ValueListenableBuilder<bool>(
+        valueListenable: reducedEffects,
+        builder: (_, _, _) => MaterialApp(
+          debugShowCheckedModeBanner: false,
+          title: appBrandWorkingName,
+          locale: Locale(lang),
+          supportedLocales: [for (final c in langs.keys) Locale(c)],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          theme: buildAppTheme(Brightness.light),
+          darkTheme: buildAppTheme(Brightness.dark),
+          themeMode: mode,
+          builder: (context, child) =>
+              GlassBackground(child: SafeArea(top: false, child: child!)),
+          home: LockGate(prefs: prefs, child: const LibraryPage()),
         ),
-      );
+      ),
+    ),
+  );
 }
 
 ThemeData buildAppTheme(Brightness b) {
@@ -77,6 +75,9 @@ ThemeData buildAppTheme(Brightness b) {
       foregroundColor: tk.textPrimary,
       elevation: 0,
       centerTitle: false,
+      systemOverlayStyle: dark
+          ? SystemUiOverlayStyle.light
+          : SystemUiOverlayStyle.dark,
       titleTextStyle: TextStyle(
         fontSize: 20,
         height: 26 / 20,
@@ -89,11 +90,16 @@ ThemeData buildAppTheme(Brightness b) {
       foregroundColor: tk.onPrimary,
       elevation: 6,
     ),
-    bottomAppBarTheme: BottomAppBarThemeData(color: tk.panel.withValues(alpha: 0.92), elevation: 0),
+    bottomAppBarTheme: BottomAppBarThemeData(
+      color: tk.panel.withValues(alpha: 0.92),
+      elevation: 0,
+    ),
     cardTheme: CardThemeData(
       color: tk.panel.withValues(alpha: 0.8),
       elevation: 0,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.card)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.card),
+      ),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
@@ -129,12 +135,34 @@ ThemeData buildAppTheme(Brightness b) {
       ),
     ),
     chipTheme: ChipThemeData(
+      selectedColor: tk.primary,
+      checkmarkColor: tk.onPrimary,
+      labelStyle: TextStyle(color: tk.textPrimary),
+      secondaryLabelStyle: TextStyle(
+        color: tk.onPrimary,
+        fontWeight: FontWeight.w600,
+      ),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       side: BorderSide(color: tk.glassBorder),
     ),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: ButtonStyle(
+        backgroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return tk.primary;
+          return Colors.transparent;
+        }),
+        foregroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return tk.onPrimary;
+          return tk.textPrimary;
+        }),
+        side: WidgetStatePropertyAll(BorderSide(color: tk.glassBorder)),
+      ),
+    ),
     dialogTheme: DialogThemeData(
       backgroundColor: tk.panel,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.sheet)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.sheet),
+      ),
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
