@@ -1,31 +1,23 @@
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// ScanFam page, heart and scan-line brand mark.
+/// The ScanFam logo image.
 class BrandMark extends StatelessWidget {
-  const BrandMark({
-    super.key,
-    this.size = 84,
-    this.framed = false,
-  });
+  const BrandMark({super.key, this.size = 84, this.framed = false});
 
   final double size;
 
-  /// When true, renders inside the blue-indigo rounded-square app icon frame.
+  /// When true, the corners are rounded like an app icon.
   final bool framed;
 
   @override
   Widget build(BuildContext context) {
-    final svg = SvgPicture.asset(
-      framed ? 'assets/brand/scanfam_logo.svg' : 'assets/brand/scanfam_logo_fg.svg',
+    final image = Image.asset(
+      'assets/brand/scanfam_logo.png',
       width: size,
       height: size,
-      fit: BoxFit.contain,
+      fit: BoxFit.cover,
     );
-    if (!framed) return svg;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(size * 0.23),
-      child: svg,
-    );
+    if (!framed) return image;
+    return ClipRRect(borderRadius: BorderRadius.circular(size * 0.23), child: image);
   }
 }

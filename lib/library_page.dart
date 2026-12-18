@@ -41,6 +41,10 @@ import 'viewer_page.dart';
 
 const appTitle = 'ScanFam';
 
+enum _PicSource { camera, gallery, files }
+
+enum _DocSource { myFiles, device }
+
 class LibraryPage extends StatefulWidget {
   const LibraryPage({super.key, this.initialAction});
 
@@ -278,7 +282,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
   Future<void> _scanIdCard() async {
     try {
       _msg('Scan the front of the card');
-      final front = await _scanOne();
+      final front = await _pickOnePicture();
       if (front == null || !mounted) return;
       final both = await showDialog<bool>(
         context: context,
@@ -297,7 +301,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
           ],
         ),
       );
-      final back = both == true ? await _scanOne() : null;
+      final back = both == true ? await _pickOnePicture() : null;
       if (!mounted) return;
       await _openEditor(pages: [await composeIdCard(front, back)]);
     } catch (e) {
@@ -638,57 +642,121 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     );
   }
 
-  void _openPhotosSheet() {
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: Icon(
-                Icons.camera_alt_outlined,
-                color: AppTokens.of(ctx).primary,
-              ),
-              title: Text(t('camera'), style: AppType.toolTitle(ctx)),
-              onTap: () {
-                Navigator.pop(ctx);
-                _takePhoto();
-              },
+  /// Asks where pictures should come from: camera, gallery or the device files.
+  Future<_PicSource?> _askSource() => showModalBottomSheet<_PicSource>(
+    context: context,
+    showDragHandle: true,
+    builder: (ctx) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            leading: Icon(
+              Icons.camera_alt_outlined,
+              color: AppTokens.of(ctx).primary,
             ),
-            ListTile(
-              leading: Icon(
-                Icons.photo_library_outlined,
-                color: AppTokens.of(ctx).primary,
-              ),
-              title: Text(t('fromGallery'), style: AppType.toolTitle(ctx)),
-              onTap: () {
-                Navigator.pop(ctx);
-                _fromGallery();
-              },
+            title: Text(t('camera'), style: AppType.toolTitle(ctx)),
+            onTap: () => Navigator.pop(ctx, _PicSource.camera),
+          ),
+          ListTile(
+            leading: Icon(
+              Icons.photo_library_outlined,
+              color: AppTokens.of(ctx).primary,
             ),
-            ListTile(
-              leading: Icon(
-                Icons.folder_open_outlined,
-                color: AppTokens.of(ctx).primary,
-              ),
-              title: Text(t('openFileTitle'), style: AppType.toolTitle(ctx)),
-              subtitle: Text(t('importFileSub'), style: AppType.metadata(ctx)),
-              onTap: () {
-                Navigator.pop(ctx);
-                _fromFiles();
-              },
+            title: Text(t('fromGallery'), style: AppType.toolTitle(ctx)),
+            onTap: () => Navigator.pop(ctx, _PicSource.gallery),
+          ),
+          ListTile(
+            leading: Icon(
+              Icons.folder_open_outlined,
+              color: AppTokens.of(ctx).primary,
             ),
-            const SizedBox(height: AppSpace.s8),
-          ],
-        ),
+            title: Text(t('openFileTitle'), style: AppType.toolTitle(ctx)),
+            subtitle: Text(t('importFileSub'), style: AppType.metadata(ctx)),
+            onTap: () => Navigator.pop(ctx, _PicSource.files),
+          ),
+          const SizedBox(height: AppSpace.s8),
+        ],
       ),
-    );
+    ),
+  );
+
+  Future<void> _openPhotosSheet() async {
+    final src = await _askSource();
+    if (src == null || !mounted) return;
+    switch (src) {
+      case _PicSource.camera:
+        await _takePhoto();
+      case _PicSource.gallery:
+        await _fromGallery();
+      case _PicSource.files:
+        await _fromFiles();
+    }
   }
 
+  /// One picture from the camera, the gallery or the device files. Null when cancelled.
+  Future<Uint8List?> _pickOnePicture() async {
+    final src = await _askSource();
+    if (src == null || !mounted) return null;
+    switch (src) {
+      case _PicSource.camera:
+        return _scanOne();
+      case _PicSource.gallery:
+        final f = await ImagePicker().pickImage(source: ImageSource.gallery);
+        return f == null ? null : normalizeImage(await f.readAsBytes());
+      case _PicSource.files:
+        final files = await FilePicker.pickFiles(
+          type: FileType.custom,
+          allowedExtensions: ['jpg', 'jpeg', 'png'],
+        );
+        final path = files.isEmpty ? null : files.first.path;
+        return path == null ? null : normalizeImage(await File(path).readAsBytes());
+    }
+  }
+
+  /// Asks whether a document comes from My Files or from the device.
+  Future<_DocSource?> _askDocSource() => showModalBottomSheet<_DocSource>(
+    context: context,
+    showDragHandle: true,
+    builder: (ctx) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            leading: Icon(
+              Icons.folder_outlined,
+              color: AppTokens.of(ctx).primary,
+            ),
+            title: Text(t('myFiles'), style: AppType.toolTitle(ctx)),
+            onTap: () => Navigator.pop(ctx, _DocSource.myFiles),
+          ),
+          ListTile(
+            leading: Icon(
+              Icons.smartphone_outlined,
+              color: AppTokens.of(ctx).primary,
+            ),
+            title: Text(t('chooseFromDevice'), style: AppType.toolTitle(ctx)),
+            onTap: () => Navigator.pop(ctx, _DocSource.device),
+          ),
+          const SizedBox(height: AppSpace.s8),
+        ],
+      ),
+    ),
+  );
+
   Future<ScanDoc?> _pickDocument() async {
+    final src = await _askDocSource();
+    if (src == null || !mounted) return null;
+    if (src == _DocSource.device) return _importDeviceDoc();
+    return _pickAppDocument();
+  }
+
+  Future<ScanDoc?> _pickAppDocument() async {
     final pool = Store.all();
+    if (pool.isEmpty) {
+      _msg(t('noDocs'));
+      return null;
+    }
     final chosen = await showModalBottomSheet<ScanDoc>(
       context: context,
       showDragHandle: true,
@@ -700,19 +768,6 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
               padding: const EdgeInsets.all(AppSpace.s16),
               child: Text(t('chooseDoc'), style: AppType.section(ctx)),
             ),
-            ListTile(
-              leading: Icon(
-                Icons.smartphone_outlined,
-                color: AppTokens.of(ctx).primary,
-              ),
-              title: Text(t('chooseFromDevice')),
-              onTap: () async {
-                final nav = Navigator.of(ctx);
-                final d = await _importDeviceDoc();
-                if (nav.mounted) nav.pop(d);
-              },
-            ),
-            if (pool.isNotEmpty) const Divider(height: 1),
             for (final d in pool)
               ListTile(
                 leading: Icon(
@@ -748,49 +803,9 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
         initialDoc.folder,
       );
     }
-    final pool = Store.all();
-    final choice = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(AppSpace.s16),
-              child: Text(t('chooseDoc'), style: AppType.section(ctx)),
-            ),
-            ListTile(
-              leading: Icon(
-                Icons.folder_open_outlined,
-                color: AppTokens.of(ctx).primary,
-              ),
-              title: Text(t('openFileTitle')),
-              subtitle: Text(t('chooseFromDevice')),
-              onTap: () => Navigator.pop(ctx, '__external__'),
-            ),
-            if (pool.isNotEmpty) const Divider(height: 1),
-            for (final d in pool)
-              ListTile(
-                leading: Icon(
-                  d.locked
-                      ? Icons.lock_outline_rounded
-                      : Icons.description_outlined,
-                ),
-                title: Text(
-                  d.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                subtitle: Text('${d.pages} ${t('pagesWord')}'),
-                onTap: () => Navigator.pop(ctx, d.id),
-              ),
-          ],
-        ),
-      ),
-    );
-    if (choice == null || !mounted) return null;
-    if (choice == '__external__') {
+    final src = await _askDocSource();
+    if (src == null || !mounted) return null;
+    if (src == _DocSource.device) {
       final files = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: ['pdf'],
@@ -805,9 +820,8 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       );
       return (bytes, cleanName, '');
     }
-    final doc = pool.where((d) => d.id == choice).firstOrNull;
+    final doc = await _pickAppDocument();
     if (doc == null) return null;
-    if (!await _allowed(doc, 'Open ${doc.name}')) return null;
     return (await doc.pdf.readAsBytes(), doc.name, doc.folder);
   }
 
@@ -826,7 +840,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       case 'import_files':
         _openImportSheet();
       case 'scan_doc':
-        await _scan();
+        await _openPhotosSheet();
       case 'take_photo':
         await _takePhoto();
       case 'id_card':
@@ -838,9 +852,11 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
         await _fromFiles();
       case 'scan_qr':
       case 'qr_scan':
+        final qrSrc = await _askSource();
+        if (qrSrc == null || !mounted) return;
         await Navigator.push(
           context,
-          MaterialPageRoute(builder: (_) => const QrPage()),
+          MaterialPageRoute(builder: (_) => QrPage(source: qrSrc.name)),
         );
       case 'write_hand':
         await Navigator.push(
@@ -1035,12 +1051,15 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
         }
         await exportDialog(context, d, format: ExportFormat.pdf);
       case 'unlock_pdf':
-        final docs = Store.all().where((d) => d.locked).toList();
-        if (docs.isNotEmpty) {
+        final unlockSrc = await _askDocSource();
+        if (unlockSrc == null || !mounted) return;
+        if (unlockSrc == _DocSource.device) {
+          await _fromFiles();
+        } else if (Store.all().any((d) => d.locked)) {
           await _selectFolder(Store.safeFolder);
           _selectTab(1);
         } else {
-          await _fromFiles();
+          _msg('No locked documents in My Files');
         }
       case 'print_pdf':
         final d = await _pickDocument();

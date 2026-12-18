@@ -44,27 +44,34 @@ class FloatingDock extends StatelessWidget {
         child: Row(
           children: [
             Expanded(
-              child: _NavTab(
-                label: homeLabel,
-                icon: Icons.home_outlined,
-                active: currentIndex == 0,
-                reduceMotion: reduceMotion,
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  onSelect(0);
-                },
-              ),
-            ),
-            Expanded(
-              child: _NavTab(
-                label: filesLabel,
-                icon: Icons.folder_outlined,
-                active: currentIndex == 1,
-                reduceMotion: reduceMotion,
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  onSelect(1);
-                },
+              flex: 2,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _NavTab(
+                      label: homeLabel,
+                      icon: Icons.home_outlined,
+                      active: currentIndex == 0,
+                      reduceMotion: reduceMotion,
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        onSelect(0);
+                      },
+                    ),
+                  ),
+                  Expanded(
+                    child: _NavTab(
+                      label: filesLabel,
+                      icon: Icons.folder_outlined,
+                      active: currentIndex == 1,
+                      reduceMotion: reduceMotion,
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        onSelect(1);
+                      },
+                    ),
+                  ),
+                ],
               ),
             ),
             Semantics(
@@ -107,6 +114,7 @@ class FloatingDock extends StatelessWidget {
               ),
             ),
             Expanded(
+              flex: 2,
               child: _NavTab(
                 label: toolsLabel,
                 icon: Icons.grid_view_outlined,
@@ -154,7 +162,9 @@ class _NavTab extends StatelessWidget {
           constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
           child: Center(
             child: AnimatedOpacity(
-              duration: reduceMotion ? Duration.zero : const Duration(milliseconds: 140),
+              duration: reduceMotion
+                  ? Duration.zero
+                  : const Duration(milliseconds: 140),
               opacity: 1.0,
               child: Column(
                 mainAxisSize: MainAxisSize.min,

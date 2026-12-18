@@ -9,7 +9,7 @@ import '../onboarding.dart'
     show appTheme, freshLook, langKey, lookKey, themeKey;
 import '../pdf_builder.dart' show loadPdfDefaults;
 import '../store.dart';
-import 'brand_mark.dart';
+import 'printer_splash.dart';
 import 'tokens.dart';
 
 /// Root host that renders the branded initialization screen immediately
@@ -55,7 +55,7 @@ class _StartupHostState extends State<StartupHost> {
       await Future.wait([
         initFuture,
         if (!isTestEnv && !reduceMotion)
-          Future<void>.delayed(const Duration(milliseconds: 1150)),
+          Future<void>.delayed(const Duration(milliseconds: 3000)),
       ]);
 
       final savedLang = prefs.getString(langKey);
@@ -139,135 +139,10 @@ class _AppWithPrefs extends StatelessWidget {
   Widget build(BuildContext context) => HarekrishnApp(prefs: prefs);
 }
 
-/// Branded initialization screen matching the native Light (`#FAFAFD`) and
-/// Dark (`#16171C`) launch themes: centered ScanFam mark, "ScanFam" wordmark,
-/// "Scan. Edit. Share.", and thin animated indigo progress bar.
-class StartupSplashScreen extends StatefulWidget {
+/// Start screen shown while the app opens: the logo page comes out of a printer.
+class StartupSplashScreen extends StatelessWidget {
   const StartupSplashScreen({super.key});
 
   @override
-  State<StartupSplashScreen> createState() => _StartupSplashScreenState();
-}
-
-class _StartupSplashScreenState extends State<StartupSplashScreen>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 380),
-  );
-
-  @override
-  void initState() {
-    super.initState();
-    _ctrl.forward();
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final isDark = MediaQuery.platformBrightnessOf(context) == Brightness.dark;
-    final size = MediaQuery.sizeOf(context);
-    final isShortLandscape = size.height < 480;
-    const logo = BrandMark(size: 100);
-
-    final bgColor = isDark ? const Color(0xFF16171C) : const Color(0xFFFAFAFD);
-    final titleColor = isDark ? const Color(0xFFF4F6FC) : const Color(0xFF151522);
-    final taglineColor = isDark ? const Color(0xFF949CB0) : const Color(0xFF64657A);
-    final trackBg = isDark ? const Color(0xFF252734) : const Color(0xFFEFEEFF);
-    final trackFg = isDark ? const Color(0xFF6366F1) : const Color(0xFF4338E0);
-
-    final animatedLogo = reduce
-        ? logo
-        : FadeTransition(
-            opacity: CurvedAnimation(parent: _ctrl, curve: Curves.easeOut),
-            child: ScaleTransition(
-              scale: Tween<double>(begin: 0.94, end: 1.0).animate(
-                CurvedAnimation(parent: _ctrl, curve: Curves.easeOutCubic),
-              ),
-              child: logo,
-            ),
-          );
-
-    return Scaffold(
-      backgroundColor: bgColor,
-      body: SizedBox.expand(
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: Center(
-                child: SafeArea(
-                  left: false,
-                  right: false,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        animatedLogo,
-                        const SizedBox(height: 18),
-                        Text(
-                          appBrandWorkingName,
-                          textAlign: TextAlign.center,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: titleColor,
-                            fontSize: 30,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: -0.5,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Scan. Edit. Share.',
-                          textAlign: TextAlign.center,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: taglineColor,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: SafeArea(
-                top: false,
-                left: false,
-                right: false,
-                minimum: EdgeInsets.only(bottom: isShortLandscape ? 20 : 36),
-                child: Center(
-                  child: SizedBox(
-                    width: 120,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(999),
-                      child: LinearProgressIndicator(
-                        minHeight: 3,
-                        backgroundColor: trackBg,
-                        valueColor: AlwaysStoppedAnimation<Color>(trackFg),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => const PrinterSplash();
 }
