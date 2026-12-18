@@ -39,7 +39,7 @@ import 'tools/tool_registry.dart';
 import 'translate_page.dart';
 import 'viewer_page.dart';
 
-const appTitle = 'Scantra';
+const appTitle = 'ScanFam';
 
 class LibraryPage extends StatefulWidget {
   const LibraryPage({super.key, this.initialAction});
@@ -55,7 +55,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
   final Set<String> _picked = {};
   List<ScanDoc> _docs = [];
   List<String> _quickToolIds = List.of(defaultQuickToolIds);
-  int _tab = 0; // 0 Home, 1 Files
+  int _tab = 0; // 0 Home, 1 Files, 2 Tools
   bool _homeGridView = false;
   final _searchFocus = FocusNode();
   DateTime? _lastBackAt;
@@ -72,7 +72,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       if (mounted) {
         setState(() {
           _homeGridView = grid;
-          _tab = savedTab.clamp(0, 1);
+          _tab = savedTab.clamp(0, 2);
         });
       }
     });
@@ -129,9 +129,13 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
 
   void _selectTab(int idx, {bool focusSearch = false}) {
     _lastBackAt = null;
-    final nextTab = idx.clamp(0, 1);
+    final nextTab = idx.clamp(0, 2);
     setState(() {
       _tab = nextTab;
+      if (nextTab != 1) {
+        _folder = '';
+        _picked.clear();
+      }
       _refresh();
     });
     SharedPreferences.getInstance().then(
@@ -531,12 +535,160 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     ],
   );
 
-  Future<ScanDoc?> _pickDocument() async {
-    final pool = Store.all();
-    if (pool.isEmpty) {
-      _msg(t('noDocs'));
+  /// Lets the user pick one PDF or picture from the device and saves it in My Files,
+  /// so every tool can work on it like on a document the app made itself.
+  Future<ScanDoc?> _importDeviceDoc() async {
+    final files = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png'],
+    );
+    if (files.isEmpty || !mounted) return null;
+    final f = files.first;
+    final path = f.path;
+    if (path == null) {
+      _msg('Could not read ${f.name}');
       return null;
     }
+    try {
+      final pageBytes = path.toLowerCase().endsWith('.pdf')
+          ? await pdfToPages(context, path)
+          : [await normalizeImage(await File(path).readAsBytes())];
+      if (pageBytes.isEmpty) return null;
+      return await Store.save(
+        name: f.name.replaceFirst(RegExp(r'\.[A-Za-z]+$'), ''),
+        folder: '',
+        pages: [for (final b in pageBytes) PageSave(b)],
+      );
+    } catch (e) {
+      if (mounted) _msg('Could not open ${f.name}: $e');
+      return null;
+    }
+  }
+
+  /// Merges PDFs picked from the device into one new document.
+  Future<void> _mergeFromDevice() async {
+    final files = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['pdf'],
+    );
+    if (files.isEmpty || !mounted) return;
+    if (files.length < 2) {
+      _msg('Pick two or more PDFs to merge');
+      return;
+    }
+    try {
+      final pages = <PageSave>[];
+      for (final f in files) {
+        final path = f.path;
+        if (path == null) throw StateError('Could not read ${f.name}');
+        if (!mounted) return;
+        for (final b in await pdfToPages(context, path)) {
+          pages.add(PageSave(b));
+        }
+      }
+      await Store.save(
+        name: 'Merged ${files.length} documents',
+        folder: '',
+        pages: pages,
+      );
+      if (mounted) {
+        _refresh();
+        _msg('Merged ${files.length} PDFs into My Files');
+      }
+    } catch (e) {
+      if (mounted) _msg('Could not merge: $e');
+    }
+  }
+
+  void _openMergeSourceSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: Icon(
+                Icons.folder_outlined,
+                color: AppTokens.of(ctx).primary,
+              ),
+              title: Text(t('myFiles'), style: AppType.toolTitle(ctx)),
+              onTap: () async {
+                Navigator.pop(ctx);
+                await _openFolderPage('');
+                if (mounted) _msg(t('mergeHint'));
+              },
+            ),
+            ListTile(
+              leading: Icon(
+                Icons.smartphone_outlined,
+                color: AppTokens.of(ctx).primary,
+              ),
+              title: Text(t('chooseFromDevice'), style: AppType.toolTitle(ctx)),
+              onTap: () {
+                Navigator.pop(ctx);
+                _mergeFromDevice();
+              },
+            ),
+            const SizedBox(height: AppSpace.s8),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _openPhotosSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: Icon(
+                Icons.camera_alt_outlined,
+                color: AppTokens.of(ctx).primary,
+              ),
+              title: Text(t('camera'), style: AppType.toolTitle(ctx)),
+              onTap: () {
+                Navigator.pop(ctx);
+                _takePhoto();
+              },
+            ),
+            ListTile(
+              leading: Icon(
+                Icons.photo_library_outlined,
+                color: AppTokens.of(ctx).primary,
+              ),
+              title: Text(t('fromGallery'), style: AppType.toolTitle(ctx)),
+              onTap: () {
+                Navigator.pop(ctx);
+                _fromGallery();
+              },
+            ),
+            ListTile(
+              leading: Icon(
+                Icons.folder_open_outlined,
+                color: AppTokens.of(ctx).primary,
+              ),
+              title: Text(t('openFileTitle'), style: AppType.toolTitle(ctx)),
+              subtitle: Text(t('importFileSub'), style: AppType.metadata(ctx)),
+              onTap: () {
+                Navigator.pop(ctx);
+                _fromFiles();
+              },
+            ),
+            const SizedBox(height: AppSpace.s8),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<ScanDoc?> _pickDocument() async {
+    final pool = Store.all();
     final chosen = await showModalBottomSheet<ScanDoc>(
       context: context,
       showDragHandle: true,
@@ -548,6 +700,19 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
               padding: const EdgeInsets.all(AppSpace.s16),
               child: Text(t('chooseDoc'), style: AppType.section(ctx)),
             ),
+            ListTile(
+              leading: Icon(
+                Icons.smartphone_outlined,
+                color: AppTokens.of(ctx).primary,
+              ),
+              title: Text(t('chooseFromDevice')),
+              onTap: () async {
+                final nav = Navigator.of(ctx);
+                final d = await _importDeviceDoc();
+                if (nav.mounted) nav.pop(d);
+              },
+            ),
+            if (pool.isNotEmpty) const Divider(height: 1),
             for (final d in pool)
               ListTile(
                 leading: Icon(
@@ -601,7 +766,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
                 color: AppTokens.of(ctx).primary,
               ),
               title: Text(t('openFileTitle')),
-              subtitle: const Text('Pick a PDF from device storage'),
+              subtitle: Text(t('chooseFromDevice')),
               onTap: () => Navigator.pop(ctx, '__external__'),
             ),
             if (pool.isNotEmpty) const Divider(height: 1),
@@ -668,7 +833,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
         await _scanIdCard();
       case 'import_photos':
       case 'images_to_pdf':
-        await _fromGallery();
+        _openPhotosSheet();
       case 'open_file':
         await _fromFiles();
       case 'scan_qr':
@@ -698,8 +863,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       case 'app_lock':
         _openSettings();
       case 'merge_pdfs':
-        await _openFolderPage('');
-        if (mounted) _msg(t('mergeHint'));
+        _openMergeSourceSheet();
       case 'split_pdf':
         final src = await _pickPdfSource();
         if (src == null || !mounted) return;
@@ -780,6 +944,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       case 'crop':
       case 'rotate':
       case 'enhance':
+      case 'doodle':
       case 'add_text':
       case 'edit_text':
       case 'highlight':
@@ -791,6 +956,8 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
         if (d == null || !mounted) return;
         final toolArg = switch (tool.id) {
           'sign_pdf' => 'sign',
+          'doodle' => 'sign',
+          'highlight' => 'highlight',
           'add_text' => 'text',
           'edit_text' => 'edittext',
           'mask_details' => 'mask',
@@ -844,6 +1011,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       case 'export_png':
       case 'save_text':
       case 'protect_pdf':
+      case 'lock_pdf':
         final d = await _pickDocument();
         if (d == null || !mounted) return;
         final fmt = switch (tool.id) {
@@ -851,7 +1019,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
           'export_jpg' => ExportFormat.jpg,
           'export_png' => ExportFormat.png,
           'save_text' => ExportFormat.txt,
-          _ => ExportFormat.pdf,
+          _ => ExportFormat.pdf, // lock_pdf: the export sheet has the password switch
         };
         try {
           await exportDialog(context, d, format: fmt);
@@ -1118,6 +1286,17 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
           children: [
             ListTile(
               leading: Icon(
+                Icons.camera_alt_outlined,
+                color: AppTokens.of(ctx).primary,
+              ),
+              title: Text(t('camera'), style: AppType.toolTitle(ctx)),
+              onTap: () {
+                Navigator.pop(ctx);
+                _takePhoto();
+              },
+            ),
+            ListTile(
+              leading: Icon(
                 Icons.photo_library_outlined,
                 color: AppTokens.of(ctx).primary,
               ),
@@ -1157,7 +1336,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     final clearance = isTablet ? AppSpace.s24 : floatingDockClearance(context);
     final allDocs = Store.all();
-    final tabIndex = _tab == 1 ? 1 : 0;
+    final tabIndex = _tab.clamp(0, 2);
 
     final body = switch (tabIndex) {
       0 => HomeScreen(
@@ -1174,12 +1353,45 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
         onImport: _openImportSheet,
         onOpenSearch: _openSearch,
         onOpenSettings: _openSettings,
-        onOpenTools: () => _selectTab(1),
+        onOpenTools: () => _selectTab(2),
         onOpenFolder: _openFolderPage,
         onRunTool: _runTool,
         onToggleFavourite: _toggleFavourite,
         onOpenDoc: (d) => _openDoc(d),
         docMenuBuilder: _docMenuBuilder,
+      ),
+      1 => FilesScreen(
+        folder: _folder,
+        docs: _docs,
+        pickedIds: _picked,
+        bottomClearance: clearance,
+        onSelectFolder: (f) async {
+          if (f == Store.safeFolder) {
+            final problem = await deviceAuth(t('safeOpen'));
+            if (problem != null) {
+              if (mounted) _msg(problem);
+              return;
+            }
+          }
+          setState(() {
+            _folder = f;
+            _picked.clear();
+            _docs = Store.list(_folder);
+          });
+        },
+        onNewFolder: _newFolder,
+        onOpenDoc: (d) => _openDoc(d),
+        onTogglePick: (d) => setState(() {
+          _picked.contains(d.id) ? _picked.remove(d.id) : _picked.add(d.id);
+        }),
+        onClearPicked: () => setState(_picked.clear),
+        onMergePicked: _mergeDocs,
+        onToggleFavourite: _toggleFavourite,
+        docMenuBuilder: _docMenuBuilder,
+        onScan: _scan,
+        onImportFiles: _openImportSheet,
+        onOpenSearch: _openSearch,
+        onOpenSettings: _openSettings,
       ),
       _ => ToolsScreen(
         quickToolIds: _quickToolIds,
@@ -1258,6 +1470,11 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
                     ),
                     destinations: [
                       NavigationRailDestination(
+                        icon: const Icon(Icons.home_outlined),
+                        selectedIcon: const Icon(Icons.home_rounded),
+                        label: Text(t('home')),
+                      ),
+                      NavigationRailDestination(
                         icon: const Icon(Icons.folder_outlined),
                         selectedIcon: const Icon(Icons.folder_rounded),
                         label: Text(t('files')),
@@ -1291,6 +1508,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
                         currentIndex: tabIndex,
                         onSelect: _selectTab,
                         onCreate: _scan,
+                        homeLabel: t('home'),
                         filesLabel: t('files'),
                         toolsLabel: t('tools'),
                         cameraLabel: t('camera'),

@@ -1,8 +1,11 @@
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter/painting.dart' show Rect;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
+
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'pdf_crypto.dart';
 
@@ -40,6 +43,33 @@ const _a4Height = 842.0; // A4 height in points
 enum PdfPageSizeMode { fit, a4 }
 
 enum PdfMarginMode { none, standard }
+
+/// Page size and margin used for every new PDF unless the user changes them while saving.
+final ValueNotifier<PdfPageSizeMode> defaultPageSize = ValueNotifier(
+  PdfPageSizeMode.fit,
+);
+final ValueNotifier<PdfMarginMode> defaultMargin = ValueNotifier(
+  PdfMarginMode.none,
+);
+const _pageSizeKey = 'pdf_default_page_size';
+const _marginKey = 'pdf_default_margin';
+
+void loadPdfDefaults(SharedPreferences prefs) {
+  defaultPageSize.value =
+      PdfPageSizeMode.values.asNameMap()[prefs.getString(_pageSizeKey)] ??
+      PdfPageSizeMode.fit;
+  defaultMargin.value =
+      PdfMarginMode.values.asNameMap()[prefs.getString(_marginKey)] ??
+      PdfMarginMode.none;
+}
+
+Future<void> savePdfDefaults(PdfPageSizeMode size, PdfMarginMode margin) async {
+  defaultPageSize.value = size;
+  defaultMargin.value = margin;
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.setString(_pageSizeKey, size.name);
+  await prefs.setString(_marginKey, margin.name);
+}
 
 /// One PDF page per image. With [ocr], adds an invisible text layer so the
 /// PDF is searchable and the text can be selected. With [password], the PDF

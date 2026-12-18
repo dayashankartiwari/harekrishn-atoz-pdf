@@ -5,9 +5,10 @@ import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
 
 import 'doc_detect.dart';
+import 'smart_scan.dart';
 import 'ocr.dart' show readImageDimensions;
 
-enum PageFilter { original, magic, grayscale, blackWhite, clean }
+enum PageFilter { original, magic, grayscale, blackWhite, clean, smart }
 
 /// Keeps the picture exactly as it is. Only a photo that carries a "turn me"
 /// tag is turned and saved again, at the highest JPEG quality. Never resized.
@@ -181,6 +182,11 @@ Uint8List _filter((Uint8List, PageFilter) a) {
       _sharpen(px, w, h);
     case PageFilter.blackWhite:
       _adaptiveBlackWhite(px, w, h);
+    case PageFilter.smart:
+      final e = autoEnhance(
+        img.Image.fromBytes(width: w, height: h, bytes: px.buffer, numChannels: 3),
+      );
+      px.setAll(0, e.getBytes(order: img.ChannelOrder.rgb));
   }
   return img.encodeJpg(
     img.Image.fromBytes(width: w, height: h, bytes: px.buffer, numChannels: 3),

@@ -120,7 +120,11 @@ class EditPage extends StatefulWidget {
     this.folder = '',
     this.startTool = '',
     this.cleanLook = false,
+    this.initialName,
   });
+
+  /// Name suggested by the smart scanner for a new document.
+  final String? initialName;
 
   /// New photos start with the Clean filter (white, even paper). One tap on Original undoes it.
   final bool cleanLook;
@@ -202,7 +206,10 @@ class _EditPageState extends State<EditPage> {
     super.initState();
     final d = widget.doc;
     _name = TextEditingController(
-      text: d?.name ?? 'Scan ${DateTime.now().toString().substring(0, 16)}',
+      text:
+          d?.name ??
+          widget.initialName ??
+          'Scan ${DateTime.now().toString().substring(0, 16)}',
     );
     loadOcrScript().then((v) => mounted ? setState(() => _script = v) : null);
     if (widget.preloaded.isNotEmpty) {
@@ -267,6 +274,8 @@ class _EditPageState extends State<EditPage> {
         _watermark();
       case 'rotate':
         _rotate();
+      case 'highlight':
+        _highlight();
       case 'crop':
         _cropPage();
       case 'edittext':
@@ -1979,8 +1988,18 @@ class _EditPageState extends State<EditPage> {
                   ),
                   Expanded(
                     child: _barAction(
+                      Icons.rotate_left_rounded,
+                      t('rotateLeft'),
+                      () {
+                        _pushUndo();
+                        _rotate(3);
+                      },
+                    ),
+                  ),
+                  Expanded(
+                    child: _barAction(
                       Icons.rotate_right_rounded,
-                      t('rotateShort'),
+                      t('rotateRight'),
                       () {
                         _pushUndo();
                         _rotate();
@@ -2019,6 +2038,7 @@ class _EditPageState extends State<EditPage> {
       PageFilter.grayscale: t('pGray'),
       PageFilter.blackWhite: t('filterBW'),
       PageFilter.clean: t('filterClean'),
+      PageFilter.smart: t('filterAuto'),
     };
 
     return SafeArea(
@@ -2309,8 +2329,18 @@ class _EditPageState extends State<EditPage> {
                 ),
                 Expanded(
                   child: _barAction(
+                    Icons.rotate_left_rounded,
+                    t('rotateLeft'),
+                    () {
+                      _pushUndo();
+                      _rotate(3);
+                    },
+                  ),
+                ),
+                Expanded(
+                  child: _barAction(
                     Icons.rotate_right_rounded,
-                    t('rotateShort'),
+                    t('rotateRight'),
                     () {
                       _pushUndo();
                       _rotate();

@@ -504,4 +504,12 @@ const _s = <String, String>{
   'recommendedQuality': 'Recommended|अनुशंसित|शिफारस केलेले|ભલામણ કરેલ|প্রস্তাবিত|பரிந்துரைக்கப்பட்டது|సిఫార్సు చేయబడినది|Recomendado|Recommandé|Empfohlen|Recomendado|موصى به|Disarankan|Рекомендуемое|推荐|おすすめ',
   'smallQuality': 'Small|छोटा|लहान|નાનું|ছোট|சிறிய|చిన్న|Pequeño|Petite taille|Klein|Pequeno|صغير|Kecil|Малый|较小|小',
   'customSize': 'Custom|कस्टम|कस्टम|કસ્ટમ|কাস্টম|தனிப்பயன்|కస్టమ్|Personalizado|Personnalisé|Benutzerdefiniert|Personalizado|مخصص|Kustom|Другой|自定义|カスタム',
+  'chooseFromDevice': 'Choose from device',
+  'filterAuto': 'Auto',
+  'kindIdCard': 'ID card',
+  'kindReceipt': 'Receipt',
+  'kindWhiteboard': 'Whiteboard',
+  'kindPage': 'Document',
+  'blurWarn': 'Looks blurry. Retake for a sharper scan.',
+  'dupWarn': 'Looks the same as another page.',
 };

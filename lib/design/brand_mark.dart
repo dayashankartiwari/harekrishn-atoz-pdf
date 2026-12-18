@@ -1,7 +1,7 @@
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Scantra folded-S scanner brand mark.
+/// ScanFam page, heart and scan-line brand mark.
 class BrandMark extends StatelessWidget {
   const BrandMark({
     super.key,
@@ -17,7 +17,7 @@ class BrandMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final svg = SvgPicture.asset(
-      framed ? 'assets/brand/scantra_logo.svg' : 'assets/brand/scantra_logo_fg.svg',
+      framed ? 'assets/brand/scanfam_logo.svg' : 'assets/brand/scanfam_logo_fg.svg',
       width: size,
       height: size,
       fit: BoxFit.contain,

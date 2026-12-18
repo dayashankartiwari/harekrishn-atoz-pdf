@@ -268,8 +268,8 @@ class Store {
     required List<PageSave> pages,
     List<OcrPage>? ocr,
     String text = '',
-    PdfPageSizeMode pageSize = PdfPageSizeMode.fit,
-    PdfMarginMode marginMode = PdfMarginMode.none,
+    PdfPageSizeMode? pageSize,
+    PdfMarginMode? marginMode,
     String? password,
     Uint8List? rawPdfBytes,
     String? sourceKind,
@@ -325,8 +325,8 @@ class Store {
             [for (final p in pages) p.finalJpg],
             ocr: ocr,
             password: password,
-            pageSize: pageSize,
-            marginMode: marginMode,
+            pageSize: pageSize ?? defaultPageSize.value,
+            marginMode: marginMode ?? defaultMargin.value,
           );
       final stagedPdf = File('${stagingDir.path}/doc.pdf');
       await stagedPdf.writeAsBytes(pdfBytes, flush: true);

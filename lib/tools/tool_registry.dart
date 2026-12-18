@@ -30,7 +30,7 @@ enum ToolSourceType {
   cameraOrPicker,
 }
 
-/// Single source of truth for Scantra V2 tools across My Files, Tools, Search, and Doc Actions.
+/// Single source of truth for ScanFam V2 tools across My Files, Tools, Search, and Doc Actions.
 @immutable
 class ToolSpec {
   const ToolSpec({

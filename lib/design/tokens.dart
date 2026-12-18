@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const reducedEffectsKey = 'reduced_effects';
-const appBrandWorkingName = 'Scantra';
+const appBrandWorkingName = 'ScanFam';
 
 /// User preference to disable live blurs and non-essential motion.
 final ValueNotifier<bool> reducedEffects = ValueNotifier(false);

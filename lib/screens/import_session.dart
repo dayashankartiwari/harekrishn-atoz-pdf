@@ -9,6 +9,9 @@ import '../doc_detect.dart';
 import '../edit_page.dart';
 import '../imaging.dart';
 import '../l10n.dart';
+import '../onboarding.dart' show freshLook;
+import '../smart_prepare.dart';
+import '../smart_scan.dart';
 import '../store.dart';
 import 'multi_page_review.dart';
 
@@ -326,6 +329,8 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
 
     try {
       final prepared = <PreparedEditorPage>[];
+      final infos = <SmartInfo>[];
+      final smartDone = <int>{};
 
       for (var i = 0; i < total; i++) {
         if (_disposed || !mounted) return;
@@ -333,10 +338,25 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
         await _ensurePreview(i);
         var preview = _previews[i]!;
         final q = _chosenQuads[i];
-        if (q != null && !q.isFull) {
+        Uint8List? smartBase;
+        var f = _filters[i];
+        if (freshLook.value) {
+          // Smart scan: crop at full size, remove fingers, straighten, turn upright, inspect.
+          var full = _rawImages[i] ?? await File(_paths[i]!).readAsBytes();
+          full = await normalizeImage(full);
+          if (_turns[i] % 4 != 0) full = await rotateTurns(full, _turns[i] % 4);
+          if (q != null && !q.isFull) full = await cropToQuad(full, q);
+          final (done, info) = await smartPrepare(full);
+          smartBase = done;
+          preview = await makePreview(done);
+          infos.add(info);
+          smartDone.add(i);
+          if (f == PageFilter.original) {
+            f = info.kind == DocKind.idCard ? PageFilter.smart : PageFilter.clean;
+          }
+        } else if (q != null && !q.isFull) {
           preview = await cropToQuad(preview, q);
         }
-        final f = _filters[i];
         final b = _brightness[i];
         final c = _contrast[i];
         final shown = await applyFilterAndAdjust(preview, f, brightness: b, contrast: c);
@@ -348,20 +368,41 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
           id: _ids[i],
           title: _titles[i],
           sourcePath: _paths[i],
-          base: _rawImages[i] ?? Uint8List(0),
+          base: smartBase ?? _rawImages[i] ?? Uint8List(0),
           preview: preview,
           shown: shown,
           aspect: aspect,
           filter: f,
-          cropQuad: q,
+          cropQuad: smartBase != null ? null : q,
           brightness: b,
           contrast: c,
-          turns: _turns[i],
+          turns: smartBase != null ? 0 : _turns[i],
         ));
       }
 
       if (_disposed || !mounted) return;
 
+      final warnings = <String>[];
+      for (var i = 0; i < infos.length; i++) {
+        if (infos[i].blurry) warnings.add('${i + 1}: ${t('blurWarn')}');
+        for (var j = 0; j < i; j++) {
+          if (hashDistance(infos[i].hash, infos[j].hash) <= duplicateBits) {
+            warnings.add('${i + 1}: ${t('dupWarn')}');
+            break;
+          }
+        }
+      }
+      if (warnings.isNotEmpty) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(warnings.take(3).join('\n')),
+              duration: const Duration(seconds: 5),
+            ),
+          );
+      }
+      final suggested = infos.isNotEmpty ? suggestName(infos.first) : null;
       if (widget.returnPreparedOnly) {
         Navigator.pop(context, prepared);
         return;
@@ -378,6 +419,7 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
             pageBuilder: (_, _, _) => MultiPageReviewScreen(
               initialPages: prepared,
               folder: widget.folder,
+              initialName: suggested,
             ),
             transitionsBuilder: (_, anim, _, child) => FadeTransition(opacity: anim, child: child),
           ),
@@ -396,6 +438,7 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
             initialIndex: initialIndex,
             folder: widget.folder,
             cleanLook: false,
+            initialName: suggested,
             filtersLanding: true,
             returnToCropOnBack: !widget.skipCrop,
             proceedToReviewOnDone: prepared.length > 1 || widget.openReview,
@@ -410,7 +453,7 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
           _filters[i] = res[i].filter;
           _brightness[i] = res[i].brightness;
           _contrast[i] = res[i].contrast;
-          _chosenQuads[i] = res[i].cropQuad;
+          if (!smartDone.contains(i)) _chosenQuads[i] = res[i].cropQuad;
         }
         setState(() => _phase = _SessionPhase.cropping);
       } else if (ModalRoute.of(context)?.isCurrent == true) {

@@ -7,6 +7,7 @@ import '../l10n.dart';
 import '../main.dart' show HarekrishnApp;
 import '../onboarding.dart'
     show appTheme, freshLook, langKey, lookKey, themeKey;
+import '../pdf_builder.dart' show loadPdfDefaults;
 import '../store.dart';
 import 'brand_mark.dart';
 import 'tokens.dart';
@@ -66,6 +67,7 @@ class _StartupHostState extends State<StartupHost> {
       }
       freshLook.value = prefs.getBool(lookKey) ?? true;
       reducedEffects.value = prefs.getBool(reducedEffectsKey) ?? false;
+      loadPdfDefaults(prefs);
       appTheme.value =
           ThemeMode.values.asNameMap()[prefs.getString(themeKey)] ??
           ThemeMode.dark;
@@ -138,7 +140,7 @@ class _AppWithPrefs extends StatelessWidget {
 }
 
 /// Branded initialization screen matching the native Light (`#FAFAFD`) and
-/// Dark (`#16171C`) launch themes: centered Scantra mark, "Scantra" wordmark,
+/// Dark (`#16171C`) launch themes: centered ScanFam mark, "ScanFam" wordmark,
 /// "Scan. Edit. Share.", and thin animated indigo progress bar.
 class StartupSplashScreen extends StatefulWidget {
   const StartupSplashScreen({super.key});

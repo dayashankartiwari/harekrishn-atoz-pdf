@@ -6,6 +6,7 @@ import '../l10n.dart';
 import '../lock.dart';
 import '../ocr.dart';
 import '../onboarding.dart';
+import '../pdf_builder.dart';
 import '../tools/tool_guide.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -30,6 +31,72 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   OcrScript _ocrScript = OcrScript.latin;
+
+  void _editPdfDefaults() {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpace.s16,
+            0,
+            AppSpace.s16,
+            AppSpace.s16,
+          ),
+          child: ValueListenableBuilder<PdfPageSizeMode>(
+            valueListenable: defaultPageSize,
+            builder: (_, size, _) => ValueListenableBuilder<PdfMarginMode>(
+              valueListenable: defaultMargin,
+              builder: (_, margin, _) => Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(t('pdfDefaultsLabel'), style: AppType.section(ctx)),
+                  const SizedBox(height: AppSpace.s12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: SegmentedButton<PdfPageSizeMode>(
+                      segments: [
+                        ButtonSegment(
+                          value: PdfPageSizeMode.fit,
+                          label: Text(t('fitPage')),
+                        ),
+                        const ButtonSegment(
+                          value: PdfPageSizeMode.a4,
+                          label: Text('A4'),
+                        ),
+                      ],
+                      selected: {size},
+                      onSelectionChanged: (v) => savePdfDefaults(v.first, margin),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpace.s12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: SegmentedButton<PdfMarginMode>(
+                      segments: [
+                        ButtonSegment(
+                          value: PdfMarginMode.none,
+                          label: Text(t('noMargins')),
+                        ),
+                        ButtonSegment(
+                          value: PdfMarginMode.standard,
+                          label: Text(t('standardMargins')),
+                        ),
+                      ],
+                      selected: {margin},
+                      onSelectionChanged: (v) => savePdfDefaults(size, v.first),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   void initState() {
@@ -213,10 +280,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 t('recommendedQuality'),
                 style: AppType.toolTitle(context),
               ),
-              subtitle: Text(
-                '${t('fitPage')} · ${t('noMargins')}',
-                style: AppType.metadata(context),
+              subtitle: ValueListenableBuilder<PdfPageSizeMode>(
+                valueListenable: defaultPageSize,
+                builder: (_, size, _) => ValueListenableBuilder<PdfMarginMode>(
+                  valueListenable: defaultMargin,
+                  builder: (_, margin, _) => Text(
+                    '${size == PdfPageSizeMode.fit ? t('fitPage') : 'A4'} · '
+                    '${margin == PdfMarginMode.none ? t('noMargins') : t('standardMargins')}',
+                    style: AppType.metadata(context),
+                  ),
+                ),
               ),
+              trailing: Icon(
+                Icons.chevron_right_rounded,
+                color: tk.textSupporting,
+              ),
+              onTap: _editPdfDefaults,
             ),
           ),
           const SizedBox(height: AppSpace.s20),
@@ -325,7 +404,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               title: const Text(appBrandWorkingName),
               subtitle: Text(
-                'v1.0.12 · Offline PDF & Scanner',
+                'v1.1.0 · Offline PDF & Scanner',
                 style: AppType.metadata(context),
               ),
             ),

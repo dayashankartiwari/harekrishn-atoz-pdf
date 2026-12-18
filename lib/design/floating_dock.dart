@@ -3,22 +3,24 @@ import 'package:material_ui/material_ui.dart';
 
 import 'tokens.dart';
 
-/// V2 integrated full-width bottom navigation bar: Files · Camera · Tools.
+/// Full-width bottom navigation bar: Home · Files · Camera · Tools.
 class FloatingDock extends StatelessWidget {
   const FloatingDock({
     super.key,
     required this.currentIndex,
     required this.onSelect,
     required this.onCreate,
+    required this.homeLabel,
     required this.filesLabel,
     required this.toolsLabel,
     required this.cameraLabel,
   });
 
-  /// Tab index among [0: Files, 1: Tools].
+  /// Tab index among [0: Home, 1: Files, 2: Tools].
   final int currentIndex;
   final ValueChanged<int> onSelect;
   final VoidCallback onCreate;
+  final String homeLabel;
   final String filesLabel;
   final String toolsLabel;
   final String cameraLabel;
@@ -43,13 +45,25 @@ class FloatingDock extends StatelessWidget {
           children: [
             Expanded(
               child: _NavTab(
-                label: filesLabel,
-                icon: Icons.folder_outlined,
+                label: homeLabel,
+                icon: Icons.home_outlined,
                 active: currentIndex == 0,
                 reduceMotion: reduceMotion,
                 onTap: () {
                   HapticFeedback.selectionClick();
                   onSelect(0);
+                },
+              ),
+            ),
+            Expanded(
+              child: _NavTab(
+                label: filesLabel,
+                icon: Icons.folder_outlined,
+                active: currentIndex == 1,
+                reduceMotion: reduceMotion,
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  onSelect(1);
                 },
               ),
             ),
@@ -96,11 +110,11 @@ class FloatingDock extends StatelessWidget {
               child: _NavTab(
                 label: toolsLabel,
                 icon: Icons.grid_view_outlined,
-                active: currentIndex == 1,
+                active: currentIndex == 2,
                 reduceMotion: reduceMotion,
                 onTap: () {
                   HapticFeedback.selectionClick();
-                  onSelect(1);
+                  onSelect(2);
                 },
               ),
             ),

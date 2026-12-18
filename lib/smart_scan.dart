@@ -1,0 +1,330 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:image/image.dart' as img;
+
+/// Pure Dart page analysis and clean-up used by the smart scanner. No Flutter imports, so it
+/// runs in an isolate and can be tested on a desktop.
+
+enum DocKind { idCard, receipt, whiteboard, page }
+
+img.Image _smallGray(img.Image im, int maxSide) {
+  final scale = maxSide / math.max(im.width, im.height);
+  final small = scale >= 1
+      ? im.clone()
+      : img.copyResize(
+          im,
+          width: (im.width * scale).round().clamp(1, im.width),
+          height: (im.height * scale).round().clamp(1, im.height),
+          interpolation: img.Interpolation.average,
+        );
+  return img.grayscale(small);
+}
+
+/// Variance of the Laplacian on a 480 px copy. Sharp text pages score high, blurry ones low.
+double blurScore(img.Image im) {
+  final g = _smallGray(im, 480);
+  final w = g.width, h = g.height;
+  if (w < 3 || h < 3) return 1000;
+  double sum = 0, sumSq = 0;
+  var n = 0;
+  for (var y = 1; y < h - 1; y++) {
+    for (var x = 1; x < w - 1; x++) {
+      final c = g.getPixel(x, y).r.toDouble();
+      final l = 4 * c -
+          g.getPixel(x - 1, y).r -
+          g.getPixel(x + 1, y).r -
+          g.getPixel(x, y - 1).r -
+          g.getPixel(x, y + 1).r;
+      sum += l;
+      sumSq += l * l;
+      n++;
+    }
+  }
+  final mean = sum / n;
+  return sumSq / n - mean * mean;
+}
+
+/// Angle in degrees to pass to [rotateSmall] so the text lines become horizontal.
+/// Returns 0 when the page has too little text to tell.
+double skewAngle(img.Image im) {
+  final g = _smallGray(im, 400);
+  final w = g.width, h = g.height;
+  var total = 0.0;
+  for (var y = 0; y < h; y++) {
+    for (var x = 0; x < w; x++) {
+      total += g.getPixel(x, y).r;
+    }
+  }
+  final mean = total / (w * h);
+  final xs = <int>[], ys = <int>[];
+  for (var y = 0; y < h; y++) {
+    for (var x = 0; x < w; x++) {
+      if (g.getPixel(x, y).r < mean - 45) {
+        xs.add(x);
+        ys.add(y);
+      }
+    }
+  }
+  if (xs.length < 300) return 0;
+  final step = math.max(1, xs.length ~/ 25000);
+  double score(double deg) {
+    final a = deg * math.pi / 180;
+    final c = math.cos(a), s = math.sin(a);
+    final bins = List<int>.filled(w + h + 4, 0);
+    final off = w;
+    for (var i = 0; i < xs.length; i += step) {
+      final yy = (ys[i] * c - xs[i] * s).round() + off;
+      if (yy >= 0 && yy < bins.length) bins[yy]++;
+    }
+    var sq = 0.0;
+    for (final b in bins) {
+      sq += b * b;
+    }
+    return sq;
+  }
+
+  var best = 0.0, bestScore = score(0);
+  for (var d = -10.0; d <= 10.0; d += 0.5) {
+    final sc = score(d);
+    if (sc > bestScore) {
+      bestScore = sc;
+      best = d;
+    }
+  }
+  for (var d = best - 0.5; d <= best + 0.5; d += 0.1) {
+    final sc = score(d);
+    if (sc > bestScore) {
+      bestScore = sc;
+      best = d;
+    }
+  }
+  // Only trust a clear peak over the straight position.
+  if (best.abs() < 0.4 || bestScore < score(0) * 1.04) return 0;
+  return -best;
+}
+
+/// Turns the page by a small angle and fills the corners with the paper colour.
+img.Image rotateSmall(img.Image im, double degrees) {
+  if (degrees == 0) return im;
+  final paper = _paperColour(im);
+  final rgba = im.numChannels == 4 ? im : im.convert(numChannels: 4);
+  final turned = img.copyRotate(
+    rgba,
+    angle: degrees,
+    interpolation: img.Interpolation.linear,
+  );
+  final canvas = img.Image(width: turned.width, height: turned.height);
+  img.fill(canvas, color: img.ColorRgb8(paper.$1, paper.$2, paper.$3));
+  img.compositeImage(canvas, turned);
+  final x = ((turned.width - im.width) / 2).round();
+  final y = ((turned.height - im.height) / 2).round();
+  return img.copyCrop(
+    canvas,
+    x: x,
+    y: y,
+    width: im.width,
+    height: im.height,
+  );
+}
+
+/// Median colour of the bright pixels, which is the paper.
+(int, int, int) _paperColour(img.Image im) {
+  final rs = <int>[], gs = <int>[], bs = <int>[];
+  final stepX = math.max(1, im.width ~/ 60), stepY = math.max(1, im.height ~/ 60);
+  for (var y = 0; y < im.height; y += stepY) {
+    for (var x = 0; x < im.width; x += stepX) {
+      final p = im.getPixel(x, y);
+      final l = 0.299 * p.r + 0.587 * p.g + 0.114 * p.b;
+      if (l > 150) {
+        rs.add(p.r.toInt());
+        gs.add(p.g.toInt());
+        bs.add(p.b.toInt());
+      }
+    }
+  }
+  if (rs.isEmpty) return (255, 255, 255);
+  rs.sort();
+  gs.sort();
+  bs.sort();
+  return (rs[rs.length ~/ 2], gs[gs.length ~/ 2], bs[bs.length ~/ 2]);
+}
+
+/// Stretches brightness and contrast to the real ink and paper range, then sharpens a little.
+img.Image autoEnhance(img.Image src) {
+  final im = src.numChannels == 3 ? src.clone() : src.convert(numChannels: 3);
+  final px = im.getBytes(order: img.ChannelOrder.rgb);
+  final hist = List<int>.filled(256, 0);
+  for (var k = 0; k < px.length; k += 3) {
+    hist[(0.299 * px[k] + 0.587 * px[k + 1] + 0.114 * px[k + 2]).round().clamp(0, 255)]++;
+  }
+  final total = px.length ~/ 3;
+  int pct(double p) {
+    var acc = 0;
+    final goal = total * p;
+    for (var v = 0; v < 256; v++) {
+      acc += hist[v];
+      if (acc >= goal) return v;
+    }
+    return 255;
+  }
+
+  final lo = pct(0.01), hi = math.max(pct(0.97), lo + 40);
+  final lut = Uint8List(256);
+  for (var v = 0; v < 256; v++) {
+    final n = ((v - lo) / (hi - lo)).clamp(0.0, 1.0);
+    lut[v] = (255 * math.pow(n, 0.92)).round().clamp(0, 255);
+  }
+  for (var k = 0; k < px.length; k++) {
+    px[k] = lut[px[k]];
+  }
+  final out = img.Image.fromBytes(
+    width: im.width,
+    height: im.height,
+    bytes: px.buffer,
+    numChannels: 3,
+  );
+  return img.convolution(
+    out,
+    filter: [0, -0.4, 0, -0.4, 2.6, -0.4, 0, -0.4, 0],
+    div: 1,
+  );
+}
+
+/// 64 bit fingerprint of how the page looks. Two scans of the same page differ in few bits.
+BigInt pageHash(img.Image im) {
+  final g = img.grayscale(
+    img.copyResize(
+      im,
+      width: 9,
+      height: 8,
+      interpolation: img.Interpolation.average,
+    ),
+  );
+  var bits = BigInt.zero;
+  for (var y = 0; y < 8; y++) {
+    for (var x = 0; x < 8; x++) {
+      bits = (bits << 1) |
+          (g.getPixel(x, y).r > g.getPixel(x + 1, y).r ? BigInt.one : BigInt.zero);
+    }
+  }
+  return bits;
+}
+
+int hashDistance(BigInt a, BigInt b) {
+  var x = a ^ b, n = 0;
+  while (x > BigInt.zero) {
+    if ((x & BigInt.one) == BigInt.one) n++;
+    x >>= 1;
+  }
+  return n;
+}
+
+/// Rough guess of what the page is, from its shape and colour. Used to name and filter it.
+DocKind classify(img.Image im) {
+  final long = math.max(im.width, im.height).toDouble();
+  final short = math.min(im.width, im.height).toDouble();
+  final aspect = long / short;
+  final g = _smallGray(im, 160);
+  final c = img.copyResize(im, width: g.width, height: g.height);
+  double sat = 0, bright = 0, ink = 0;
+  final n = g.width * g.height;
+  for (var y = 0; y < g.height; y++) {
+    for (var x = 0; x < g.width; x++) {
+      final p = c.getPixel(x, y);
+      final mx = math.max(p.r, math.max(p.g, p.b)).toDouble();
+      final mn = math.min(p.r, math.min(p.g, p.b)).toDouble();
+      sat += mx == 0 ? 0 : (mx - mn) / mx;
+      final l = g.getPixel(x, y).r;
+      if (l > 190) bright++;
+      if (l < 110) ink++;
+    }
+  }
+  sat /= n;
+  bright /= n;
+  ink /= n;
+  if (aspect >= 2.0) return DocKind.receipt;
+  if (aspect >= 1.4 && aspect <= 1.75) {
+    if (sat > 0.22) return DocKind.idCard;
+    if (bright > 0.6 && ink < 0.05) return DocKind.whiteboard;
+  }
+  return DocKind.page;
+}
+
+/// Removes fingers that hold the page: skin coloured areas that touch the edge are painted
+/// with the paper colour. Does nothing for ID cards, where skin colour can be real content.
+img.Image removeFingers(img.Image im) {
+  final g = _smallGray(im, 240);
+  final sw = g.width, sh = g.height;
+  final small = img.copyResize(im, width: sw, height: sh);
+  final skin = Uint8List(sw * sh);
+  for (var y = 0; y < sh; y++) {
+    for (var x = 0; x < sw; x++) {
+      final p = small.getPixel(x, y);
+      final r = p.r.toDouble(), gr = p.g.toDouble(), b = p.b.toDouble();
+      final cb = 128 - 0.168736 * r - 0.331264 * gr + 0.5 * b;
+      final cr = 128 + 0.5 * r - 0.418688 * gr - 0.081312 * b;
+      final lum = 0.299 * r + 0.587 * gr + 0.114 * b;
+      if (cb > 77 && cb < 127 && cr > 140 && cr < 173 && lum > 60 && lum < 235) {
+        skin[y * sw + x] = 1;
+      }
+    }
+  }
+  final seen = Uint8List(sw * sh);
+  final mask = Uint8List(sw * sh);
+  var found = false;
+  for (var s = 0; s < skin.length; s++) {
+    if (skin[s] == 0 || seen[s] == 1) continue;
+    final stack = <int>[s];
+    final comp = <int>[];
+    seen[s] = 1;
+    var touches = false;
+    while (stack.isNotEmpty) {
+      final i = stack.removeLast();
+      comp.add(i);
+      final x = i % sw, y = i ~/ sw;
+      if (x == 0 || y == 0 || x == sw - 1 || y == sh - 1) touches = true;
+      for (final j in [
+        if (x > 0) i - 1,
+        if (x < sw - 1) i + 1,
+        if (y > 0) i - sw,
+        if (y < sh - 1) i + sw,
+      ]) {
+        if (skin[j] == 1 && seen[j] == 0) {
+          seen[j] = 1;
+          stack.add(j);
+        }
+      }
+    }
+    final share = comp.length / (sw * sh);
+    if (touches && share >= 0.004 && share <= 0.25) {
+      for (final i in comp) {
+        mask[i] = 1;
+      }
+      found = true;
+    }
+  }
+  if (!found) return im;
+  final paper = _paperColour(im);
+  final out = im.clone();
+  final fx = sw / im.width, fy = sh / im.height;
+  final grow = 3; // small pixels, so the soft edge of the finger goes too
+  for (var y = 0; y < im.height; y++) {
+    final sy = (y * fy).floor().clamp(0, sh - 1);
+    for (var x = 0; x < im.width; x++) {
+      final sx = (x * fx).floor().clamp(0, sw - 1);
+      var hit = false;
+      for (var dy = -grow; dy <= grow && !hit; dy += grow) {
+        for (var dx = -grow; dx <= grow; dx += grow) {
+          final nx = sx + dx, ny = sy + dy;
+          if (nx >= 0 && ny >= 0 && nx < sw && ny < sh && mask[ny * sw + nx] == 1) {
+            hit = true;
+            break;
+          }
+        }
+      }
+      if (hit) out.setPixelRgb(x, y, paper.$1, paper.$2, paper.$3);
+    }
+  }
+  return out;
+}
