@@ -70,7 +70,7 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     if (!_locked) return widget.child;
     return Scaffold(
-      backgroundColor: const Color(0xFF151924),
+      backgroundColor: const Color(0xFF0A1330),
       body: Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -85,7 +85,7 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
               const Icon(
                 Icons.lock_outline_rounded,
                 size: 28,
-                color: Color(0xFF8BB5FF),
+                color: Color(0xFFE6C887),
               ),
               const SizedBox(height: 12),
               if (_error != null)

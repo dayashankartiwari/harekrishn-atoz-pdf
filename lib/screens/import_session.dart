@@ -484,7 +484,7 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
           _SessionPhase.picking => const Scaffold(
               backgroundColor: editorGraphiteCanvas,
               body: Center(
-                child: CircularProgressIndicator(color: Color(0xFF86B5FF)),
+                child: CircularProgressIndicator(color: Color(0xFFE6C887)),
               ),
             ),
           _SessionPhase.cropping => CropView(
@@ -524,7 +524,7 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
                               .replaceAll('{total}', '$_prepTotal'),
                           textAlign: TextAlign.center,
                           style: const TextStyle(
-                            color: Color(0xFFF4F6FA),
+                            color: Color(0xFFF5F1E6),
                             fontSize: 16,
                             fontWeight: FontWeight.w500,
                           ),
@@ -535,8 +535,8 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
                           child: LinearProgressIndicator(
                             value: _prepTotal > 0 ? _prepCurrent / _prepTotal : null,
                             minHeight: 5,
-                            backgroundColor: const Color(0xFF232A36),
-                            valueColor: const AlwaysStoppedAnimation(Color(0xFF86B5FF)),
+                            backgroundColor: const Color(0xFF1B2A5E),
+                            valueColor: const AlwaysStoppedAnimation(Color(0xFFE6C887)),
                           ),
                         ),
                       ],
@@ -558,7 +558,7 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
                       Text(
                         _errorMsg ?? t('couldNotFinish'),
                         textAlign: TextAlign.center,
-                        style: const TextStyle(color: Color(0xFFF4F6FA), fontSize: 15),
+                        style: const TextStyle(color: Color(0xFFF5F1E6), fontSize: 15),
                       ),
                       const SizedBox(height: 20),
                       Row(

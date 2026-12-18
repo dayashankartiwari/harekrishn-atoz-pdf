@@ -1579,9 +1579,9 @@ class _EditPageState extends State<EditPage> {
     return baseDoc;
   }
 
-  static const _surface = Color(0xFF19212D);
-  static const _accent = Color(0xFF86B5FF);
-  static const _fg = Color(0xFFF4F6FA);
+  static const _surface = Color(0xFF14204A);
+  static const _accent = Color(0xFFE6C887);
+  static const _fg = Color(0xFFF5F1E6);
   static const _fgMuted = Color(0xFFB6C0CE);
 
   @override
@@ -2385,8 +2385,8 @@ class _EditPageState extends State<EditPage> {
                   FilledButton(
                     onPressed: () => setState(() => _showAdjust = false),
                     style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF2D7FF9),
-                      foregroundColor: Colors.white,
+                      backgroundColor: const Color(0xFFE6C887),
+                      foregroundColor: const Color(0xFF0A1330),
                       minimumSize: const Size(76, 36),
                       padding: const EdgeInsets.symmetric(horizontal: 14),
                       shape: RoundedRectangleBorder(
@@ -2410,7 +2410,7 @@ class _EditPageState extends State<EditPage> {
                     final thumb = f == PageFilter.original
                         ? p.prev
                         : _filterThumbs['${pageKey}_${f.name}'];
-                    const ringBlue = Color(0xFF2D7FF9);
+                    const ringBlue = Color(0xFFE6C887);
                     return Semantics(
                       selected: selected,
                       button: true,
@@ -2443,7 +2443,7 @@ class _EditPageState extends State<EditPage> {
                                       borderRadius: BorderRadius.circular(8),
                                       child: thumb == null
                                           ? const ColoredBox(
-                                              color: Color(0xFF1F2430),
+                                              color: Color(0xFF14204A),
                                               child: Center(
                                                 child: Icon(
                                                   Icons.auto_awesome_outlined,
@@ -2555,7 +2555,7 @@ class _EditPageState extends State<EditPage> {
     bool active = false,
   }) {
     final color = onTap == null
-        ? const Color(0xFF5A6577)
+        ? const Color(0xFF6B78A8)
         : (active ? _accent : _fg);
     return InkWell(
       onTap: _busy ? null : onTap,

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'design/brand_mark.dart';
+import 'design/tokens.dart';
 import 'l10n.dart';
 import 'library_page.dart';
 import 'onboarding.dart' show LanguageList, welcomedKey;
@@ -96,8 +97,9 @@ class _WelcomeTourState extends State<WelcomeTour> {
       ['Type', 'Sign', 'Highlight'],
       ['PDF', 'JPG', 'TXT'],
     ];
+    final tk = AppTokens.of(context);
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: tk.canvas,
       body: SafeArea(
         child: Column(
           children: [
@@ -107,14 +109,14 @@ class _WelcomeTourState extends State<WelcomeTour> {
                 padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
                 child: TextButton.icon(
                   onPressed: _pickLanguage,
-                  icon: const Icon(
+                  icon: Icon(
                     Icons.translate_rounded,
                     size: 18,
-                    color: Colors.black54,
+                    color: tk.textSupporting,
                   ),
                   label: Text(
                     langs[appLang.value] ?? 'English',
-                    style: const TextStyle(color: Colors.black54),
+                    style: TextStyle(color: tk.textSupporting),
                   ),
                 ),
               ),
@@ -126,7 +128,7 @@ class _WelcomeTourState extends State<WelcomeTour> {
                 onPageChanged: (i) => setState(() => _index = i),
                 itemBuilder: (_, i) => Center(
                   child: i == 0
-                      ? const BrandMark(size: 260)
+                      ? const BrandMark(size: 260, framed: true)
                       : Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -136,14 +138,14 @@ class _WelcomeTourState extends State<WelcomeTour> {
                               decoration: BoxDecoration(
                                 borderRadius: BorderRadius.circular(48),
                                 border: Border.all(
-                                  color: Colors.black,
+                                  color: tk.textPrimary,
                                   width: 3,
                                 ),
                               ),
                               child: Icon(
                                 icons[i],
                                 size: 96,
-                                color: Colors.black,
+                                color: tk.textPrimary,
                               ),
                             ),
                             const SizedBox(height: 26),
@@ -152,11 +154,16 @@ class _WelcomeTourState extends State<WelcomeTour> {
                               children: [
                                 for (final c in chips[i])
                                   Chip(
-                                    label: Text(c),
-                                    backgroundColor: Colors.white,
-                                    side: const BorderSide(
-                                      color: Colors.black26,
+                                    label: Text(
+                                      c,
+                                      style: TextStyle(
+                                        color: tk.textPrimary,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                      ),
                                     ),
+                                    backgroundColor: tk.panel,
+                                    side: BorderSide(color: tk.divider),
                                     avatar: const Icon(
                                       Icons.check_rounded,
                                       size: 16,
@@ -177,8 +184,8 @@ class _WelcomeTourState extends State<WelcomeTour> {
                 children: [
                   Text(
                     titles[_index],
-                    style: const TextStyle(
-                      color: Colors.black,
+                    style: TextStyle(
+                      color: tk.textPrimary,
                       fontSize: 28,
                       fontWeight: FontWeight.w800,
                       letterSpacing: -0.5,
@@ -187,8 +194,8 @@ class _WelcomeTourState extends State<WelcomeTour> {
                   const SizedBox(height: 8),
                   Text(
                     subs[_index],
-                    style: const TextStyle(
-                      color: Colors.black54,
+                    style: TextStyle(
+                      color: tk.textSupporting,
                       fontSize: 15,
                       height: 1.4,
                     ),
@@ -204,14 +211,14 @@ class _WelcomeTourState extends State<WelcomeTour> {
                           height: 8,
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(4),
-                            color: i == _index ? Colors.black : Colors.black12,
+                            color: i == _index ? tk.primary : tk.divider,
                           ),
                         ),
                       const Spacer(),
                       FilledButton(
                         style: FilledButton.styleFrom(
-                          backgroundColor: Colors.black,
-                          foregroundColor: Colors.white,
+                          backgroundColor: tk.primary,
+                          foregroundColor: tk.onPrimary,
                           minimumSize: const Size(140, 52),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(14),

@@ -78,15 +78,11 @@ class FloatingDock extends StatelessWidget {
                   color: Colors.transparent,
                   shape: const CircleBorder(),
                   elevation: 2,
-                  shadowColor: const Color(0xFF4338E0).withValues(alpha: 0.25),
+                  shadowColor: tk.primary.withValues(alpha: 0.25),
                   child: Ink(
-                    decoration: const BoxDecoration(
+                    decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [Color(0xFF4338E0), Color(0xFF2621B8)],
-                      ),
+                      color: tk.primary,
                     ),
                     child: InkWell(
                       customBorder: const CircleBorder(),
@@ -94,12 +90,12 @@ class FloatingDock extends StatelessWidget {
                         HapticFeedback.mediumImpact();
                         onCreate();
                       },
-                      child: const SizedBox(
+                      child: SizedBox(
                         width: FloatingDockMetrics.scanButtonSize,
                         height: FloatingDockMetrics.scanButtonSize,
                         child: Icon(
                           Icons.add_rounded,
-                          color: Colors.white,
+                          color: tk.onPrimary,
                           size: 34,
                         ),
                       ),

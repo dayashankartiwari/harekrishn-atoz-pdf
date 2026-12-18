@@ -16,8 +16,8 @@ class CropDecision {
   final bool autoForRest;
 }
 
-const editorGraphiteCanvas = Color(0xFF161920);
-const _editorAccent = Color(0xFF86B5FF);
+const editorGraphiteCanvas = Color(0xFF0A1330);
+const _editorAccent = Color(0xFFE6C887);
 
 /// Reusable opaque graphite crop view used inside [ImportSessionPage] and [CropPage].
 class CropView extends StatefulWidget {
@@ -217,7 +217,7 @@ class _CropViewState extends State<CropView> {
       backgroundColor: editorGraphiteCanvas,
       appBar: AppBar(
         backgroundColor: editorGraphiteCanvas,
-        foregroundColor: const Color(0xFFF4F6FA),
+        foregroundColor: const Color(0xFFF5F1E6),
         centerTitle: true,
         leading: IconButton(
           tooltip: t('cancel'),
@@ -229,7 +229,7 @@ class _CropViewState extends State<CropView> {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(
-            color: Color(0xFFF4F6FA),
+            color: Color(0xFFF5F1E6),
             fontSize: 17,
             fontWeight: FontWeight.w600,
           ),
@@ -254,7 +254,7 @@ class _CropViewState extends State<CropView> {
           if (_detecting || widget.busy)
             const LinearProgressIndicator(
               minHeight: 2,
-              backgroundColor: Color(0xFF232A36),
+              backgroundColor: Color(0xFF1B2A5E),
               valueColor: AlwaysStoppedAnimation(_editorAccent),
             ),
           Expanded(
@@ -376,7 +376,7 @@ class _CropViewState extends State<CropView> {
           SafeArea(
             top: false,
             child: Container(
-              color: const Color(0xFF19212D),
+              color: const Color(0xFF14204A),
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
               child: Row(
                 children: [
@@ -429,8 +429,8 @@ class _CropViewState extends State<CropView> {
                       label: t('done'),
                       child: Material(
                         color: disabled
-                            ? const Color(0xFF2D7FF9).withValues(alpha: 0.45)
-                            : const Color(0xFF2D7FF9),
+                            ? const Color(0xFFE6C887).withValues(alpha: 0.45)
+                            : const Color(0xFFE6C887),
                         shape: const CircleBorder(),
                         child: InkWell(
                           customBorder: const CircleBorder(),
@@ -442,7 +442,7 @@ class _CropViewState extends State<CropView> {
                             height: 48,
                             child: Icon(
                               Icons.check_rounded,
-                              color: Colors.white,
+                              color: Color(0xFF0A1330),
                               size: 26,
                             ),
                           ),
@@ -500,8 +500,8 @@ class _CropActionBtn extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = onTap == null
-        ? const Color(0xFF5A6577)
-        : const Color(0xFFF4F6FA);
+        ? const Color(0xFF6B78A8)
+        : const Color(0xFFF5F1E6);
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
