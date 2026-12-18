@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -18,16 +17,26 @@ Future<List<Uint8List>> renderPdfThumbnails(
   try {
     final thumbs = <Uint8List>[];
     for (final page in doc.pages) {
-      final scale = maxSide / (page.width > page.height ? page.width : page.height);
+      final scale =
+          maxSide / (page.width > page.height ? page.width : page.height);
       final w = (page.width * scale).round().clamp(40, maxSide);
       final h = (page.height * scale).round().clamp(40, maxSide);
-      final rendered = await page.render(fullWidth: w.toDouble(), fullHeight: h.toDouble(), width: w, height: h);
+      final rendered = await page.render(
+        fullWidth: w.toDouble(),
+        fullHeight: h.toDouble(),
+        width: w,
+        height: h,
+      );
       if (rendered == null) continue;
-      final uiImg = await rendered.createImage();
-      final png = await uiImg.toByteData(format: ui.ImageByteFormat.png);
-      uiImg.dispose();
-      rendered.dispose();
-      if (png != null) thumbs.add(png.buffer.asUint8List());
+      ui.Image? uiImg;
+      try {
+        uiImg = await rendered.createImage();
+        final png = await uiImg.toByteData(format: ui.ImageByteFormat.png);
+        if (png != null) thumbs.add(png.buffer.asUint8List());
+      } finally {
+        uiImg?.dispose();
+        rendered.dispose();
+      }
     }
     return thumbs;
   } finally {
@@ -44,36 +53,63 @@ Future<List<PageSave>> renderPdfPagesForStore(
   return [for (final t in thumbs) PageSave(t)];
 }
 
+Future<(int pageCount, List<Uint8List> thumbs)> _validateAndRenderPdf(
+  Uint8List pdfBytes, {
+  int thumbMaxSide = 420,
+}) async {
+  final checkDoc = await PdfDocument.openData(pdfBytes);
+  try {
+    final pageCount = checkDoc.pages.length;
+    if (pageCount <= 0) {
+      throw StateError('PDF contains zero pages.');
+    }
+    final thumbs = <Uint8List>[];
+    for (final page in checkDoc.pages) {
+      final scale =
+          thumbMaxSide / (page.width > page.height ? page.width : page.height);
+      final w = (page.width * scale).round().clamp(60, thumbMaxSide);
+      final h = (page.height * scale).round().clamp(60, thumbMaxSide);
+      final r = await page.render(
+        fullWidth: w.toDouble(),
+        fullHeight: h.toDouble(),
+        width: w,
+        height: h,
+      );
+      if (r == null) {
+        thumbs.add(Uint8List(0));
+        continue;
+      }
+      ui.Image? uiImg;
+      try {
+        uiImg = await r.createImage();
+        final png = await uiImg.toByteData(format: ui.ImageByteFormat.png);
+        thumbs.add(png?.buffer.asUint8List() ?? Uint8List(0));
+      } finally {
+        uiImg?.dispose();
+        r.dispose();
+      }
+    }
+    return (pageCount, thumbs);
+  } finally {
+    await checkDoc.dispose();
+  }
+}
+
 /// Atomically stores a PDF-engine output (`split`, `reorder`, `watermark`) as a new `ScanDoc` copy,
-/// replacing `doc.pdf` with the exact PDF-aware [pdfBytes] so text, vectors, links, rotation,
-/// and `/ScantraWM_*` objects are preserved intact.
+/// staging `rawPdfBytes` directly so text, vectors, links, rotation,
+/// and `/ScantraWM_*` objects are preserved intact without re-encoding.
 Future<ScanDoc> savePdfCopyToStore({
   required String name,
   required String folder,
   required Uint8List pdfBytes,
   String text = '',
 }) async {
-  // Validate with pdfrx before publishing
-  final checkDoc = await PdfDocument.openData(pdfBytes);
-  final pageCount = checkDoc.pages.length;
-  final thumbs = <Uint8List>[];
-  for (final page in checkDoc.pages) {
-    final scale = 420 / (page.width > page.height ? page.width : page.height);
-    final w = (page.width * scale).round().clamp(60, 420);
-    final h = (page.height * scale).round().clamp(60, 420);
-    final r = await page.render(fullWidth: w.toDouble(), fullHeight: h.toDouble(), width: w, height: h);
-    if (r != null) {
-      final uiImg = await r.createImage();
-      final png = await uiImg.toByteData(format: ui.ImageByteFormat.png);
-      uiImg.dispose();
-      r.dispose();
-      if (png != null) thumbs.add(png.buffer.asUint8List());
-    }
-  }
-  await checkDoc.dispose();
+  final (pageCount, thumbs) = await _validateAndRenderPdf(pdfBytes);
 
   // Avoid filename collision in target folder
-  final existingNames = Store.list(folder).map((d) => d.name.toLowerCase()).toSet();
+  final existingNames = Store.list(folder)
+      .map((d) => d.name.toLowerCase())
+      .toSet();
   var finalName = name.trim().isEmpty ? 'Document' : name.trim();
   if (existingNames.contains(finalName.toLowerCase())) {
     var suffix = 2;
@@ -83,7 +119,7 @@ Future<ScanDoc> savePdfCopyToStore({
     finalName = '$finalName ($suffix)';
   }
 
-  final saved = await Store.save(
+  return Store.save(
     name: finalName,
     folder: folder,
     pages: [
@@ -91,18 +127,38 @@ Future<ScanDoc> savePdfCopyToStore({
         PageSave(i < thumbs.length ? thumbs[i] : Uint8List(0)),
     ],
     text: text,
+    rawPdfBytes: pdfBytes,
+    sourceKind: 'pdf',
   );
+}
 
-  // Write the exact PDF-aware output bytes atomically over doc.pdf
-  final tmpPdf = File('${saved.dir.path}/.tmp_doc.pdf');
-  await tmpPdf.writeAsBytes(pdfBytes, flush: true);
-  await tmpPdf.rename(saved.pdf.path);
-  Store.revision.value++;
-  return saved;
+/// Atomically stages, validates, and publishes a batch of PDF outputs (e.g. Split PDF).
+/// All parts become visible together or none are published.
+Future<List<ScanDoc>> savePdfBatchToStore({
+  required String folder,
+  required List<({String name, Uint8List pdfBytes, String text})> parts,
+}) async {
+  final batchItems = <BatchPdfItem>[];
+  for (final part in parts) {
+    final (pageCount, thumbs) = await _validateAndRenderPdf(part.pdfBytes);
+    batchItems.add(
+      BatchPdfItem(
+        name: part.name,
+        pdfBytes: part.pdfBytes,
+        thumbs: thumbs,
+        text: part.text,
+        pageCount: pageCount,
+      ),
+    );
+  }
+  return Store.saveBatchPdfCopies(folder: folder, items: batchItems);
 }
 
 /// Prompts user before modifying a digitally signed PDF.
-Future<bool> confirmSignedPdfModification(BuildContext context, PdfInspectInfo info) async {
+Future<bool> confirmSignedPdfModification(
+  BuildContext context,
+  PdfInspectInfo info,
+) async {
   if (!info.hasDigitalSignature) return true;
   final ok = await showDialog<bool>(
     context: context,
@@ -110,8 +166,14 @@ Future<bool> confirmSignedPdfModification(BuildContext context, PdfInspectInfo i
       title: Text(t('signedPdfWarningTitle')),
       content: Text(t('signedPdfWarningBody')),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(t('cancel'))),
-        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(t('continueBtn'))),
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: Text(t('cancel')),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: Text(t('continueBtn')),
+        ),
       ],
     ),
   );

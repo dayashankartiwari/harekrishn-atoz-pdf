@@ -42,7 +42,10 @@ class _ReorderPdfScreenState extends State<ReorderPdfScreen> {
   Future<void> _load() async {
     try {
       final info = inspectPdf(widget.sourceBytes);
-      final thumbs = await renderPdfThumbnails(widget.sourceBytes, maxSide: 300);
+      final thumbs = await renderPdfThumbnails(
+        widget.sourceBytes,
+        maxSide: 300,
+      );
       if (!mounted) return;
       setState(() {
         _info = info;
@@ -67,7 +70,13 @@ class _ReorderPdfScreenState extends State<ReorderPdfScreen> {
   }
 
   void _move(int from, int to) {
-    if (from == to || from < 0 || to < 0 || from >= _order.length || to >= _order.length) return;
+    if (from == to ||
+        from < 0 ||
+        to < 0 ||
+        from >= _order.length ||
+        to >= _order.length) {
+      return;
+    }
     final next = [..._order];
     final item = next.removeAt(from);
     next.insert(to, item);
@@ -99,7 +108,7 @@ class _ReorderPdfScreenState extends State<ReorderPdfScreen> {
     if (!mounted) return;
     setState(() => _saving = true);
     try {
-      final outBytes = reorderPdf(widget.sourceBytes, _order);
+      final outBytes = await reorderPdfAsync(widget.sourceBytes, _order);
       final saved = await savePdfCopyToStore(
         name: '${widget.sourceName} (reordered)',
         folder: widget.folder,
@@ -109,13 +118,15 @@ class _ReorderPdfScreenState extends State<ReorderPdfScreen> {
       await Navigator.pushReplacement(
         context,
         MaterialPageRoute(
-          builder: (_) => ViewerPage(doc: saved, confirmationMessage: t('pdfSavedSuccess')),
+          builder: (_) =>
+              ViewerPage(doc: saved, confirmationMessage: t('pdfSavedSuccess')),
         ),
       );
     } catch (e) {
       if (mounted) {
         setState(() => _saving = false);
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e')));
       }
     }
   }
@@ -160,105 +171,167 @@ class _ReorderPdfScreenState extends State<ReorderPdfScreen> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
-              ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_error!)))
-              : GridView.builder(
-                  padding: const EdgeInsets.all(AppSpace.s16),
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 2,
-                    crossAxisSpacing: 12,
-                    mainAxisSpacing: 12,
-                    childAspectRatio: 0.74,
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(_error!),
+              ),
+            )
+          : Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpace.s16,
+                    AppSpace.s8,
+                    AppSpace.s16,
+                    0,
                   ),
-                  itemCount: _order.length,
-                  itemBuilder: (_, idx) {
-                    final origIdx = _order[idx];
-                    final thumb = origIdx < _thumbs.length ? _thumbs[origIdx] : null;
-                    return DragTarget<int>(
-                      onAcceptWithDetails: (d) => _move(d.data, idx),
-                      builder: (_, candidates, _) {
-                        final card = Container(
-                          decoration: BoxDecoration(
-                            color: tk.panel,
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(
-                              color: candidates.isNotEmpty ? tk.primary : tk.glassBorder,
-                              width: candidates.isNotEmpty ? 2 : 1,
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(
+                      'Hold and drag pages to reorder, or tap ···',
+                      style: AppType.metadata(context),
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: GridView.builder(
+                    padding: const EdgeInsets.all(AppSpace.s16),
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 2,
+                          crossAxisSpacing: 12,
+                          mainAxisSpacing: 12,
+                          childAspectRatio: 0.74,
+                        ),
+                    itemCount: _order.length,
+                    itemBuilder: (_, idx) {
+                      final origIdx = _order[idx];
+                      final thumb = origIdx < _thumbs.length
+                          ? _thumbs[origIdx]
+                          : null;
+                      return DragTarget<int>(
+                        onAcceptWithDetails: (d) => _move(d.data, idx),
+                        builder: (_, candidates, _) {
+                          final card = Container(
+                            decoration: BoxDecoration(
+                              color: tk.panel,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: candidates.isNotEmpty
+                                    ? tk.primary
+                                    : tk.glassBorder,
+                                width: candidates.isNotEmpty ? 2 : 1,
+                              ),
                             ),
-                          ),
-                          padding: const EdgeInsets.all(8),
-                          child: Column(
-                            children: [
-                              Expanded(
-                                child: GestureDetector(
-                                  onTap: thumb == null
-                                      ? null
-                                      : () => showDialog<void>(
+                            padding: const EdgeInsets.all(8),
+                            child: Column(
+                              children: [
+                                Expanded(
+                                  child: GestureDetector(
+                                    onTap: thumb == null
+                                        ? null
+                                        : () => showDialog<void>(
                                             context: context,
                                             builder: (_) => Dialog(
-                                              child: Image.memory(thumb, fit: BoxFit.contain),
+                                              child: Image.memory(
+                                                thumb,
+                                                fit: BoxFit.contain,
+                                              ),
                                             ),
                                           ),
-                                  child: thumb != null
-                                      ? Image.memory(thumb, fit: BoxFit.contain)
-                                      : Icon(Icons.description_outlined, color: tk.textSupporting),
-                                ),
-                              ),
-                              Row(
-                                children: [
-                                  Text('${idx + 1}', style: AppType.toolTitle(context)),
-                                  const Spacer(),
-                                  PopupMenuButton<String>(
-                                    icon: const Icon(Icons.more_horiz_rounded, size: 20),
-                                    onSelected: (v) {
-                                      if (v == 'earlier') _move(idx, idx - 1);
-                                      if (v == 'later') _move(idx, idx + 1);
-                                      if (v == 'to') _moveToDialog(idx);
-                                    },
-                                    itemBuilder: (_) => [
-                                      if (idx > 0)
-                                        const PopupMenuItem(
-                                          value: 'earlier',
-                                          child: Text('Move earlier'),
-                                        ),
-                                      if (idx + 1 < _order.length)
-                                        const PopupMenuItem(
-                                          value: 'later',
-                                          child: Text('Move later'),
-                                        ),
-                                      const PopupMenuItem(
-                                        value: 'to',
-                                        child: Text('Move to page…'),
-                                      ),
-                                    ],
+                                    child: thumb != null
+                                        ? Image.memory(
+                                            thumb,
+                                            fit: BoxFit.contain,
+                                          )
+                                        : Icon(
+                                            Icons.description_outlined,
+                                            color: tk.textSupporting,
+                                          ),
                                   ),
-                                ],
+                                ),
+                                Row(
+                                  children: [
+                                    Text(
+                                      '${idx + 1}',
+                                      style: AppType.toolTitle(context),
+                                    ),
+                                    const Spacer(),
+                                    PopupMenuButton<String>(
+                                      icon: const Icon(
+                                        Icons.more_horiz_rounded,
+                                        size: 20,
+                                      ),
+                                      onSelected: (v) {
+                                        if (v == 'earlier') _move(idx, idx - 1);
+                                        if (v == 'later') _move(idx, idx + 1);
+                                        if (v == 'to') _moveToDialog(idx);
+                                      },
+                                      itemBuilder: (_) => [
+                                        if (idx > 0)
+                                          const PopupMenuItem(
+                                            value: 'earlier',
+                                            child: Text('Move earlier'),
+                                          ),
+                                        if (idx + 1 < _order.length)
+                                          const PopupMenuItem(
+                                            value: 'later',
+                                            child: Text('Move later'),
+                                          ),
+                                        const PopupMenuItem(
+                                          value: 'to',
+                                          child: Text('Move to page…'),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          );
+                          return LongPressDraggable<int>(
+                            data: idx,
+                            feedback: Material(
+                              color: Colors.transparent,
+                              child: SizedBox(
+                                width: 140,
+                                height: 180,
+                                child: card,
                               ),
-                            ],
-                          ),
-                        );
-                        return LongPressDraggable<int>(
-                          data: idx,
-                          feedback: Material(
-                            color: Colors.transparent,
-                            child: SizedBox(width: 140, height: 180, child: card),
-                          ),
-                          childWhenDragging: Opacity(opacity: 0.35, child: card),
-                          child: card,
-                        );
-                      },
-                    );
-                  },
+                            ),
+                            childWhenDragging: Opacity(
+                              opacity: 0.35,
+                              child: card,
+                            ),
+                            child: card,
+                          );
+                        },
+                      );
+                    },
+                  ),
                 ),
+              ],
+            ),
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(AppSpace.s16),
           child: FilledButton(
-            onPressed: _saving || _loading || _error != null ? null : _saveCopy,
+            style: FilledButton.styleFrom(
+              disabledBackgroundColor: tk.raised,
+              disabledForegroundColor: tk.textSupporting,
+            ),
+            onPressed: _saving || _loading || _error != null || _undo.isEmpty
+                ? null
+                : _saveCopy,
             child: _saving
                 ? const SizedBox(
                     width: 20,
                     height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
                   )
                 : const Text('Save a copy'),
           ),

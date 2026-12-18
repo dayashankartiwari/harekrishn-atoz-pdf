@@ -33,7 +33,9 @@ Future<LastPageAction?> showLastPageDialog(BuildContext context) {
         ),
         TextButton(
           onPressed: () => Navigator.pop(ctx, LastPageAction.discard),
-          style: TextButton.styleFrom(foregroundColor: AppTokens.of(ctx).destructive),
+          style: TextButton.styleFrom(
+            foregroundColor: AppTokens.of(ctx).destructive,
+          ),
           child: Text(t('discardDraft')),
         ),
         FilledButton.icon(
@@ -75,14 +77,16 @@ class MultiPageReviewScreen extends StatefulWidget {
       final im = await decodeImageFromList(shown);
       final aspect = im.height / im.width;
       im.dispose();
-      out.add(PreparedEditorPage(
-        base: s.base,
-        preview: prev,
-        shown: shown,
-        aspect: aspect,
-        filter: s.filter,
-        overlays: s.overlays,
-      ));
+      out.add(
+        PreparedEditorPage(
+          base: s.base,
+          preview: prev,
+          shown: shown,
+          aspect: aspect,
+          filter: s.filter,
+          overlays: s.overlays,
+        ),
+      );
     }
     return out;
   }
@@ -142,10 +146,7 @@ class _MultiPageReviewScreenState extends State<MultiPageReviewScreen> {
       messenger.showSnackBar(
         SnackBar(
           content: Text(t('pageDeleted')),
-          action: SnackBarAction(
-            label: t('undo'),
-            onPressed: _undoDelete,
-          ),
+          action: SnackBarAction(label: t('undo'), onPressed: _undoDelete),
         ),
       );
     } finally {
@@ -165,7 +166,13 @@ class _MultiPageReviewScreenState extends State<MultiPageReviewScreen> {
   }
 
   void _reorder(int from, int to) {
-    if (from == to || from < 0 || to < 0 || from >= _pages.length || to >= _pages.length) return;
+    if (from == to ||
+        from < 0 ||
+        to < 0 ||
+        from >= _pages.length ||
+        to >= _pages.length) {
+      return;
+    }
     HapticFeedback.selectionClick();
     setState(() {
       final item = _pages.removeAt(from);
@@ -189,7 +196,10 @@ class _MultiPageReviewScreenState extends State<MultiPageReviewScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               ListTile(
-                leading: const Icon(Icons.photo_library_outlined, color: _accent),
+                leading: const Icon(
+                  Icons.photo_library_outlined,
+                  color: _accent,
+                ),
                 title: Text(t('photos'), style: const TextStyle(color: _fg)),
                 onTap: () => Navigator.pop(ctx, 'photos'),
               ),
@@ -229,13 +239,15 @@ class _MultiPageReviewScreenState extends State<MultiPageReviewScreen> {
         final im = await decodeImageFromList(preview);
         final aspect = im.height / im.width;
         im.dispose();
-        _pages.add(PreparedEditorPage(
-          base: bytes,
-          preview: preview,
-          shown: preview,
-          aspect: aspect,
-          filter: PageFilter.original,
-        ));
+        _pages.add(
+          PreparedEditorPage(
+            base: bytes,
+            preview: preview,
+            shown: preview,
+            aspect: aspect,
+            filter: PageFilter.original,
+          ),
+        );
       }
       _dirty = true;
     } finally {
@@ -337,15 +349,30 @@ class _MultiPageReviewScreenState extends State<MultiPageReviewScreen> {
         }
         final finalImg = switch (opts.quality) {
           PdfQualityMode.original => img,
-          PdfQualityMode.recommended => await compressForPdf(img, maxSide: 1800, quality: 84),
-          PdfQualityMode.small => await compressForPdf(img, maxSide: 1300, quality: 72),
+          PdfQualityMode.recommended => await compressForPdf(
+            img,
+            maxSide: 1800,
+            quality: 84,
+          ),
+          PdfQualityMode.small => await compressForPdf(
+            img,
+            maxSide: 1300,
+            quality: 72,
+          ),
           PdfQualityMode.custom => await compressForPdf(
-              img,
-              maxSide: (opts.customMaxBytes ?? 500000) < 300000 ? 1200 : 1600,
-              quality: (opts.customMaxBytes ?? 500000) < 300000 ? 68 : 80,
-            ),
+            img,
+            maxSide: (opts.customMaxBytes ?? 500000) < 300000 ? 1200 : 1600,
+            quality: (opts.customMaxBytes ?? 500000) < 300000 ? 68 : 80,
+          ),
         };
-        savedPages.add(PageSave(finalImg, base: base, filter: p.filter, overlays: p.overlays));
+        savedPages.add(
+          PageSave(
+            finalImg,
+            base: base,
+            filter: p.filter,
+            overlays: p.overlays,
+          ),
+        );
       }
 
       if (cancelled) return;
@@ -363,22 +390,23 @@ class _MultiPageReviewScreenState extends State<MultiPageReviewScreen> {
       closeProgress();
       if (cancelled || !mounted) return;
       final actualSize = formatBytes(savedDoc.pdfSizeBytes);
-      final targetExceeded = opts.quality == PdfQualityMode.custom &&
+      final targetExceeded =
+          opts.quality == PdfQualityMode.custom &&
           opts.customMaxBytes != null &&
           (savedDoc.pdfSizeBytes ?? 0) > opts.customMaxBytes!;
       final confirmMsg = targetExceeded
           ? '${t('pdfSavedSuccess')} ($actualSize — target ${formatBytes(opts.customMaxBytes!)} requires more compression)'
-          : (actualSize.isNotEmpty ? '${t('pdfSavedSuccess')} ($actualSize)' : t('pdfSavedSuccess'));
+          : (actualSize.isNotEmpty
+                ? '${t('pdfSavedSuccess')} ($actualSize)'
+                : t('pdfSavedSuccess'));
       if (widget.doc != null) {
         Navigator.pop(context, savedDoc);
       } else {
         await Navigator.pushAndRemoveUntil<void>(
           context,
           MaterialPageRoute(
-            builder: (_) => ViewerPage(
-              doc: savedDoc,
-              confirmationMessage: confirmMsg,
-            ),
+            builder: (_) =>
+                ViewerPage(doc: savedDoc, confirmationMessage: confirmMsg),
           ),
           (route) => route.isFirst,
         );
@@ -457,11 +485,19 @@ class _MultiPageReviewScreenState extends State<MultiPageReviewScreen> {
             children: [
               Text(
                 t('reviewPages'),
-                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: _fg),
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                  color: _fg,
+                ),
               ),
               Text(
                 countText,
-                style: const TextStyle(fontSize: 12, color: _fgMuted, fontWeight: FontWeight.w500),
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: _fgMuted,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
             ],
           ),
@@ -500,12 +536,18 @@ class _MultiPageReviewScreenState extends State<MultiPageReviewScreen> {
                         decoration: BoxDecoration(
                           color: _surface.withValues(alpha: 0.7),
                           borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.16),
+                          ),
                         ),
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            const Icon(Icons.add_photo_alternate_outlined, size: 30, color: _accent),
+                            const Icon(
+                              Icons.add_photo_alternate_outlined,
+                              size: 30,
+                              color: _accent,
+                            ),
                             const SizedBox(height: 8),
                             Text(
                               t('addImages'),
@@ -524,7 +566,8 @@ class _MultiPageReviewScreenState extends State<MultiPageReviewScreen> {
                   final page = _pages[index];
                   return DragTarget<int>(
                     key: ValueKey(page.id),
-                    onAcceptWithDetails: (details) => _reorder(details.data, index),
+                    onAcceptWithDetails: (details) =>
+                        _reorder(details.data, index),
                     builder: (context, candidates, _) {
                       final isTarget = candidates.isNotEmpty;
                       final tile = AnimatedContainer(
@@ -533,7 +576,9 @@ class _MultiPageReviewScreenState extends State<MultiPageReviewScreen> {
                           color: _surface,
                           borderRadius: BorderRadius.circular(14),
                           border: Border.all(
-                            color: isTarget ? _accent : Colors.white.withValues(alpha: 0.12),
+                            color: isTarget
+                                ? _accent
+                                : Colors.white.withValues(alpha: 0.12),
                             width: isTarget ? 2.5 : 1,
                           ),
                         ),
@@ -547,18 +592,34 @@ class _MultiPageReviewScreenState extends State<MultiPageReviewScreen> {
                                 child: Container(
                                   color: const Color(0xFF141821),
                                   padding: const EdgeInsets.all(6),
-                                  child: Image.memory(
-                                    page.shown,
-                                    fit: BoxFit.contain,
-                                    gaplessPlayback: true,
-                                  ),
+                                  child: page.shown.isEmpty
+                                      ? const Center(
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : Image.memory(
+                                          page.shown,
+                                          fit: BoxFit.contain,
+                                          gaplessPlayback: true,
+                                          errorBuilder: (_, _, _) =>
+                                              const Center(
+                                                child: Icon(
+                                                  Icons.broken_image_outlined,
+                                                  color: Colors.white54,
+                                                ),
+                                              ),
+                                        ),
                                 ),
                               ),
                               Positioned(
                                 top: 8,
                                 left: 8,
                                 child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
                                   decoration: BoxDecoration(
                                     color: Colors.black.withValues(alpha: 0.72),
                                     borderRadius: BorderRadius.circular(999),
@@ -606,10 +667,14 @@ class _MultiPageReviewScreenState extends State<MultiPageReviewScreen> {
                       return Semantics(
                         customSemanticsActions: {
                           if (index > 0)
-                            const CustomSemanticsAction(label: 'Move earlier'): () =>
+                            const CustomSemanticsAction(
+                              label: 'Move earlier',
+                            ): () =>
                                 _reorder(index, index - 1),
                           if (index + 1 < _pages.length)
-                            const CustomSemanticsAction(label: 'Move later'): () =>
+                            const CustomSemanticsAction(
+                              label: 'Move later',
+                            ): () =>
                                 _reorder(index, index + 1),
                         },
                         child: LongPressDraggable<int>(
@@ -626,15 +691,15 @@ class _MultiPageReviewScreenState extends State<MultiPageReviewScreen> {
                                 height: 186,
                                 child: ClipRRect(
                                   borderRadius: BorderRadius.circular(14),
-                                  child: Image.memory(page.shown, fit: BoxFit.cover),
+                                  child: Image.memory(
+                                    page.shown,
+                                    fit: BoxFit.cover,
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                          childWhenDragging: Opacity(
-                            opacity: 0.3,
-                            child: tile,
-                          ),
+                          childWhenDragging: Opacity(opacity: 0.3, child: tile),
                           child: tile,
                         ),
                       );

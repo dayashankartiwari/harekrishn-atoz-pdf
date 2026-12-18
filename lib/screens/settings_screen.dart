@@ -47,7 +47,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Scaffold(
       appBar: AppBar(title: Text(t('settings'))),
       body: ListView(
-        padding: EdgeInsets.fromLTRB(margin, AppSpace.s8, margin, widget.bottomClearance),
+        padding: EdgeInsets.fromLTRB(
+          margin,
+          AppSpace.s8,
+          margin,
+          widget.bottomClearance,
+        ),
         children: [
           _SectionLabel(t('appearance')),
           GlassSurface(
@@ -70,9 +75,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     child: SegmentedButton<ThemeMode>(
                       showSelectedIcon: false,
                       segments: [
-                        ButtonSegment(value: ThemeMode.system, label: Text(t('system'))),
-                        ButtonSegment(value: ThemeMode.light, label: Text(t('light'))),
-                        ButtonSegment(value: ThemeMode.dark, label: Text(t('dark'))),
+                        ButtonSegment(
+                          value: ThemeMode.system,
+                          label: Text(t('system')),
+                        ),
+                        ButtonSegment(
+                          value: ThemeMode.light,
+                          label: Text(t('light')),
+                        ),
+                        ButtonSegment(
+                          value: ThemeMode.dark,
+                          label: Text(t('dark')),
+                        ),
                       ],
                       selected: {mode},
                       onSelectionChanged: (v) => setTheme(v.first),
@@ -85,8 +99,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   valueListenable: reducedEffects,
                   builder: (_, reduced, _) => SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: Text(t('reducedEffects'), style: AppType.body(context)),
-                    subtitle: Text(t('reducedEffectsSub'), style: AppType.metadata(context)),
+                    title: Text(
+                      t('reducedEffects'),
+                      style: AppType.body(context),
+                    ),
+                    subtitle: Text(
+                      t('reducedEffectsSub'),
+                      style: AppType.metadata(context),
+                    ),
                     value: reduced,
                     onChanged: setReducedEffects,
                   ),
@@ -95,9 +115,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   Divider(color: tk.divider.withValues(alpha: 0.55)),
                   ListTile(
                     contentPadding: EdgeInsets.zero,
-                    leading: Icon(Icons.dashboard_customize_outlined, color: tk.primary),
-                    title: Text(t('myFilesShortcuts'), style: AppType.body(context)),
-                    subtitle: Text(t('myFilesShortcutsSub'), style: AppType.metadata(context)),
+                    leading: Icon(
+                      Icons.dashboard_customize_outlined,
+                      color: tk.primary,
+                    ),
+                    title: Text(
+                      t('myFilesShortcuts'),
+                      style: AppType.body(context),
+                    ),
+                    subtitle: Text(
+                      t('myFilesShortcutsSub'),
+                      style: AppType.metadata(context),
+                    ),
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: widget.onEditQuickTools,
                   ),
@@ -112,8 +141,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
             child: ListTile(
               leading: Icon(Icons.translate_rounded, color: tk.ocr),
               title: Text(t('language'), style: AppType.toolTitle(context)),
-              subtitle: Text(langs[appLang.value] ?? 'English', style: AppType.metadata(context)),
-              trailing: Icon(Icons.chevron_right_rounded, color: tk.textSupporting),
+              subtitle: Text(
+                langs[appLang.value] ?? 'English',
+                style: AppType.metadata(context),
+              ),
+              trailing: Icon(
+                Icons.chevron_right_rounded,
+                color: tk.textSupporting,
+              ),
               onTap: () => showDialog<void>(
                 context: context,
                 builder: (ctx) => Dialog(
@@ -131,9 +166,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
           GlassSurface(
             child: ListTile(
               leading: Icon(Icons.document_scanner_outlined, color: tk.ocr),
-              title: Text(t('ocrScriptTitle'), style: AppType.toolTitle(context)),
-              subtitle: Text(_ocrScript.label, style: AppType.metadata(context)),
-              trailing: Icon(Icons.chevron_right_rounded, color: tk.textSupporting),
+              title: Text(
+                t('ocrScriptTitle'),
+                style: AppType.toolTitle(context),
+              ),
+              subtitle: Text(
+                _ocrScript.label,
+                style: AppType.metadata(context),
+              ),
+              trailing: Icon(
+                Icons.chevron_right_rounded,
+                color: tk.textSupporting,
+              ),
               onTap: () => showModalBottomSheet<void>(
                 context: context,
                 showDragHandle: true,
@@ -144,7 +188,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       for (final s in OcrScript.values)
                         ListTile(
                           title: Text(s.label),
-                          trailing: _ocrScript == s ? Icon(Icons.check_rounded, color: tk.primary) : null,
+                          trailing: _ocrScript == s
+                              ? Icon(Icons.check_rounded, color: tk.primary)
+                              : null,
                           onTap: () async {
                             await saveOcrScript(s);
                             if (mounted) setState(() => _ocrScript = s);
@@ -163,8 +209,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
           GlassSurface(
             child: ListTile(
               leading: Icon(Icons.picture_as_pdf_outlined, color: tk.primary),
-              title: Text(t('recommendedQuality'), style: AppType.toolTitle(context)),
-              subtitle: Text('${t('fitPage')} · ${t('noMargins')}', style: AppType.metadata(context)),
+              title: Text(
+                t('recommendedQuality'),
+                style: AppType.toolTitle(context),
+              ),
+              subtitle: Text(
+                '${t('fitPage')} · ${t('noMargins')}',
+                style: AppType.metadata(context),
+              ),
             ),
           ),
           const SizedBox(height: AppSpace.s20),
@@ -172,9 +224,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _SectionLabel(t('storageFoldersLabel')),
           GlassSurface(
             child: ListTile(
-              leading: Icon(Icons.create_new_folder_outlined, color: tk.primary),
+              leading: Icon(
+                Icons.create_new_folder_outlined,
+                color: tk.primary,
+              ),
               title: Text(t('newFolder'), style: AppType.toolTitle(context)),
-              trailing: Icon(Icons.chevron_right_rounded, color: tk.textSupporting),
+              trailing: Icon(
+                Icons.chevron_right_rounded,
+                color: tk.textSupporting,
+              ),
               onTap: widget.onNewFolder,
             ),
           ),
@@ -190,7 +248,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: AppSpace.s20),
 
-          if (widget.onOpenWriteHand != null || widget.onOpenSolveMath != null) ...[
+          if (widget.onOpenWriteHand != null ||
+              widget.onOpenSolveMath != null) ...[
             _SectionLabel(t('optionalUtilities')),
             GlassSurface(
               child: Column(
@@ -198,19 +257,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   if (widget.onOpenWriteHand != null)
                     ListTile(
                       leading: Icon(Icons.gesture_rounded, color: tk.ocr),
-                      title: Text(t('writeByHandTitle'), style: AppType.toolTitle(context)),
-                      subtitle: Text(t('writeByHandSub'), style: AppType.metadata(context)),
-                      trailing: Icon(Icons.chevron_right_rounded, color: tk.textSupporting),
+                      title: Text(
+                        t('writeByHandTitle'),
+                        style: AppType.toolTitle(context),
+                      ),
+                      subtitle: Text(
+                        t('writeByHandSub'),
+                        style: AppType.metadata(context),
+                      ),
+                      trailing: Icon(
+                        Icons.chevron_right_rounded,
+                        color: tk.textSupporting,
+                      ),
                       onTap: widget.onOpenWriteHand,
                     ),
-                  if (widget.onOpenWriteHand != null && widget.onOpenSolveMath != null)
-                    Divider(height: 1, color: tk.divider.withValues(alpha: 0.55)),
+                  if (widget.onOpenWriteHand != null &&
+                      widget.onOpenSolveMath != null)
+                    Divider(
+                      height: 1,
+                      color: tk.divider.withValues(alpha: 0.55),
+                    ),
                   if (widget.onOpenSolveMath != null)
                     ListTile(
                       leading: Icon(Icons.calculate_outlined, color: tk.ocr),
                       title: Text(t('math'), style: AppType.toolTitle(context)),
-                      subtitle: Text(t('toolSubMath'), style: AppType.metadata(context)),
-                      trailing: Icon(Icons.chevron_right_rounded, color: tk.textSupporting),
+                      subtitle: Text(
+                        t('toolSubMath'),
+                        style: AppType.metadata(context),
+                      ),
+                      trailing: Icon(
+                        Icons.chevron_right_rounded,
+                        color: tk.textSupporting,
+                      ),
                       onTap: widget.onOpenSolveMath,
                     ),
                 ],
@@ -223,13 +301,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
           GlassSurface(
             child: ListTile(
               leading: Icon(Icons.help_outline_rounded, color: tk.primary),
-              title: Text(t('showTipsAgain'), style: AppType.toolTitle(context)),
+              title: Text(
+                t('showTipsAgain'),
+                style: AppType.toolTitle(context),
+              ),
               onTap: () async {
                 await resetAllToolGuides();
                 if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(t('tipsResetMsg'))),
-                  );
+                  ScaffoldMessenger.of(context)
+                      .showSnackBar(SnackBar(content: Text(t('tipsResetMsg'))));
                 }
               },
             ),
@@ -239,9 +319,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _SectionLabel(t('aboutLabel')),
           GlassSurface(
             child: ListTile(
-              leading: Icon(Icons.info_outline_rounded, color: tk.textSupporting),
+              leading: Icon(
+                Icons.info_outline_rounded,
+                color: tk.textSupporting,
+              ),
               title: const Text(appBrandWorkingName),
-              subtitle: Text('Harekrishn AtoZ PDF · v1.0.12', style: AppType.metadata(context)),
+              subtitle: Text(
+                'v1.0.12 · Offline PDF & Scanner',
+                style: AppType.metadata(context),
+              ),
             ),
           ),
         ],
@@ -257,7 +343,7 @@ class _SectionLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(bottom: AppSpace.s8),
-        child: Text(text, style: AppType.section(context)),
-      );
+    padding: const EdgeInsets.only(bottom: AppSpace.s8),
+    child: Text(text, style: AppType.section(context)),
+  );
 }

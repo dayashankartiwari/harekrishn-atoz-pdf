@@ -117,105 +117,126 @@ class _SearchScreenState extends State<SearchScreen> {
     return SafeArea(
       bottom: false,
       child: ListView(
-      padding: EdgeInsets.fromLTRB(margin, AppSpace.s12, margin, widget.bottomClearance),
-      children: [
-        Text(t('searchTab'), style: AppType.pageTitle(context)),
-        const SizedBox(height: AppSpace.s12),
-        TextField(
-          controller: _ctrl,
-          focusNode: widget.focusNode,
-          textInputAction: TextInputAction.search,
-          decoration: InputDecoration(
-            prefixIcon: const Icon(Icons.search_rounded),
-            hintText: t('searchHintHome'),
-            suffixIcon: _ctrl.text.isNotEmpty
-                ? IconButton(
-                    tooltip: t('clear'),
-                    icon: const Icon(Icons.close_rounded),
-                    onPressed: () {
-                      _ctrl.clear();
-                      _runSearch('');
-                    },
-                  )
-                : null,
-          ),
-          onChanged: (v) {
-            setState(() {});
-            _onQueryChanged(v);
-          },
+        padding: EdgeInsets.fromLTRB(
+          margin,
+          AppSpace.s12,
+          margin,
+          widget.bottomClearance,
         ),
-        const SizedBox(height: AppSpace.s20),
-        if (_query.isEmpty)
-          EmptyState(
-            icon: Icons.search_rounded,
-            title: t('searchHintHome'),
-            subtitle: t('noMatchesSub'),
-          )
-        else if (_toolHits.isEmpty && _docHits.isEmpty)
-          EmptyState(
-            icon: Icons.search_off_rounded,
-            title: t('noMatchesTitle'),
-            subtitle: t('noMatchesSub'),
-          )
-        else ...[
-          if (_toolHits.isNotEmpty) ...[
-            Text(t('toolsTab'), style: AppType.section(context)),
-            const SizedBox(height: AppSpace.s8),
-            GlassSurface(
-              child: Column(
-                children: [
-                  for (var i = 0; i < _toolHits.length; i++) ...[
-                    ListTile(
-                      leading: ToolIcon(toolId: _toolHits[i].id, size: 30),
-                      title: Text(t(_toolHits[i].titleKey), style: AppType.toolTitle(context)),
-                      subtitle: Text(t(_toolHits[i].subtitleKey), style: AppType.metadata(context)),
-                      trailing: Icon(Icons.chevron_right_rounded, size: 20, color: tk.textSupporting),
-                      onTap: () => widget.onRunTool(_toolHits[i]),
+        children: [
+          TextField(
+            controller: _ctrl,
+            focusNode: widget.focusNode,
+            textInputAction: TextInputAction.search,
+            decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.search_rounded),
+              hintText: t('searchHintHome'),
+              suffixIcon: _ctrl.text.isNotEmpty
+                  ? IconButton(
+                      tooltip: t('clear'),
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: () {
+                        _ctrl.clear();
+                        _runSearch('');
+                      },
+                    )
+                  : null,
+            ),
+            onChanged: (v) {
+              setState(() {});
+              _onQueryChanged(v);
+            },
+          ),
+          const SizedBox(height: AppSpace.s20),
+          if (_query.isEmpty)
+            EmptyState(
+              icon: Icons.search_rounded,
+              title: t('searchHintHome'),
+              subtitle: t('noMatchesSub'),
+            )
+          else if (_toolHits.isEmpty && _docHits.isEmpty)
+            EmptyState(
+              icon: Icons.search_off_rounded,
+              title: t('noMatchesTitle'),
+              subtitle: t('noMatchesSub'),
+            )
+          else ...[
+            if (_toolHits.isNotEmpty) ...[
+              Text(t('toolsTab'), style: AppType.section(context)),
+              const SizedBox(height: AppSpace.s8),
+              GlassSurface(
+                child: Column(
+                  children: [
+                    for (var i = 0; i < _toolHits.length; i++) ...[
+                      ListTile(
+                        leading: ToolIcon(toolId: _toolHits[i].id, size: 30),
+                        title: Text(
+                          t(_toolHits[i].titleKey),
+                          style: AppType.toolTitle(context),
+                        ),
+                        subtitle: Text(
+                          t(_toolHits[i].subtitleKey),
+                          style: AppType.metadata(context),
+                        ),
+                        trailing: Icon(
+                          Icons.chevron_right_rounded,
+                          size: 20,
+                          color: tk.textSupporting,
+                        ),
+                        onTap: () => widget.onRunTool(_toolHits[i]),
+                      ),
+                      if (i + 1 < _toolHits.length)
+                        Padding(
+                          padding: const EdgeInsetsDirectional.only(
+                            start: 62,
+                            end: 14,
+                          ),
+                          child: Divider(
+                            height: 1,
+                            color: tk.divider.withValues(alpha: 0.55),
+                          ),
+                        ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: AppSpace.s20),
+            ],
+            if (_docHits.isNotEmpty) ...[
+              Text(t('myFiles'), style: AppType.section(context)),
+              const SizedBox(height: AppSpace.s8),
+              for (var i = 0; i < _docHits.length; i++) ...[
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    DocumentRow(
+                      doc: _docHits[i].doc,
+                      pagesLabel: t('pagesWord'),
+                      onTap: () => widget.onOpenDoc(
+                        _docHits[i].doc,
+                        initialPage: _docHits[i].pageIndex,
+                      ),
                     ),
-                    if (i + 1 < _toolHits.length)
+                    if (_docHits[i].excerpt.isNotEmpty)
                       Padding(
-                        padding: const EdgeInsetsDirectional.only(start: 62, end: 14),
-                        child: Divider(height: 1, color: tk.divider.withValues(alpha: 0.55)),
+                        padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+                        child: Text(
+                          '${t('page')} ${_docHits[i].pageIndex + 1}: ${_docHits[i].excerpt}',
+                          style: AppType.metadata(context)
+                              .copyWith(color: tk.ocr),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                   ],
-                ],
-              ),
-            ),
-            const SizedBox(height: AppSpace.s20),
-          ],
-          if (_docHits.isNotEmpty) ...[
-            Text(t('myFiles'), style: AppType.section(context)),
-            const SizedBox(height: AppSpace.s8),
-            for (var i = 0; i < _docHits.length; i++) ...[
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  DocumentRow(
-                    doc: _docHits[i].doc,
-                    pagesLabel: t('pagesWord'),
-                    onTap: () => widget.onOpenDoc(
-                      _docHits[i].doc,
-                      initialPage: _docHits[i].pageIndex,
-                    ),
-                  ),
-                  if (_docHits[i].excerpt.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
-                      child: Text(
-                        '${t('page')} ${_docHits[i].pageIndex + 1}: ${_docHits[i].excerpt}',
-                        style: AppType.metadata(context).copyWith(color: tk.ocr),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                ],
-              ),
-              if (i + 1 < _docHits.length) const SizedBox(height: AppSpace.s12),
+                ),
+                if (i + 1 < _docHits.length)
+                  const SizedBox(height: AppSpace.s12),
+              ],
             ],
           ],
         ],
-      ],
-    ),
+      ),
     );
   }
 }

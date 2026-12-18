@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:cunning_document_scanner/cunning_document_scanner.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -40,7 +39,7 @@ import 'tools/tool_registry.dart';
 import 'translate_page.dart';
 import 'viewer_page.dart';
 
-const appTitle = 'Harekrishn AtoZ PDF';
+const appTitle = 'Scantra';
 
 class LibraryPage extends StatefulWidget {
   const LibraryPage({super.key, this.initialAction});
@@ -122,8 +121,8 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
   }
 
   void _refresh() => setState(() {
-        _docs = Store.list(_folder);
-      });
+    _docs = Store.list(_folder);
+  });
 
   void _msg(String t) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
@@ -135,7 +134,9 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       _tab = nextTab;
       _refresh();
     });
-    SharedPreferences.getInstance().then((p) => p.setInt('library_tab_index', nextTab));
+    SharedPreferences.getInstance().then(
+      (p) => p.setInt('library_tab_index', nextTab),
+    );
     _searchFocus.unfocus();
   }
 
@@ -184,7 +185,9 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
               },
               onOpenDoc: (d) => _openDoc(d),
               onTogglePick: (d) => setModalState(() {
-                _picked.contains(d.id) ? _picked.remove(d.id) : _picked.add(d.id);
+                _picked.contains(d.id)
+                    ? _picked.remove(d.id)
+                    : _picked.add(d.id);
               }),
               onClearPicked: () => setModalState(_picked.clear),
               onMergePicked: _mergeDocs,
@@ -232,10 +235,6 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     if (mounted) _refresh();
   }
 
-  Future<List<Uint8List>> _normalizeAll(List<String> paths) async => [
-        for (final p in paths) await normalizeImage(await XFile(p).readAsBytes())
-      ];
-
   Future<void> _openImportSession({
     Future<List<Uint8List>> Function()? loadImages,
     Future<List<String>> Function()? loadPaths,
@@ -254,30 +253,22 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
           cleanLook: false,
           skipCrop: skipCrop,
         ),
-        transitionsBuilder: (_, anim, _, child) => FadeTransition(opacity: anim, child: child),
+        transitionsBuilder: (_, anim, _, child) =>
+            FadeTransition(opacity: anim, child: child),
       ),
     );
     if (mounted) _refresh();
   }
 
-  Future<void> _scan() => _openImportSession(
-        skipCrop: true,
-        loadImages: () async {
-          final r = await CunningDocumentScanner.scanDocuments(
-            scannerSource: ScannerSource.cameraAndGallery,
-          );
-          if (r == null || r.images.isEmpty) return [];
-          return _normalizeAll(r.images);
-        },
-      );
+  Future<void> _scan() => _takePhoto();
 
   Future<Uint8List?> _scanOne() async {
-    final r = await CunningDocumentScanner.scanDocuments(
-      noOfPages: 1,
-      scannerSource: ScannerSource.cameraAndGallery,
+    final paths = await Navigator.push<List<String>>(
+      context,
+      MaterialPageRoute(builder: (_) => const CameraPage(maxShots: 1)),
     );
-    if (r == null || r.images.isEmpty) return null;
-    return normalizeImage(await XFile(r.images.first).readAsBytes());
+    if (paths == null || paths.isEmpty) return null;
+    return normalizeImage(await XFile(paths.first).readAsBytes());
   }
 
   Future<void> _scanIdCard() async {
@@ -291,8 +282,14 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
           title: Text(t('backSide')),
           content: Text(t('scanBackQ')),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: Text(t('frontOnly'))),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(t('scanBack'))),
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(t('frontOnly')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(t('scanBack')),
+            ),
           ],
         ),
       );
@@ -314,16 +311,16 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
   }
 
   Future<void> _fromGallery() => _openImportSession(
-        loadPaths: () async {
-          final f = await ImagePicker().pickMultiImage();
-          return f.map((x) => x.path).toList();
-        },
-      );
+    loadPaths: () async {
+      final f = await ImagePicker().pickMultiImage();
+      return f.map((x) => x.path).toList();
+    },
+  );
 
   Future<void> _fromFiles() => _openImportSession(
-        skipCrop: true,
-        loadImages: () => pickFilesAsPages(context),
-      );
+    skipCrop: true,
+    loadImages: () => pickFilesAsPages(context),
+  );
 
   Future<String?> _ask(String title, {String initial = ''}) async {
     final c = TextEditingController(text: initial);
@@ -333,8 +330,14 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
         title: Text(title),
         content: TextField(controller: c, autofocus: true),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: Text(t('cancel'))),
-          FilledButton(onPressed: () => Navigator.pop(context, c.text.trim()), child: Text(t('ok'))),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(t('cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, c.text.trim()),
+            child: Text(t('ok')),
+          ),
         ],
       ),
     );
@@ -390,7 +393,9 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     if (!mounted) return;
     await Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => ViewerPage(doc: d, initialPage: initialPage)),
+      MaterialPageRoute(
+        builder: (_) => ViewerPage(doc: d, initialPage: initialPage),
+      ),
     );
     if (mounted) _refresh();
   }
@@ -422,7 +427,9 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     if (!mounted) return;
     switch (action) {
       case 'lock':
-        final problem = await deviceAuth(d.locked ? 'Remove the lock' : 'Lock ${d.name}');
+        final problem = await deviceAuth(
+          d.locked ? 'Remove the lock' : 'Lock ${d.name}',
+        );
         if (problem != null) {
           _msg(problem);
         } else {
@@ -433,7 +440,10 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       case 'edit':
         await _openEditor(doc: d);
       case 'word':
-        await Navigator.push(context, MaterialPageRoute(builder: (_) => RebuildPage(doc: d)));
+        await Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => RebuildPage(doc: d)),
+        );
       case 'share':
         try {
           await exportDialog(context, d);
@@ -447,7 +457,11 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
         final existing = d.tags.join(', ');
         final raw = await _ask(t('tagsLabel'), initial: existing);
         if (raw != null) {
-          final parsed = raw.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+          final parsed = raw
+              .split(',')
+              .map((e) => e.trim())
+              .where((e) => e.isNotEmpty)
+              .toList();
           await Store.setTags(d, parsed);
         }
       case 'move':
@@ -456,9 +470,15 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
           builder: (_) => SimpleDialog(
             title: Text(t('moveTo')),
             children: [
-              SimpleDialogOption(onPressed: () => Navigator.pop(context, ''), child: Text(t('mainList'))),
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, ''),
+                child: Text(t('mainList')),
+              ),
               for (final f in Store.folders())
-                SimpleDialogOption(onPressed: () => Navigator.pop(context, f), child: Text(f)),
+                SimpleDialogOption(
+                  onPressed: () => Navigator.pop(context, f),
+                  child: Text(f),
+                ),
             ],
           ),
         );
@@ -470,7 +490,10 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
             title: Text(t('deleteConfirmTitle').replaceAll('{name}', d.name)),
             content: Text(t('deleteConfirmSub')),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(context, false), child: Text(t('cancel'))),
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: Text(t('cancel')),
+              ),
               FilledButton(
                 style: FilledButton.styleFrom(
                   backgroundColor: AppTokens.of(context).destructive,
@@ -488,19 +511,25 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
   }
 
   Widget _docMenuBuilder(ScanDoc d) => PopupMenuButton<String>(
-        onSelected: (a) => _menu(a, d),
-        itemBuilder: (_) => [
-          PopupMenuItem(value: 'fav', child: Text(d.favourite ? t('unfavourite') : t('favouriteAction'))),
-          PopupMenuItem(value: 'edit', child: Text(t('editPages'))),
-          PopupMenuItem(value: 'word', child: Text(t('wordEditor'))),
-          PopupMenuItem(value: 'share', child: Text(t('shareBtn'))),
-          PopupMenuItem(value: 'tag', child: Text(t('tagsLabel'))),
-          PopupMenuItem(value: 'lock', child: Text(d.locked ? t('removeLock') : t('lockInApp'))),
-          PopupMenuItem(value: 'rename', child: Text(t('rename'))),
-          PopupMenuItem(value: 'move', child: Text(t('moveToFolder'))),
-          PopupMenuItem(value: 'delete', child: Text(t('delete'))),
-        ],
-      );
+    onSelected: (a) => _menu(a, d),
+    itemBuilder: (_) => [
+      PopupMenuItem(
+        value: 'fav',
+        child: Text(d.favourite ? t('unfavourite') : t('favouriteAction')),
+      ),
+      PopupMenuItem(value: 'edit', child: Text(t('editPages'))),
+      PopupMenuItem(value: 'word', child: Text(t('wordEditor'))),
+      PopupMenuItem(value: 'share', child: Text(t('shareBtn'))),
+      PopupMenuItem(value: 'tag', child: Text(t('tagsLabel'))),
+      PopupMenuItem(
+        value: 'lock',
+        child: Text(d.locked ? t('removeLock') : t('lockInApp')),
+      ),
+      PopupMenuItem(value: 'rename', child: Text(t('rename'))),
+      PopupMenuItem(value: 'move', child: Text(t('moveToFolder'))),
+      PopupMenuItem(value: 'delete', child: Text(t('delete'))),
+    ],
+  );
 
   Future<ScanDoc?> _pickDocument() async {
     final pool = Store.all();
@@ -521,8 +550,16 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
             ),
             for (final d in pool)
               ListTile(
-                leading: Icon(d.locked ? Icons.lock_outline_rounded : Icons.description_outlined),
-                title: Text(d.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                leading: Icon(
+                  d.locked
+                      ? Icons.lock_outline_rounded
+                      : Icons.description_outlined,
+                ),
+                title: Text(
+                  d.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
                 subtitle: Text('${d.pages} ${t('pagesWord')}'),
                 onTap: () => Navigator.pop(ctx, d),
               ),
@@ -540,7 +577,11 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
   }) async {
     if (initialDoc != null) {
       if (!await _allowed(initialDoc, 'Open ${initialDoc.name}')) return null;
-      return (await initialDoc.pdf.readAsBytes(), initialDoc.name, initialDoc.folder);
+      return (
+        await initialDoc.pdf.readAsBytes(),
+        initialDoc.name,
+        initialDoc.folder,
+      );
     }
     final pool = Store.all();
     final choice = await showModalBottomSheet<String>(
@@ -555,7 +596,10 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
               child: Text(t('chooseDoc'), style: AppType.section(ctx)),
             ),
             ListTile(
-              leading: Icon(Icons.folder_open_outlined, color: AppTokens.of(ctx).primary),
+              leading: Icon(
+                Icons.folder_open_outlined,
+                color: AppTokens.of(ctx).primary,
+              ),
               title: Text(t('openFileTitle')),
               subtitle: const Text('Pick a PDF from device storage'),
               onTap: () => Navigator.pop(ctx, '__external__'),
@@ -563,8 +607,16 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
             if (pool.isNotEmpty) const Divider(height: 1),
             for (final d in pool)
               ListTile(
-                leading: Icon(d.locked ? Icons.lock_outline_rounded : Icons.description_outlined),
-                title: Text(d.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                leading: Icon(
+                  d.locked
+                      ? Icons.lock_outline_rounded
+                      : Icons.description_outlined,
+                ),
+                title: Text(
+                  d.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
                 subtitle: Text('${d.pages} ${t('pagesWord')}'),
                 onTap: () => Navigator.pop(ctx, d.id),
               ),
@@ -582,7 +634,10 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       final f = files.first;
       final bytes = f.path != null ? await File(f.path!).readAsBytes() : null;
       if (bytes == null) return null;
-      final cleanName = f.name.replaceFirst(RegExp(r'\.pdf$', caseSensitive: false), '');
+      final cleanName = f.name.replaceFirst(
+        RegExp(r'\.pdf$', caseSensitive: false),
+        '',
+      );
       return (bytes, cleanName, '');
     }
     final doc = pool.where((d) => d.id == choice).firstOrNull;
@@ -618,13 +673,25 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
         await _fromFiles();
       case 'scan_qr':
       case 'qr_scan':
-        await Navigator.push(context, MaterialPageRoute(builder: (_) => const QrPage()));
+        await Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const QrPage()),
+        );
       case 'write_hand':
-        await Navigator.push(context, MaterialPageRoute(builder: (_) => const InkPage()));
+        await Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const InkPage()),
+        );
       case 'solve_math':
-        await Navigator.push(context, MaterialPageRoute(builder: (_) => const MathPage()));
+        await Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const MathPage()),
+        );
       case 'extract_text':
-        await Navigator.push(context, MaterialPageRoute(builder: (_) => const OcrScreen()));
+        await Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const OcrScreen()),
+        );
         if (mounted) _refresh();
       case 'open_safe':
         await _openFolderPage(Store.safeFolder);
@@ -737,7 +804,10 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       case 'extract_pages':
         final d = await _pickDocument();
         if (d == null || !mounted) return;
-        await Navigator.push(context, MaterialPageRoute(builder: (_) => ViewerPage(doc: d)));
+        await Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => ViewerPage(doc: d)),
+        );
         if (mounted) _refresh();
       case 'pdf_to_images':
         final d = await _pickDocument();
@@ -814,15 +884,24 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
         final d = await _pickDocument();
         if (d == null || !mounted) return;
         if (d.text.trim().isEmpty) {
-          await Navigator.push(context, MaterialPageRoute(builder: (_) => OcrScreen(doc: d)));
+          await Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => OcrScreen(doc: d)),
+          );
           if (mounted) _refresh();
         } else {
-          await Navigator.push(context, MaterialPageRoute(builder: (_) => TranslatePage(text: d.text)));
+          await Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => TranslatePage(text: d.text)),
+          );
         }
       case 'rebuild_doc':
         final d = await _pickDocument();
         if (d == null || !mounted) return;
-        await Navigator.push(context, MaterialPageRoute(builder: (_) => RebuildPage(doc: d)));
+        await Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => RebuildPage(doc: d)),
+        );
     }
   }
 
@@ -900,8 +979,15 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
                         return CheckboxListTile(
                           value: checked,
                           title: Text(t(tool.titleKey)),
-                          subtitle: Text(t(tool.subtitleKey), maxLines: 1, overflow: TextOverflow.ellipsis),
-                          secondary: Icon(tool.icon, color: tool.resolveColor(AppTokens.of(ctx))),
+                          subtitle: Text(
+                            t(tool.subtitleKey),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          secondary: Icon(
+                            tool.icon,
+                            color: tool.resolveColor(AppTokens.of(ctx)),
+                          ),
                           onChanged: (v) {
                             setSheet(() {
                               if (v == true) {
@@ -1031,16 +1117,25 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              leading: Icon(Icons.photo_library_outlined, color: AppTokens.of(ctx).primary),
+              leading: Icon(
+                Icons.photo_library_outlined,
+                color: AppTokens.of(ctx).primary,
+              ),
               title: Text(t('photosToPdf'), style: AppType.toolTitle(ctx)),
-              subtitle: Text(t('toolSubImagesToPdf'), style: AppType.metadata(ctx)),
+              subtitle: Text(
+                t('toolSubImagesToPdf'),
+                style: AppType.metadata(ctx),
+              ),
               onTap: () {
                 Navigator.pop(ctx);
                 _fromGallery();
               },
             ),
             ListTile(
-              leading: Icon(Icons.folder_open_outlined, color: AppTokens.of(ctx).primary),
+              leading: Icon(
+                Icons.folder_open_outlined,
+                color: AppTokens.of(ctx).primary,
+              ),
               title: Text(t('openFileTitle'), style: AppType.toolTitle(ctx)),
               subtitle: Text(t('importFileSub'), style: AppType.metadata(ctx)),
               onTap: () {
@@ -1066,47 +1161,47 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
 
     final body = switch (tabIndex) {
       0 => HomeScreen(
-          allDocs: allDocs,
-          quickToolIds: _quickToolIds,
-          bottomClearance: clearance,
-          isGridView: _homeGridView,
-          onToggleViewMode: () async {
-            final next = !_homeGridView;
-            setState(() => _homeGridView = next);
-            final prefs = await SharedPreferences.getInstance();
-            await prefs.setBool('home_grid_view', next);
-          },
-          onImport: _openImportSheet,
-          onOpenSearch: _openSearch,
-          onOpenSettings: _openSettings,
-          onOpenTools: () => _selectTab(1),
-          onOpenFolder: _openFolderPage,
-          onRunTool: _runTool,
-          onToggleFavourite: _toggleFavourite,
-          onOpenDoc: (d) => _openDoc(d),
-          docMenuBuilder: _docMenuBuilder,
-        ),
+        allDocs: allDocs,
+        quickToolIds: _quickToolIds,
+        bottomClearance: clearance,
+        isGridView: _homeGridView,
+        onToggleViewMode: () async {
+          final next = !_homeGridView;
+          setState(() => _homeGridView = next);
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setBool('home_grid_view', next);
+        },
+        onImport: _openImportSheet,
+        onOpenSearch: _openSearch,
+        onOpenSettings: _openSettings,
+        onOpenTools: () => _selectTab(1),
+        onOpenFolder: _openFolderPage,
+        onRunTool: _runTool,
+        onToggleFavourite: _toggleFavourite,
+        onOpenDoc: (d) => _openDoc(d),
+        docMenuBuilder: _docMenuBuilder,
+      ),
       _ => ToolsScreen(
-          quickToolIds: _quickToolIds,
-          bottomClearance: clearance,
-          embedded: true,
-          onOpenSearch: _openSearch,
-          onOpenSettings: _openSettings,
-          onRunTool: _runTool,
-          onTogglePin: _togglePin,
-          onShowGuide: (tool) {
-            final tk = AppTokens.of(context);
-            maybeShowToolGuide(
-              context,
-              toolId: tool.id,
-              fallbackTitle: t(tool.titleKey),
-              fallbackSummary: t(tool.subtitleKey),
-              icon: tool.icon,
-              accentColor: tool.resolveColor(tk),
-              force: true,
-            );
-          },
-        ),
+        quickToolIds: _quickToolIds,
+        bottomClearance: clearance,
+        embedded: true,
+        onOpenSearch: _openSearch,
+        onOpenSettings: _openSettings,
+        onRunTool: _runTool,
+        onTogglePin: _togglePin,
+        onShowGuide: (tool) {
+          final tk = AppTokens.of(context);
+          maybeShowToolGuide(
+            context,
+            toolId: tool.id,
+            fallbackTitle: t(tool.titleKey),
+            fallbackSummary: t(tool.subtitleKey),
+            icon: tool.icon,
+            accentColor: tool.resolveColor(tk),
+            force: true,
+          );
+        },
+      ),
     };
 
     return PopScope(
@@ -1127,7 +1222,8 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
         }
         final now = DateTime.now();
         final prev = _lastBackAt;
-        if (prev != null && now.difference(prev) <= const Duration(seconds: 2)) {
+        if (prev != null &&
+            now.difference(prev) <= const Duration(seconds: 2)) {
           _lastBackAt = null;
           ScaffoldMessenger.of(context).hideCurrentSnackBar();
           SystemNavigator.pop();

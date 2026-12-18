@@ -21,6 +21,7 @@ class ScanDoc {
     this.locked = false,
     this.favourite = false,
     this.tags = const [],
+    this.sourceKind = 'scan',
   });
 
   final Directory dir;
@@ -32,6 +33,9 @@ class ScanDoc {
   final bool favourite;
   final List<String> tags;
   final List<dynamic> pageMeta; // per page: filter and overlays
+  final String sourceKind; // 'scan' | 'pdf'
+
+  bool get isPdfBacked => sourceKind == 'pdf';
 
   String get id => dir.path.split('/').last;
   String get folder {
@@ -39,11 +43,15 @@ class ScanDoc {
     return parent == 'scans' ? '' : parent;
   }
 
-  bool get hasMask => pageMeta.any((m) =>
-      ((m as Map)['overlays'] as List).any((o) => (o as Map)['mask'] == true));
+  bool get hasMask => pageMeta.any(
+    (m) =>
+        ((m as Map)['overlays'] as List).any((o) => (o as Map)['mask'] == true),
+  );
 
-  bool get hasWatermark => pageMeta.any((m) =>
-      ((m as Map)['overlays'] as List).any((o) => (o as Map)['wm'] == true));
+  bool get hasWatermark => pageMeta.any(
+    (m) =>
+        ((m as Map)['overlays'] as List).any((o) => (o as Map)['wm'] == true),
+  );
 
   File get pdf => File('${dir.path}/doc.pdf');
   File page(int i) => File('${dir.path}/p$i.jpg');
@@ -61,15 +69,35 @@ class ScanDoc {
 
 /// One page as saved: the flattened picture plus what is needed to edit it again.
 class PageSave {
-  PageSave(this.finalJpg,
-      {Uint8List? base, this.filter = PageFilter.original, List<PageOverlay>? overlays})
-      : base = base ?? finalJpg,
-        overlays = overlays ?? [];
+  PageSave(
+    this.finalJpg, {
+    Uint8List? base,
+    this.filter = PageFilter.original,
+    List<PageOverlay>? overlays,
+  }) : base = base ?? finalJpg,
+       overlays = overlays ?? [];
 
   final Uint8List finalJpg; // what the PDF shows
   final Uint8List base; // rotated, no filter, no overlays
   final PageFilter filter;
   final List<PageOverlay> overlays;
+}
+
+/// One PDF part for atomic batch publication (e.g. Split PDF).
+class BatchPdfItem {
+  const BatchPdfItem({
+    required this.name,
+    required this.pdfBytes,
+    this.thumbs = const [],
+    this.text = '',
+    this.pageCount,
+  });
+
+  final String name;
+  final Uint8List pdfBytes;
+  final List<Uint8List> thumbs;
+  final String text;
+  final int? pageCount;
 }
 
 class Store {
@@ -80,6 +108,7 @@ class Store {
 
   static const _stagingPrefix = '.staging_';
   static const _backupPrefix = '.backup_';
+  static const _batchManifestPrefix = '.batch_manifest_';
 
   static bool _isInternalDir(Directory d) {
     final name = d.path.split('/').last;
@@ -101,6 +130,7 @@ class Store {
 
   static void _cleanupStaleStaging() {
     if (!root.existsSync()) return;
+    _recoverBatchManifests();
     for (final entry in root.listSync(recursive: true).whereType<Directory>()) {
       final name = entry.path.split('/').last;
       if (name.startsWith(_stagingPrefix)) {
@@ -111,16 +141,74 @@ class Store {
     }
   }
 
+  /// Recovers or cleans up any interrupted batch publish operations using
+  /// their durable `.batch_manifest_*.json` records. Only files created by
+  /// that batch operation are touched.
+  static void recoverInterruptedBatches() => _recoverBatchManifests();
+
+  static void _recoverBatchManifests() {
+    if (!root.existsSync()) return;
+    for (final f in root.listSync(recursive: true).whereType<File>()) {
+      final fname = f.path.split('/').last;
+      if (!fname.startsWith(_batchManifestPrefix) || !fname.endsWith('.json')) {
+        continue;
+      }
+      try {
+        final data = jsonDecode(f.readAsStringSync()) as Map<String, dynamic>;
+        final committed = data['committed'] == true;
+        final entries = (data['entries'] as List?) ?? const [];
+        if (!committed) {
+          // Interrupted before commit: delete any targets already renamed by
+          // this batch (if any) and all staging dirs created by it.
+          for (final e in entries) {
+            final map = e as Map<String, dynamic>;
+            final staging = Directory(map['staging'] as String);
+            if (staging.existsSync()) {
+              try {
+                staging.deleteSync(recursive: true);
+              } catch (_) {}
+            }
+          }
+        } else {
+          // Committed: finish moving any unmoved staging dirs, or clean stale staging.
+          for (final e in entries) {
+            final map = e as Map<String, dynamic>;
+            final staging = Directory(map['staging'] as String);
+            final target = Directory(map['target'] as String);
+            if (staging.existsSync() && !target.existsSync()) {
+              try {
+                staging.renameSync(target.path);
+              } catch (_) {}
+            } else if (staging.existsSync()) {
+              try {
+                staging.deleteSync(recursive: true);
+              } catch (_) {}
+            }
+          }
+        }
+        if (f.existsSync()) f.deleteSync();
+      } catch (_) {
+        try {
+          if (f.existsSync()) f.deleteSync();
+        } catch (_) {}
+      }
+    }
+  }
+
   static Directory _folderDir(String folder) =>
       folder.isEmpty ? root : Directory('${root.path}/$folder');
 
-  static List<String> folders() => root
-      .listSync()
-      .whereType<Directory>()
-      .where((d) => !_isInternalDir(d) && !File('${d.path}/meta.json').existsSync())
-      .map((d) => d.path.split('/').last)
-      .toList()
-    ..sort();
+  static List<String> folders() =>
+      root
+          .listSync()
+          .whereType<Directory>()
+          .where(
+            (d) =>
+                !_isInternalDir(d) && !File('${d.path}/meta.json').existsSync(),
+          )
+          .map((d) => d.path.split('/').last)
+          .toList()
+        ..sort();
 
   static Future<void> createFolder(String name) =>
       Directory('${root.path}/$name').create();
@@ -131,7 +219,9 @@ class Store {
     if (!meta.existsSync()) return null;
     final m = jsonDecode(meta.readAsStringSync()) as Map<String, dynamic>;
     final rawTags = m['tags'];
-    final tags = rawTags is List ? [for (final t in rawTags) t.toString()] : const <String>[];
+    final tags = rawTags is List
+        ? [for (final t in rawTags) t.toString()]
+        : const <String>[];
     return ScanDoc(
       d,
       m['name'] as String,
@@ -142,6 +232,7 @@ class Store {
       locked: m['locked'] == true,
       favourite: m['favourite'] == true,
       tags: tags,
+      sourceKind: (m['sourceKind'] as String?) ?? 'scan',
     );
   }
 
@@ -159,9 +250,9 @@ class Store {
   }
 
   static List<ScanDoc> all() => [
-        ...list(''),
-        for (final f in folders().where((f) => f != safeFolder)) ...list(f),
-      ];
+    ...list(''),
+    for (final f in folders().where((f) => f != safeFolder)) ...list(f),
+  ];
 
   /// Incremented on every save, delete, rename, favourite, tag, or move so
   /// Home and My Files stay synchronized immediately without tab switching.
@@ -180,28 +271,37 @@ class Store {
     PdfPageSizeMode pageSize = PdfPageSizeMode.fit,
     PdfMarginMode marginMode = PdfMarginMode.none,
     String? password,
+    Uint8List? rawPdfBytes,
+    String? sourceKind,
   }) async {
     final id = existing?.id ?? DateTime.now().microsecondsSinceEpoch.toString();
     final parentDir = _folderDir(folder);
     await parentDir.create(recursive: true);
     final targetDir = Directory('${parentDir.path}/$id');
     final stamp = DateTime.now().microsecondsSinceEpoch;
-    final stagingDir = Directory('${parentDir.path}/$_stagingPrefix${id}_$stamp');
+    final stagingDir = Directory(
+      '${parentDir.path}/$_stagingPrefix${id}_$stamp',
+    );
     await stagingDir.create(recursive: true);
 
     try {
       final pageMeta = <Map<String, dynamic>>[];
       for (var i = 0; i < pages.length; i++) {
         final p = pages[i];
-        await File('${stagingDir.path}/p$i.jpg').writeAsBytes(p.finalJpg, flush: true);
-        final editable = !identical(p.base, p.finalJpg);
+        if (p.finalJpg.isNotEmpty) {
+          await File('${stagingDir.path}/p$i.jpg')
+              .writeAsBytes(p.finalJpg, flush: true);
+        }
+        final editable = p.base.isNotEmpty && !identical(p.base, p.finalJpg);
         if (editable) {
-          await File('${stagingDir.path}/b$i.jpg').writeAsBytes(p.base, flush: true);
+          await File('${stagingDir.path}/b$i.jpg')
+              .writeAsBytes(p.base, flush: true);
         }
         final ov = <Map<String, dynamic>>[];
         for (var k = 0; k < p.overlays.length; k++) {
           final o = p.overlays[k];
-          await File('${stagingDir.path}/o${i}_$k.png').writeAsBytes(o.png, flush: true);
+          await File('${stagingDir.path}/o${i}_$k.png')
+              .writeAsBytes(o.png, flush: true);
           ov.add({
             'file': 'o${i}_$k.png',
             'fx': o.fx,
@@ -212,16 +312,22 @@ class Store {
             'wm': o.watermark,
           });
         }
-        pageMeta.add({'base': editable, 'filter': p.filter.name, 'overlays': ov});
+        pageMeta.add({
+          'base': editable,
+          'filter': p.filter.name,
+          'overlays': ov,
+        });
       }
 
-      final pdfBytes = await buildPdf(
-        [for (final p in pages) p.finalJpg],
-        ocr: ocr,
-        password: password,
-        pageSize: pageSize,
-        marginMode: marginMode,
-      );
+      final pdfBytes =
+          rawPdfBytes ??
+          await buildPdf(
+            [for (final p in pages) p.finalJpg],
+            ocr: ocr,
+            password: password,
+            pageSize: pageSize,
+            marginMode: marginMode,
+          );
       final stagedPdf = File('${stagingDir.path}/doc.pdf');
       await stagedPdf.writeAsBytes(pdfBytes, flush: true);
       if (!stagedPdf.existsSync() || stagedPdf.lengthSync() == 0) {
@@ -229,11 +335,16 @@ class Store {
       }
 
       if (ocr != null) {
-        await File('${stagingDir.path}/ocr.json')
-            .writeAsString(jsonEncode([for (final o in ocr) o.toJson()]), flush: true);
+        await File('${stagingDir.path}/ocr.json').writeAsString(
+          jsonEncode([for (final o in ocr) o.toJson()]),
+          flush: true,
+        );
       }
 
       final created = existing?.created ?? DateTime.now();
+      final effectiveKind =
+          sourceKind ??
+          (rawPdfBytes != null ? 'pdf' : (existing?.sourceKind ?? 'scan'));
       final stagedMeta = File('${stagingDir.path}/meta.json');
       await stagedMeta.writeAsString(
         jsonEncode({
@@ -245,6 +356,7 @@ class Store {
           'locked': existing?.locked ?? false,
           'favourite': existing?.favourite ?? false,
           'tags': existing?.tags ?? const <String>[],
+          'sourceKind': effectiveKind,
         }),
         flush: true,
       );
@@ -258,7 +370,9 @@ class Store {
       try {
         await stagingDir.rename(targetDir.path);
       } catch (e) {
-        if (backupDir != null && backupDir.existsSync() && !targetDir.existsSync()) {
+        if (backupDir != null &&
+            backupDir.existsSync() &&
+            !targetDir.existsSync()) {
           await backupDir.rename(targetDir.path);
         }
         rethrow;
@@ -267,7 +381,9 @@ class Store {
       if (backupDir != null && backupDir.existsSync()) {
         await backupDir.delete(recursive: true);
       }
-      if (existing != null && existing.dir.path != targetDir.path && existing.dir.existsSync()) {
+      if (existing != null &&
+          existing.dir.path != targetDir.path &&
+          existing.dir.existsSync()) {
         await existing.dir.delete(recursive: true);
       }
 
@@ -287,36 +403,252 @@ class Store {
     }
   }
 
+  /// Atomically stages and publishes a batch of PDF-backed documents (such as
+  /// Split PDF parts) using a durable manifest. On any failure or interruption,
+  /// zero partial documents are exposed and only files created by this batch
+  /// are cleaned up.
+  static Future<List<ScanDoc>> saveBatchPdfCopies({
+    required String folder,
+    required List<BatchPdfItem> items,
+    Future<void> Function(int index, File stagedPdf)? onStageItem,
+  }) async {
+    if (items.isEmpty) return const [];
+    final parentDir = _folderDir(folder);
+    await parentDir.create(recursive: true);
+
+    final existingNames = list(folder).map((d) => d.name.toLowerCase()).toSet();
+    final batchStamp = DateTime.now().microsecondsSinceEpoch;
+    final manifestFile = File(
+      '${parentDir.path}/$_batchManifestPrefix$batchStamp.json',
+    );
+
+    final stagingDirs = <Directory>[];
+    final targetDirs = <Directory>[];
+    final manifestEntries = <Map<String, String>>[];
+
+    try {
+      for (var i = 0; i < items.length; i++) {
+        final item = items[i];
+        var candidate = item.name.trim().isEmpty
+            ? 'Document'
+            : item.name.trim();
+        if (existingNames.contains(candidate.toLowerCase())) {
+          var suffix = 2;
+          while (existingNames.contains('$candidate ($suffix)'.toLowerCase())) {
+            suffix++;
+          }
+          candidate = '$candidate ($suffix)';
+        }
+        existingNames.add(candidate.toLowerCase());
+
+        final id = '${batchStamp}_$i';
+        final stagingDir = Directory(
+          '${parentDir.path}/$_stagingPrefix${id}_stage',
+        );
+        final targetDir = Directory('${parentDir.path}/$id');
+        await stagingDir.create(recursive: true);
+        stagingDirs.add(stagingDir);
+        targetDirs.add(targetDir);
+        manifestEntries.add({
+          'staging': stagingDir.path,
+          'target': targetDir.path,
+        });
+
+        final stagedPdf = File('${stagingDir.path}/doc.pdf');
+        await stagedPdf.writeAsBytes(item.pdfBytes, flush: true);
+        if (onStageItem != null) {
+          await onStageItem(i, stagedPdf);
+        }
+        if (!stagedPdf.existsSync() || stagedPdf.lengthSync() == 0) {
+          throw StateError(
+            'Staged batch PDF verification failed for part ${i + 1}',
+          );
+        }
+
+        final count = item.pageCount ?? item.thumbs.length;
+        final pageMeta = <Map<String, dynamic>>[];
+        for (var p = 0; p < count; p++) {
+          if (p < item.thumbs.length && item.thumbs[p].isNotEmpty) {
+            await File('${stagingDir.path}/p$p.jpg')
+                .writeAsBytes(item.thumbs[p], flush: true);
+          }
+          pageMeta.add({
+            'base': false,
+            'filter': PageFilter.original.name,
+            'overlays': const [],
+          });
+        }
+
+        await File('${stagingDir.path}/meta.json').writeAsString(
+          jsonEncode({
+            'name': candidate,
+            'created': DateTime.fromMicrosecondsSinceEpoch(batchStamp + i)
+                .toIso8601String(),
+            'pages': count,
+            'text': item.text,
+            'pageMeta': pageMeta,
+            'locked': false,
+            'favourite': false,
+            'tags': const <String>[],
+            'sourceKind': 'pdf',
+          }),
+          flush: true,
+        );
+      }
+
+      // Persist manifest uncommitted first, then mark committed once all parts staged.
+      await manifestFile.writeAsString(
+        jsonEncode({'committed': false, 'entries': manifestEntries}),
+        flush: true,
+      );
+      await manifestFile.writeAsString(
+        jsonEncode({'committed': true, 'entries': manifestEntries}),
+        flush: true,
+      );
+
+      final moved = <int>[];
+      try {
+        for (var i = 0; i < stagingDirs.length; i++) {
+          await stagingDirs[i].rename(targetDirs[i].path);
+          moved.add(i);
+        }
+      } catch (e) {
+        for (final idx in moved.reversed) {
+          if (targetDirs[idx].existsSync() && !stagingDirs[idx].existsSync()) {
+            try {
+              await targetDirs[idx].rename(stagingDirs[idx].path);
+            } catch (_) {}
+          }
+        }
+        rethrow;
+      }
+
+      if (manifestFile.existsSync()) {
+        await manifestFile.delete();
+      }
+
+      final docs = <ScanDoc>[];
+      for (final target in targetDirs) {
+        final doc = _read(target);
+        if (doc != null) {
+          try {
+            PaintingBinding.instance.imageCache.evict(FileImage(doc.thumb));
+          } catch (_) {}
+          docs.add(doc);
+        }
+      }
+      revision.value++;
+      return docs;
+    } catch (e) {
+      for (final s in stagingDirs) {
+        if (s.existsSync()) {
+          try {
+            await s.delete(recursive: true);
+          } catch (_) {}
+        }
+      }
+      if (manifestFile.existsSync()) {
+        try {
+          await manifestFile.delete();
+        } catch (_) {}
+      }
+      rethrow;
+    }
+  }
+
+  /// Asynchronous version of [loadPages] that avoids synchronous disk reads on the UI isolate.
+  static Future<List<PageSave>> loadPagesAsync(ScanDoc d) async {
+    final result = <PageSave>[];
+    for (var i = 0; i < d.pages; i++) {
+      final pageFile = d.page(i);
+      final fin = await pageFile.exists()
+          ? await pageFile.readAsBytes()
+          : Uint8List(0);
+      final m = i < d.pageMeta.length
+          ? d.pageMeta[i] as Map<String, dynamic>
+          : null;
+      if (m == null || m['base'] != true) {
+        result.add(PageSave(fin));
+        continue;
+      }
+      final baseFile = File('${d.dir.path}/b$i.jpg');
+      final baseBytes = await baseFile.exists()
+          ? await baseFile.readAsBytes()
+          : fin;
+      final overlays = <PageOverlay>[];
+      for (final o in m['overlays'] as List) {
+        final om = o as Map;
+        overlays.add(
+          PageOverlay(
+            await File('${d.dir.path}/${om['file']}').readAsBytes(),
+            (om['fx'] as num).toDouble(),
+            (om['fy'] as num).toDouble(),
+            (om['fw'] as num).toDouble(),
+            (om['a'] as num).toDouble(),
+            mask: om['mask'] == true,
+            watermark: om['wm'] == true,
+          ),
+        );
+      }
+      result.add(
+        PageSave(
+          fin,
+          base: baseBytes,
+          filter: PageFilter.values.byName(m['filter'] as String),
+          overlays: overlays,
+        ),
+      );
+    }
+    return result;
+  }
+
   /// Pages of a saved document with everything needed to keep editing them.
   static List<PageSave> loadPages(ScanDoc d) {
     return [
       for (var i = 0; i < d.pages; i++)
         () {
-          final fin = d.page(i).readAsBytesSync();
-          final m = i < d.pageMeta.length ? d.pageMeta[i] as Map<String, dynamic> : null;
+          final pageFile = d.page(i);
+          final fin = pageFile.existsSync()
+              ? pageFile.readAsBytesSync()
+              : Uint8List(0);
+          final m = i < d.pageMeta.length
+              ? d.pageMeta[i] as Map<String, dynamic>
+              : null;
           if (m == null || m['base'] != true) return PageSave(fin);
-          return PageSave(fin,
-              base: File('${d.dir.path}/b$i.jpg').readAsBytesSync(),
-              filter: PageFilter.values.byName(m['filter'] as String),
-              overlays: [
-                for (final o in m['overlays'] as List)
-                  PageOverlay(
-                      File('${d.dir.path}/${(o as Map)['file']}').readAsBytesSync(),
-                      (o['fx'] as num).toDouble(),
-                      (o['fy'] as num).toDouble(),
-                      (o['fw'] as num).toDouble(),
-                      (o['a'] as num).toDouble(),
-                      mask: o['mask'] == true,
-                      watermark: o['wm'] == true)
-              ]);
-        }()
+          final baseFile = File('${d.dir.path}/b$i.jpg');
+          final baseBytes = baseFile.existsSync()
+              ? baseFile.readAsBytesSync()
+              : fin;
+          return PageSave(
+            fin,
+            base: baseBytes,
+            filter: PageFilter.values.byName(m['filter'] as String),
+            overlays: [
+              for (final o in m['overlays'] as List)
+                PageOverlay(
+                  File('${d.dir.path}/${(o as Map)['file']}').readAsBytesSync(),
+                  (o['fx'] as num).toDouble(),
+                  (o['fy'] as num).toDouble(),
+                  (o['fw'] as num).toDouble(),
+                  (o['a'] as num).toDouble(),
+                  mask: o['mask'] == true,
+                  watermark: o['wm'] == true,
+                ),
+            ],
+          );
+        }(),
     ];
   }
 
   /// The page as shown to others. Unmasked leaves out the black mask boxes; [watermark] false leaves out watermarks.
-  static Future<Uint8List> renderPage(PageSave p,
-      {required bool masked, bool watermark = true}) async {
-    final keep = p.overlays.where((o) => (masked || !o.mask) && (watermark || !o.watermark)).toList();
+  static Future<Uint8List> renderPage(
+    PageSave p, {
+    required bool masked,
+    bool watermark = true,
+  }) async {
+    final keep = p.overlays
+        .where((o) => (masked || !o.mask) && (watermark || !o.watermark))
+        .toList();
     // Nothing is left out, so the saved page is already exactly what is wanted.
     if (keep.length == p.overlays.length) return p.finalJpg;
     if (identical(p.base, p.finalJpg)) return p.finalJpg;
@@ -329,7 +661,7 @@ class Store {
     if (!f.existsSync()) return null;
     return [
       for (final j in jsonDecode(f.readAsStringSync()) as List)
-        OcrPage.fromJson(j as Map<String, dynamic>)
+        OcrPage.fromJson(j as Map<String, dynamic>),
     ];
   }
 
