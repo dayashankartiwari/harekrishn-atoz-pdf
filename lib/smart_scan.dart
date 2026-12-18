@@ -31,7 +31,8 @@ double blurScore(img.Image im) {
   for (var y = 1; y < h - 1; y++) {
     for (var x = 1; x < w - 1; x++) {
       final c = g.getPixel(x, y).r.toDouble();
-      final l = 4 * c -
+      final l =
+          4 * c -
           g.getPixel(x - 1, y).r -
           g.getPixel(x + 1, y).r -
           g.getPixel(x, y - 1).r -
@@ -119,19 +120,14 @@ img.Image rotateSmall(img.Image im, double degrees) {
   img.compositeImage(canvas, turned);
   final x = ((turned.width - im.width) / 2).round();
   final y = ((turned.height - im.height) / 2).round();
-  return img.copyCrop(
-    canvas,
-    x: x,
-    y: y,
-    width: im.width,
-    height: im.height,
-  );
+  return img.copyCrop(canvas, x: x, y: y, width: im.width, height: im.height);
 }
 
 /// Median colour of the bright pixels, which is the paper.
 (int, int, int) _paperColour(img.Image im) {
   final rs = <int>[], gs = <int>[], bs = <int>[];
-  final stepX = math.max(1, im.width ~/ 60), stepY = math.max(1, im.height ~/ 60);
+  final stepX = math.max(1, im.width ~/ 60),
+      stepY = math.max(1, im.height ~/ 60);
   for (var y = 0; y < im.height; y += stepY) {
     for (var x = 0; x < im.width; x += stepX) {
       final p = im.getPixel(x, y);
@@ -150,13 +146,54 @@ img.Image rotateSmall(img.Image im, double degrees) {
   return (rs[rs.length ~/ 2], gs[gs.length ~/ 2], bs[bs.length ~/ 2]);
 }
 
+/// Removes soft shadows and creases (crumpled paper): each pixel is divided by the local paper
+/// brightness, found by blurring a small copy of the page, so uneven light becomes even.
+img.Image flattenShading(img.Image im) {
+  final w = im.width, h = im.height;
+  final sw = math.max(8, w ~/ 12), sh = math.max(8, h ~/ 12);
+  final bg = img.gaussianBlur(
+    img.copyResize(
+      im,
+      width: sw,
+      height: sh,
+      interpolation: img.Interpolation.average,
+    ),
+    radius: 3,
+  );
+  final big = img.copyResize(
+    bg,
+    width: w,
+    height: h,
+    interpolation: img.Interpolation.linear,
+  );
+  final a = im.getBytes(order: img.ChannelOrder.rgb);
+  final b = big.numChannels == 3
+      ? big.getBytes(order: img.ChannelOrder.rgb)
+      : big.convert(numChannels: 3).getBytes(order: img.ChannelOrder.rgb);
+  for (var k = 0; k < a.length; k++) {
+    final d = math.max(b[k], 40);
+    a[k] = (a[k] * 235 / d).round().clamp(0, 255);
+  }
+  return img.Image.fromBytes(
+    width: w,
+    height: h,
+    bytes: a.buffer,
+    numChannels: 3,
+  );
+}
+
 /// Stretches brightness and contrast to the real ink and paper range, then sharpens a little.
 img.Image autoEnhance(img.Image src) {
-  final im = src.numChannels == 3 ? src.clone() : src.convert(numChannels: 3);
+  final im = flattenShading(
+    src.numChannels == 3 ? src.clone() : src.convert(numChannels: 3),
+  );
   final px = im.getBytes(order: img.ChannelOrder.rgb);
   final hist = List<int>.filled(256, 0);
   for (var k = 0; k < px.length; k += 3) {
-    hist[(0.299 * px[k] + 0.587 * px[k + 1] + 0.114 * px[k + 2]).round().clamp(0, 255)]++;
+    hist[(0.299 * px[k] + 0.587 * px[k + 1] + 0.114 * px[k + 2]).round().clamp(
+      0,
+      255,
+    )]++;
   }
   final total = px.length ~/ 3;
   int pct(double p) {
@@ -204,8 +241,11 @@ BigInt pageHash(img.Image im) {
   var bits = BigInt.zero;
   for (var y = 0; y < 8; y++) {
     for (var x = 0; x < 8; x++) {
-      bits = (bits << 1) |
-          (g.getPixel(x, y).r > g.getPixel(x + 1, y).r ? BigInt.one : BigInt.zero);
+      bits =
+          (bits << 1) |
+          (g.getPixel(x, y).r > g.getPixel(x + 1, y).r
+              ? BigInt.one
+              : BigInt.zero);
     }
   }
   return bits;
@@ -265,7 +305,12 @@ img.Image removeFingers(img.Image im) {
       final cb = 128 - 0.168736 * r - 0.331264 * gr + 0.5 * b;
       final cr = 128 + 0.5 * r - 0.418688 * gr - 0.081312 * b;
       final lum = 0.299 * r + 0.587 * gr + 0.114 * b;
-      if (cb > 77 && cb < 127 && cr > 140 && cr < 173 && lum > 60 && lum < 235) {
+      if (cb > 77 &&
+          cb < 127 &&
+          cr > 140 &&
+          cr < 173 &&
+          lum > 60 &&
+          lum < 235) {
         skin[y * sw + x] = 1;
       }
     }
@@ -317,7 +362,11 @@ img.Image removeFingers(img.Image im) {
       for (var dy = -grow; dy <= grow && !hit; dy += grow) {
         for (var dx = -grow; dx <= grow; dx += grow) {
           final nx = sx + dx, ny = sy + dy;
-          if (nx >= 0 && ny >= 0 && nx < sw && ny < sh && mask[ny * sw + nx] == 1) {
+          if (nx >= 0 &&
+              ny >= 0 &&
+              nx < sw &&
+              ny < sh &&
+              mask[ny * sw + nx] == 1) {
             hit = true;
             break;
           }

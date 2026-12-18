@@ -8,7 +8,6 @@ import 'package:image_picker/image_picker.dart';
 
 import 'dart:math' as math;
 
-import 'package:signature/signature.dart';
 
 import 'camera_page.dart';
 import 'crop_page.dart';
@@ -185,6 +184,20 @@ class _EditPageState extends State<EditPage> {
   }
 
   int? _selOverlay;
+
+  // Type on the page: the lines found by OCR are tapped and edited in place.
+  bool _textMode = false;
+  _Page? _textPage;
+  List<TextLineOfWords> _lines = [];
+  int _linesW = 1, _linesH = 1;
+  int? _lineEditing;
+  final Map<int, String> _lineEdits = {};
+  final TextEditingController _inlineCtrl = TextEditingController();
+  final FocusNode _inlineFocus = FocusNode();
+
+  // Draw a signature straight on the page. Points are fractions of the page size.
+  bool _signMode = false;
+  final List<List<Offset>> _sigStrokes = [];
   bool _busy = false;
   bool _navigating = false;
   bool _deleting = false;
@@ -288,6 +301,8 @@ class _EditPageState extends State<EditPage> {
   @override
   void dispose() {
     _zoomCtrl.dispose();
+    _inlineCtrl.dispose();
+    _inlineFocus.dispose();
     _name.dispose();
     super.dispose();
   }
@@ -603,46 +618,31 @@ class _EditPageState extends State<EditPage> {
       return;
     }
     if (!mounted) return;
-    final line = await showDialog<TextLineOfWords>(
-      context: context,
-      builder: (ctx) => SimpleDialog(
-        title: Text(t('tapLine')),
-        children: [
-          for (final l in lines)
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(ctx, l),
-              child: Text(
-                l.words.map((x) => x.text).join(' '),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-        ],
-      ),
-    );
-    if (line == null || !mounted) return;
+    setState(() {
+      _textMode = true;
+      _signMode = false;
+      _textPage = p;
+      _lines = lines;
+      _linesW = w;
+      _linesH = h;
+      _lineEditing = null;
+      _lineEdits.clear();
+      _selOverlay = null;
+    });
+    _msg(t('tapLine'));
+  });
+
+  /// Puts [replacement] on the page in place of OCR line [i]: the old line is covered with the
+  /// paper colour and the new text is drawn in the same place, size and ink colour.
+  Future<void> _applyLineEdit(int i, String replacement) => _guard(() async {
+    final p = _textPage ?? _cur;
+    final line = _lines[i];
+    final w = _linesW, h = _linesH;
     final box = line.words.map((x) => x.box).reduce((a, b) => a.union(b));
-    final old = line.words.map((x) => x.text).join(' ');
-    final c = TextEditingController(text: old);
-    final replacement = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(t('editText')),
-        content: TextField(controller: c, autofocus: true, maxLines: null),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(t('cancel')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, c.text),
-            child: Text(t('apply')),
-          ),
-        ],
-      ),
-    );
-    c.dispose();
-    if (replacement == null || replacement == old) return;
+    final old = _lineEdits[i] ?? line.words.map((x) => x.text).join(' ');
+    if (replacement == old) return;
+    _pushUndo();
+    _lineEdits[i] = replacement;
     final (paper, ink) = await sampleLineColours(
       p.shown,
       box.left,
@@ -661,7 +661,6 @@ class _EditPageState extends State<EditPage> {
         ch / cw,
       ),
     );
-    // Draw the new text to a picture the same height as the old line.
     final fontSize = box.height * 0.8;
     final tp = TextPainter(
       text: TextSpan(
@@ -686,9 +685,180 @@ class _EditPageState extends State<EditPage> {
     p.overlays.add(
       PageOverlay(png, box.left / w, box.top / h, fw, th / (tw < 1 ? 1 : tw)),
     );
-    _selOverlay = p.overlays.length - 1;
+    p.revision++;
     setState(() {});
   });
+
+  List<Widget> _textLayer(double w, double h) {
+    final sx = w / _linesW, sy = h / _linesH;
+    Rect rectOf(int i) {
+      final b = _lines[i].words.map((x) => x.box).reduce((a, c) => a.union(c));
+      return Rect.fromLTRB(
+        b.left * sx,
+        b.top * sy,
+        b.right * sx,
+        b.bottom * sy,
+      );
+    }
+
+    final out = <Widget>[];
+    for (var i = 0; i < _lines.length; i++) {
+      if (_lineEditing == i) continue;
+      out.add(
+        Positioned.fromRect(
+          rect: rectOf(i).inflate(2),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              _inlineCtrl.text =
+                  _lineEdits[i] ?? _lines[i].words.map((x) => x.text).join(' ');
+              setState(() => _lineEditing = i);
+              _inlineFocus.requestFocus();
+            },
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: _accent.withValues(alpha: 0.10),
+                border: Border.all(color: _accent.withValues(alpha: 0.7)),
+                borderRadius: BorderRadius.circular(3),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    final e = _lineEditing;
+    if (e != null) {
+      final r = rectOf(e);
+      final width = math.min(
+        math.max(r.width + 60, 160.0),
+        w - math.max(r.left - 4, 0),
+      );
+      out.add(
+        Positioned(
+          left: math.max(r.left - 4, 0),
+          top: math.max(r.top - 4, 0),
+          width: width,
+          child: Material(
+            color: Colors.white,
+            elevation: 4,
+            child: TextField(
+              controller: _inlineCtrl,
+              focusNode: _inlineFocus,
+              autofocus: true,
+              style: TextStyle(
+                fontSize: (r.height * 0.8).clamp(10.0, 40.0),
+                color: Colors.black,
+              ),
+              decoration: InputDecoration(
+                isDense: true,
+                filled: true,
+                fillColor: Colors.white,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 4,
+                  vertical: 4,
+                ),
+                border: OutlineInputBorder(
+                  borderSide: BorderSide(color: _accent, width: 1.5),
+                ),
+              ),
+              textInputAction: TextInputAction.done,
+              onSubmitted: (v) {
+                setState(() => _lineEditing = null);
+                _applyLineEdit(e, v);
+              },
+            ),
+          ),
+        ),
+      );
+    }
+    return out;
+  }
+
+  Widget _signLayer(double w, double h) => GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    onPanStart: (d) => setState(
+      () => _sigStrokes.add([
+        Offset(d.localPosition.dx / w, d.localPosition.dy / h),
+      ]),
+    ),
+    onPanUpdate: (d) => setState(
+      () => _sigStrokes.last.add(
+        Offset(d.localPosition.dx / w, d.localPosition.dy / h),
+      ),
+    ),
+    child: CustomPaint(
+      painter: _StrokesPainter(_sigStrokes, w, h),
+      size: Size(w, h),
+    ),
+  );
+
+  /// Turns the strokes drawn on the page into a signature picture that can be moved and resized.
+  Future<void> _finishSign() => _guard(() async {
+    final strokes = _sigStrokes.where((s) => s.length > 1).toList();
+    setState(() => _signMode = false);
+    if (strokes.isEmpty) {
+      _sigStrokes.clear();
+      return;
+    }
+    final p = _cur;
+    var minX = 1.0, minY = 1.0, maxX = 0.0, maxY = 0.0;
+    for (final st in strokes) {
+      for (final o in st) {
+        minX = math.min(minX, o.dx);
+        minY = math.min(minY, o.dy);
+        maxX = math.max(maxX, o.dx);
+        maxY = math.max(maxY, o.dy);
+      }
+    }
+    const pad = 0.01;
+    final l = (minX - pad).clamp(0.0, 1.0), tp = (minY - pad).clamp(0.0, 1.0);
+    final r = (maxX + pad).clamp(0.0, 1.0), b = (maxY + pad).clamp(0.0, 1.0);
+    const pw = 1000.0; // the page is drawn 1000 units wide
+    final wpx = ((r - l) * pw).ceil().clamp(2, 4000);
+    final hpx = ((b - tp) * pw * p.aspect).ceil().clamp(2, 4000);
+    final rec = ui.PictureRecorder();
+    final canvas = ui.Canvas(rec);
+    final pen = Paint()
+      ..color = Colors.black
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 5
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    for (final st in strokes) {
+      final path = Path()
+        ..moveTo((st.first.dx - l) * pw, (st.first.dy - tp) * pw * p.aspect);
+      for (final o in st.skip(1)) {
+        path.lineTo((o.dx - l) * pw, (o.dy - tp) * pw * p.aspect);
+      }
+      canvas.drawPath(path, pen);
+    }
+    final png = await _pngOf(rec.endRecording(), wpx, hpx);
+    _pushUndo();
+    p.overlays.add(PageOverlay(png, l, tp, r - l, hpx / wpx));
+    _selOverlay = p.overlays.length - 1;
+    _sigStrokes.clear();
+    p.revision++;
+    setState(() {});
+  });
+
+  Widget _modeBar(String hint, List<Widget> actions) => Positioned(
+    left: 12,
+    right: 12,
+    bottom: 4,
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(
+            hint,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: Colors.white70, fontSize: 13),
+          ),
+        ),
+        ...actions,
+      ],
+    ),
+  );
 
   /// Crops the current page. Warns before discarding overlays if any exist.
   Future<void> _cropPage() async {
@@ -1062,55 +1232,28 @@ class _EditPageState extends State<EditPage> {
   }
 
   Future<void> _sign() async {
-    final c = SignatureController(
-      penStrokeWidth: 4,
-      penColor: Colors.black,
-      exportPenColor: Colors.black,
-    );
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: Text(t('drawSignature')),
-        content: Container(
-          decoration: BoxDecoration(border: Border.all()),
-          child: Signature(
-            controller: c,
-            width: 280,
-            height: 140,
-            backgroundColor: Colors.white,
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: c.clear, child: Text(t('clear'))),
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(t('cancel')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(t('add')),
-          ),
-        ],
-      ),
-    );
-    if (ok == true && c.isNotEmpty) {
-      final png = await c.toPngBytes();
-      c.dispose();
-      if (png != null) _addOverlay(png, await _aspectOf(png), 0.35);
-    } else {
-      c.dispose();
-    }
+    setState(() {
+      _signMode = true;
+      _textMode = false;
+      _lineEditing = null;
+      _selOverlay = null;
+      _sigStrokes.clear();
+    });
+    _msg(t('drawSignature'));
   }
 
   Future<void> _addText({int? replaceIndex}) async {
-    final res = await showDialog<({String text, Color color, String fontKind, bool bold})>(
-      context: context,
-      builder: (_) => _AddTextDialog(
-        title: t('addText'),
-        cancelLabel: t('cancel'),
-        confirmLabel: replaceIndex != null ? t('done') : t('add'),
-      ),
-    );
+    final res =
+        await showDialog<
+          ({String text, Color color, String fontKind, bool bold})
+        >(
+          context: context,
+          builder: (_) => _AddTextDialog(
+            title: t('addText'),
+            cancelLabel: t('cancel'),
+            confirmLabel: replaceIndex != null ? t('done') : t('add'),
+          ),
+        );
     if (res == null || res.text.trim().isEmpty) return;
     final text = res.text;
     final color = res.color;
@@ -1749,7 +1892,7 @@ class _EditPageState extends State<EditPage> {
     final p = _cur;
     final displayBytes = _comparingOriginal ? p.prev : p.shown;
     final reduceMotion = shouldReduceMotion(context);
-    return Padding(
+    final page = Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 42),
       child: LayoutBuilder(
         builder: (_, box) {
@@ -1899,6 +2042,11 @@ class _EditPageState extends State<EditPage> {
                                 ],
                               ),
                             ),
+                        if (_textMode &&
+                            identical(_textPage, p) &&
+                            !_comparingOriginal)
+                          ..._textLayer(w, h),
+                        if (_signMode) Positioned.fill(child: _signLayer(w, h)),
                       ],
                     ),
                   ),
@@ -1908,6 +2056,36 @@ class _EditPageState extends State<EditPage> {
           );
         },
       ),
+    );
+    return Stack(
+      children: [
+        Positioned.fill(child: page),
+        if (_textMode && identical(_textPage, p))
+          _modeBar(t('tapLine'), [
+            FilledButton(
+              onPressed: () => setState(() {
+                _textMode = false;
+                _lineEditing = null;
+              }),
+              child: Text(t('apply')),
+            ),
+          ]),
+        if (_signMode)
+          _modeBar(t('drawSignature'), [
+            TextButton(
+              onPressed: () => setState(_sigStrokes.clear),
+              child: Text(t('clear')),
+            ),
+            TextButton(
+              onPressed: () => setState(() {
+                _signMode = false;
+                _sigStrokes.clear();
+              }),
+              child: Text(t('cancel')),
+            ),
+            FilledButton(onPressed: _finishSign, child: Text(t('add'))),
+          ]),
+      ],
     );
   }
 
@@ -2748,4 +2926,32 @@ class _AddTextDialogState extends State<_AddTextDialog> {
       ],
     );
   }
+}
+
+class _StrokesPainter extends CustomPainter {
+  _StrokesPainter(this.strokes, this.w, this.h);
+
+  final List<List<Offset>> strokes;
+  final double w, h;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final pen = Paint()
+      ..color = Colors.black
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.6
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    for (final st in strokes) {
+      if (st.length < 2) continue;
+      final path = Path()..moveTo(st.first.dx * w, st.first.dy * h);
+      for (final o in st.skip(1)) {
+        path.lineTo(o.dx * w, o.dy * h);
+      }
+      canvas.drawPath(path, pen);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_StrokesPainter old) => true;
 }
