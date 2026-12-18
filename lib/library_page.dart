@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:cunning_document_scanner/cunning_document_scanner.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -20,15 +23,17 @@ import 'pdf_builder.dart';
 import 'pickers.dart';
 import 'qr_page.dart';
 import 'rebuild_page.dart';
-import 'screens/create_sheet.dart';
 import 'screens/files_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/import_session.dart';
 import 'screens/multi_page_review.dart';
 import 'screens/ocr_screen.dart';
+import 'screens/reorder_pdf_screen.dart';
 import 'screens/search_screen.dart';
 import 'screens/settings_screen.dart';
+import 'screens/split_pdf_screen.dart';
 import 'screens/tools_screen.dart';
+import 'screens/watermark_screen.dart';
 import 'store.dart';
 import 'tools/tool_guide.dart';
 import 'tools/tool_registry.dart';
@@ -64,7 +69,13 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     _refresh();
     SharedPreferences.getInstance().then((prefs) {
       final grid = prefs.getBool('home_grid_view') ?? false;
-      if (mounted) setState(() => _homeGridView = grid);
+      final savedTab = prefs.getInt('library_tab_index') ?? 0;
+      if (mounted) {
+        setState(() {
+          _homeGridView = grid;
+          _tab = savedTab.clamp(0, 1);
+        });
+      }
     });
     loadQuickToolIds().then((ids) {
       if (mounted) setState(() => _quickToolIds = ids);
@@ -119,20 +130,84 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
 
   void _selectTab(int idx, {bool focusSearch = false}) {
     _lastBackAt = null;
+    final nextTab = idx.clamp(0, 1);
     setState(() {
-      if (idx != 1) {
-        _folder = ''; // leaving Files closes Safe
-        _picked.clear();
-      }
-      _tab = idx;
+      _tab = nextTab;
       _refresh();
     });
-    if (focusSearch && idx == 3) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _searchFocus.requestFocus();
+    SharedPreferences.getInstance().then((p) => p.setInt('library_tab_index', nextTab));
+    _searchFocus.unfocus();
+  }
+
+  Future<void> _openFolderPage(String folder) async {
+    if (folder == Store.safeFolder) {
+      final problem = await deviceAuth(t('safeOpen'));
+      if (problem != null) {
+        if (mounted) _msg(problem);
+        return;
+      }
+    }
+    setState(() {
+      _folder = folder;
+      _picked.clear();
+      _refresh();
+    });
+    if (!mounted) return;
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => StatefulBuilder(
+          builder: (ctx, setModalState) => Scaffold(
+            backgroundColor: AppTokens.of(ctx).canvas,
+            body: FilesScreen(
+              folder: _folder,
+              docs: _docs,
+              pickedIds: _picked,
+              bottomClearance: AppSpace.s24,
+              onSelectFolder: (f) async {
+                if (f == Store.safeFolder) {
+                  final problem = await deviceAuth(t('safeOpen'));
+                  if (problem != null) {
+                    if (mounted) _msg(problem);
+                    return;
+                  }
+                }
+                setModalState(() {
+                  _folder = f;
+                  _picked.clear();
+                  _docs = Store.list(_folder);
+                });
+              },
+              onNewFolder: () async {
+                await _newFolder();
+                if (ctx.mounted) setModalState(() {});
+              },
+              onOpenDoc: (d) => _openDoc(d),
+              onTogglePick: (d) => setModalState(() {
+                _picked.contains(d.id) ? _picked.remove(d.id) : _picked.add(d.id);
+              }),
+              onClearPicked: () => setModalState(_picked.clear),
+              onMergePicked: _mergeDocs,
+              onToggleFavourite: (d) async {
+                await _toggleFavourite(d);
+                if (ctx.mounted) setModalState(() {});
+              },
+              docMenuBuilder: _docMenuBuilder,
+              onScan: _scan,
+              onImportFiles: _fromFiles,
+              onOpenSearch: _openSearch,
+              onOpenSettings: _openSettings,
+            ),
+          ),
+        ),
+      ),
+    );
+    if (mounted) {
+      setState(() {
+        _folder = '';
+        _picked.clear();
+        _refresh();
       });
-    } else {
-      _searchFocus.unfocus();
     }
   }
 
@@ -460,6 +535,62 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     return chosen;
   }
 
+  Future<(Uint8List bytes, String name, String folder)?> _pickPdfSource({
+    ScanDoc? initialDoc,
+  }) async {
+    if (initialDoc != null) {
+      if (!await _allowed(initialDoc, 'Open ${initialDoc.name}')) return null;
+      return (await initialDoc.pdf.readAsBytes(), initialDoc.name, initialDoc.folder);
+    }
+    final pool = Store.all();
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(AppSpace.s16),
+              child: Text(t('chooseDoc'), style: AppType.section(ctx)),
+            ),
+            ListTile(
+              leading: Icon(Icons.folder_open_outlined, color: AppTokens.of(ctx).primary),
+              title: Text(t('openFileTitle')),
+              subtitle: const Text('Pick a PDF from device storage'),
+              onTap: () => Navigator.pop(ctx, '__external__'),
+            ),
+            if (pool.isNotEmpty) const Divider(height: 1),
+            for (final d in pool)
+              ListTile(
+                leading: Icon(d.locked ? Icons.lock_outline_rounded : Icons.description_outlined),
+                title: Text(d.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                subtitle: Text('${d.pages} ${t('pagesWord')}'),
+                onTap: () => Navigator.pop(ctx, d.id),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (choice == null || !mounted) return null;
+    if (choice == '__external__') {
+      final files = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['pdf'],
+      );
+      if (files.isEmpty) return null;
+      final f = files.first;
+      final bytes = f.path != null ? await File(f.path!).readAsBytes() : null;
+      if (bytes == null) return null;
+      final cleanName = f.name.replaceFirst(RegExp(r'\.pdf$', caseSensitive: false), '');
+      return (bytes, cleanName, '');
+    }
+    final doc = pool.where((d) => d.id == choice).firstOrNull;
+    if (doc == null) return null;
+    if (!await _allowed(doc, 'Open ${doc.name}')) return null;
+    return (await doc.pdf.readAsBytes(), doc.name, doc.folder);
+  }
+
   Future<void> _runTool(ToolSpec tool) async {
     final tk = AppTokens.of(context);
     final ok = await maybeShowToolGuide(
@@ -472,6 +603,8 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     );
     if (!ok || !mounted) return;
     switch (tool.id) {
+      case 'import_files':
+        _openImportSheet();
       case 'scan_doc':
         await _scan();
       case 'take_photo':
@@ -484,6 +617,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       case 'open_file':
         await _fromFiles();
       case 'scan_qr':
+      case 'qr_scan':
         await Navigator.push(context, MaterialPageRoute(builder: (_) => const QrPage()));
       case 'write_hand':
         await Navigator.push(context, MaterialPageRoute(builder: (_) => const InkPage()));
@@ -493,13 +627,72 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
         await Navigator.push(context, MaterialPageRoute(builder: (_) => const OcrScreen()));
         if (mounted) _refresh();
       case 'open_safe':
-        _selectTab(1);
-        await _selectFolder(Store.safeFolder);
+        await _openFolderPage(Store.safeFolder);
       case 'app_lock':
         _openSettings();
       case 'merge_pdfs':
-        _selectTab(1);
-        _msg(t('mergeHint'));
+        await _openFolderPage('');
+        if (mounted) _msg(t('mergeHint'));
+      case 'split_pdf':
+        final src = await _pickPdfSource();
+        if (src == null || !mounted) return;
+        await Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => SplitPdfScreen(
+              sourceBytes: src.$1,
+              sourceName: src.$2,
+              folder: src.$3,
+            ),
+          ),
+        );
+        if (mounted) _refresh();
+      case 'reorder_pdf':
+        final src = await _pickPdfSource();
+        if (src == null || !mounted) return;
+        await Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => ReorderPdfScreen(
+              sourceBytes: src.$1,
+              sourceName: src.$2,
+              folder: src.$3,
+            ),
+          ),
+        );
+        if (mounted) _refresh();
+      case 'add_watermark':
+        final src = await _pickPdfSource();
+        if (src == null || !mounted) return;
+        await Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => AddWatermarkScreen(
+              sourceBytes: src.$1,
+              sourceName: src.$2,
+              folder: src.$3,
+            ),
+          ),
+        );
+        if (mounted) _refresh();
+      case 'remove_watermark':
+        final src = await _pickPdfSource();
+        if (src == null || !mounted) return;
+        await Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => RemoveWatermarkScreen(
+              sourceBytes: src.$1,
+              sourceName: src.$2,
+              folder: src.$3,
+            ),
+          ),
+        );
+        if (mounted) _refresh();
+      case 'edit_pdf':
+        final d = await _pickDocument();
+        if (d == null || !mounted) return;
+        await _openEditor(doc: d);
       case 'reorder_pages':
       case 'edit_pages':
         final d = await _pickDocument();
@@ -681,20 +874,21 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(t('quickTools'), style: AppType.section(ctx)),
+                      Text(t('myFilesShortcuts'), style: AppType.section(ctx)),
                       TextButton(
-                        onPressed: () {
+                        onPressed: () async {
+                          final defaults = await resetQuickToolIds();
                           setSheet(() {
                             working
                               ..clear()
-                              ..addAll(defaultQuickToolIds);
+                              ..addAll(defaults);
                           });
                         },
-                        child: Text(t('reset')),
+                        child: Text(t('resetDefaults')),
                       ),
                     ],
                   ),
-                  Text(t('quickToolsHint'), style: AppType.metadata(ctx)),
+                  Text(t('myFilesShortcutsSub'), style: AppType.metadata(ctx)),
                   const SizedBox(height: AppSpace.s8),
                   Expanded(
                     child: ListView.builder(
@@ -827,14 +1021,37 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     );
   }
 
-  void _openCreateSheet() {
+  void _openImportSheet() {
     _lastBackAt = null;
-    showCreateSheet(
+    showModalBottomSheet<void>(
       context: context,
-      onScan: _scan,
-      onPhotosToPdf: _fromGallery,
-      onOpenFile: _fromFiles,
-      onIdCard: _scanIdCard,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: Icon(Icons.photo_library_outlined, color: AppTokens.of(ctx).primary),
+              title: Text(t('photosToPdf'), style: AppType.toolTitle(ctx)),
+              subtitle: Text(t('toolSubImagesToPdf'), style: AppType.metadata(ctx)),
+              onTap: () {
+                Navigator.pop(ctx);
+                _fromGallery();
+              },
+            ),
+            ListTile(
+              leading: Icon(Icons.folder_open_outlined, color: AppTokens.of(ctx).primary),
+              title: Text(t('openFileTitle'), style: AppType.toolTitle(ctx)),
+              subtitle: Text(t('importFileSub'), style: AppType.metadata(ctx)),
+              onTap: () {
+                Navigator.pop(ctx);
+                _fromFiles();
+              },
+            ),
+            const SizedBox(height: AppSpace.s8),
+          ],
+        ),
+      ),
     );
   }
 
@@ -859,37 +1076,36 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
             final prefs = await SharedPreferences.getInstance();
             await prefs.setBool('home_grid_view', next);
           },
+          onImport: _openImportSheet,
           onOpenSearch: _openSearch,
           onOpenSettings: _openSettings,
-          onOpenTools: _openToolsScreen,
-          onOpenFolder: (folder) {
-            _selectFolder(folder);
-            _selectTab(1);
-          },
+          onOpenTools: () => _selectTab(1),
+          onOpenFolder: _openFolderPage,
           onRunTool: _runTool,
           onToggleFavourite: _toggleFavourite,
           onOpenDoc: (d) => _openDoc(d),
           docMenuBuilder: _docMenuBuilder,
         ),
-      _ => FilesScreen(
-          folder: _folder,
-          docs: _docs,
-          pickedIds: _picked,
+      _ => ToolsScreen(
+          quickToolIds: _quickToolIds,
           bottomClearance: clearance,
-          onSelectFolder: _selectFolder,
-          onNewFolder: _newFolder,
-          onOpenDoc: (d) => _openDoc(d),
-          onTogglePick: (d) => setState(() {
-            _picked.contains(d.id) ? _picked.remove(d.id) : _picked.add(d.id);
-          }),
-          onClearPicked: () => setState(_picked.clear),
-          onMergePicked: _mergeDocs,
-          onToggleFavourite: _toggleFavourite,
-          docMenuBuilder: _docMenuBuilder,
-          onScan: _scan,
-          onImportFiles: _fromFiles,
+          embedded: true,
           onOpenSearch: _openSearch,
           onOpenSettings: _openSettings,
+          onRunTool: _runTool,
+          onTogglePin: _togglePin,
+          onShowGuide: (tool) {
+            final tk = AppTokens.of(context);
+            maybeShowToolGuide(
+              context,
+              toolId: tool.id,
+              fallbackTitle: t(tool.titleKey),
+              fallbackSummary: t(tool.subtitleKey),
+              icon: tool.icon,
+              accentColor: tool.resolveColor(tk),
+              force: true,
+            );
+          },
         ),
     };
 
@@ -928,6 +1144,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
           );
       },
       child: Scaffold(
+        backgroundColor: AppTokens.of(context).canvas,
         body: isTablet
             ? Row(
                 children: [
@@ -939,20 +1156,20 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
                       padding: const EdgeInsets.only(bottom: AppSpace.s12),
                       child: FloatingActionButton(
                         heroTag: 'rail_create',
-                        onPressed: _openCreateSheet,
-                        child: const Icon(Icons.add_rounded),
+                        onPressed: _scan,
+                        child: const Icon(Icons.camera_alt_outlined),
                       ),
                     ),
                     destinations: [
                       NavigationRailDestination(
-                        icon: const Icon(Icons.home_outlined),
-                        selectedIcon: const Icon(Icons.home_rounded),
-                        label: Text(t('home')),
-                      ),
-                      NavigationRailDestination(
                         icon: const Icon(Icons.folder_outlined),
                         selectedIcon: const Icon(Icons.folder_rounded),
-                        label: Text(t('myFiles')),
+                        label: Text(t('files')),
+                      ),
+                      NavigationRailDestination(
+                        icon: const Icon(Icons.grid_view_outlined),
+                        selectedIcon: const Icon(Icons.grid_view_rounded),
+                        label: Text(t('tools')),
                       ),
                     ],
                   ),
@@ -977,10 +1194,10 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
                       child: FloatingDock(
                         currentIndex: tabIndex,
                         onSelect: _selectTab,
-                        onCreate: _openCreateSheet,
-                        homeLabel: t('home'),
-                        filesLabel: t('myFiles'),
-                        createLabel: t('createNew'),
+                        onCreate: _scan,
+                        filesLabel: t('files'),
+                        toolsLabel: t('tools'),
+                        cameraLabel: t('camera'),
                       ),
                     ),
                 ],

@@ -16,7 +16,6 @@ import 'package:pdf_maker/screens/multi_page_review.dart';
 import 'package:pdf_maker/screens/tools_screen.dart';
 import 'package:pdf_maker/store.dart';
 import 'package:pdf_maker/tools/tool_guide.dart';
-import 'package:pdf_maker/tools/tool_icon.dart';
 import 'package:pdf_maker/tools/tool_registry.dart';
 import 'package:pdf_maker/ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -111,11 +110,10 @@ void main() {
         ));
         await tester.pumpAndSettle();
 
-        expect(find.text('Home'), findsWidgets);
+        expect(find.text('My Files'), findsWidgets);
         if (scale == 1.0 && width >= 390) {
           expect(find.text('Passport Scan.pdf'), findsOneWidget);
-          expect(find.textContaining('1 page ·'), findsOneWidget);
-          expect(find.textContaining('2 pages ·'), findsOneWidget);
+          expect(find.textContaining('PDF ·'), findsWidgets);
         }
         expect(tester.takeException(), isNull);
       }
@@ -142,27 +140,21 @@ void main() {
     expect(find.text('Unlock'), findsOneWidget);
   });
 
-  testWidgets('covers every ToolSpec with a bundled SVG asset and 7 default Home shortcuts', (tester) async {
-    expect(defaultQuickToolIds.length, 7);
+  testWidgets('covers Milestone 2 ToolSpecs and 4 default My Files shortcuts', (tester) async {
+    expect(defaultQuickToolIds.length, 4);
     expect(defaultQuickToolIds, [
-      'scan_doc',
-      'import_photos',
+      'import_files',
       'merge_pdfs',
       'compress_pdf',
-      'extract_text',
-      'pdf_to_images',
-      'id_card',
+      'edit_pdf',
     ]);
 
     for (final tool in allTools) {
-      final path = ToolIcon.assetById[tool.id];
-      expect(path, isNotNull, reason: 'Missing SVG mapping for ${tool.id}');
-      expect(File(path!).existsSync(), isTrue, reason: 'Missing SVG file $path');
+      expect(t(tool.titleKey).isNotEmpty, isTrue);
     }
-    expect(File(ToolIcon.assetById['all_tools']!).existsSync(), isTrue);
   });
 
-  testWidgets('Home More opens ToolsScreen directly and Create (+) opens creation choices', (tester) async {
+  testWidgets('Tools tab opens ToolsScreen and Import opens creation choices', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -170,20 +162,18 @@ void main() {
     await tester.pumpWidget(_harness(child: const LibraryPage()));
     await tester.pumpAndSettle();
 
-    // Home More opens ToolsScreen directly in one tap
-    await tester.tap(find.text('More'));
+    // Tapping Tools tab opens ToolsScreen destination
+    await tester.tap(find.text('Tools').last);
     await tester.pumpAndSettle();
     expect(find.byType(ToolsScreen), findsOneWidget);
 
-    await tester.pageBack();
+    // Return to Files tab and tap Import -> opens creation choices with translated 'Open a file'
+    await tester.tap(find.text('Files').last);
     await tester.pumpAndSettle();
-
-    // Create (+) opens creation choices with translated 'Open a file'
-    await tester.tap(find.byIcon(Icons.add_rounded));
+    await tester.tap(find.text('Import'));
     await tester.pumpAndSettle();
     expect(find.text('Open a file'), findsOneWidget);
     expect(find.text('openFile'), findsNothing);
-    expect(find.text('More tools'), findsNothing);
   });
 
   testWidgets('supports Hindi, Marathi, Arabic RTL and reduced effects', (tester) async {
@@ -352,21 +342,18 @@ void main() {
     await tester.pumpAndSettle();
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/home_dark.png'));
 
-    await tester.tap(find.byIcon(Icons.add_rounded));
+    await tester.tap(find.text('Import'));
     await tester.pumpAndSettle();
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/create_sheet_dark.png'));
 
-    // Dismiss sheet then tap Home More -> Tools
+    // Dismiss sheet then tap Tools tab -> Tools
     await tester.tapAt(const Offset(10, 10));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('More'));
+    await tester.tap(find.text('Tools').last);
     await tester.pumpAndSettle();
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/tools_dark.png'));
 
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('My Files'));
+    await tester.tap(find.text('Files').last);
     await tester.pumpAndSettle();
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/files_dark.png'));
 

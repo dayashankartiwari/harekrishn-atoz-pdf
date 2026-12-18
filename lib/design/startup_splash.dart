@@ -15,8 +15,7 @@ import 'tokens.dart';
 
 /// Root host that renders the branded initialization screen immediately
 /// while real storage and preference initialization runs concurrently, then
-/// transitions once into [_AppWithPrefs] after at least one painted frame
-/// and a brief branded entrance (650 ms total on fast cold starts).
+/// transitions immediately into [_AppWithPrefs] with zero artificial waits.
 class StartupHost extends StatefulWidget {
   const StartupHost({super.key, this.onBootStep});
 
@@ -28,12 +27,10 @@ class StartupHost extends StatefulWidget {
 
 class _StartupHostState extends State<StartupHost> {
   static const _bootKey = 'boot_step';
-  static const _minBrandMs = 650;
 
   SharedPreferences? _prefs;
   Object? _error;
   StackTrace? _stack;
-  final DateTime _bootStart = DateTime.now();
 
   @override
   void initState() {
@@ -64,19 +61,6 @@ class _StartupHostState extends State<StartupHost> {
       reducedEffects.value = prefs.getBool(reducedEffectsKey) ?? false;
       appTheme.value = ThemeMode.values.asNameMap()[prefs.getString(themeKey)] ?? ThemeMode.dark;
       await prefs.setString(_bootKey, 'drawing first screen');
-
-      // Ensure at least one Flutter splash frame has been painted and allow
-      // a brief branded entrance (~650 ms total from cold launch) unless
-      // reduced motion is active or initialization already took longer.
-      final reduce = reducedEffects.value ||
-          ui.PlatformDispatcher.instance.accessibilityFeatures.disableAnimations;
-      if (!reduce) {
-        final elapsed = DateTime.now().difference(_bootStart).inMilliseconds;
-        final remaining = _minBrandMs - elapsed;
-        if (remaining > 0) {
-          await Future<void>.delayed(Duration(milliseconds: remaining));
-        }
-      }
 
       if (!mounted) return;
       setState(() => _prefs = prefs);
@@ -211,16 +195,50 @@ class _StartupSplashScreenState extends State<StartupSplashScreen>
           );
 
     return Scaffold(
-      backgroundColor: const Color(0xFF101319),
+      backgroundColor: const Color(0xFFFAFAFD),
       body: SizedBox.expand(
         child: Stack(
           children: [
             Positioned.fill(
-              child: Align(
-                alignment: isShortLandscape
-                    ? const Alignment(0, -0.25)
-                    : const Alignment(0, -0.06),
-                child: animatedLogo,
+              child: Center(
+                child: SafeArea(
+                  left: false,
+                  right: false,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        animatedLogo,
+                        const SizedBox(height: 18),
+                        const Text(
+                          appBrandWorkingName,
+                          textAlign: TextAlign.center,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Color(0xFF151522),
+                            fontSize: 30,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.5,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        const Text(
+                          'Scan. Edit. Share.',
+                          textAlign: TextAlign.center,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Color(0xFF64657A),
+                            fontSize: 15,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ),
             Positioned(
@@ -231,51 +249,18 @@ class _StartupSplashScreenState extends State<StartupSplashScreen>
                 top: false,
                 left: false,
                 right: false,
-                minimum: EdgeInsets.only(bottom: isShortLandscape ? 20 : 40),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      SizedBox(
-                        width: 164,
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(999),
-                          child: const LinearProgressIndicator(
-                            minHeight: 3.5,
-                            backgroundColor: Color(0xFF232938),
-                            valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF2D7FF9)),
-                          ),
-                        ),
+                minimum: EdgeInsets.only(bottom: isShortLandscape ? 20 : 36),
+                child: Center(
+                  child: SizedBox(
+                    width: 120,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(999),
+                      child: const LinearProgressIndicator(
+                        minHeight: 3,
+                        backgroundColor: Color(0xFFEFEEFF),
+                        valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF4338E0)),
                       ),
-                      SizedBox(height: isShortLandscape ? 14 : 22),
-                      const Text(
-                        'Harekrishn AtoZ PDF',
-                        textAlign: TextAlign.center,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: Color(0xFFF4F6FC),
-                          fontSize: 20,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -0.2,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      const Text(
-                        'Scan. Edit. Share.',
-                        textAlign: TextAlign.center,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: Color(0xFF98A3B8),
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w500,
-                          letterSpacing: 0.2,
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ),

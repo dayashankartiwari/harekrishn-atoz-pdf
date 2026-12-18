@@ -47,8 +47,8 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       setState(() => _c = c);
     } on CameraException catch (e) {
       setState(() => _error = e.code == 'CameraAccessDenied'
-          ? 'Camera permission is off. Allow it in the phone Settings, Apps, Harekrishn AtoZ PDF, Permissions.'
-          : 'Camera error: ${e.code} ${e.description ?? ''}');
+          ? 'Camera permission is off. Allow it in Settings, or choose Import below.'
+          : 'Camera unavailable (${e.code}). Choose Import below.');
     } catch (e) {
       setState(() => _error = '$e');
     }
@@ -123,7 +123,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
                       icon: Icons.no_photography_outlined,
                       title: t('camera'),
                       subtitle: _error!,
-                      primaryLabel: t('photos'),
+                      primaryLabel: t('importAction'),
                       onPrimary: _pickPhotosFallback,
                       secondaryLabel: t('close'),
                       onSecondary: () => Navigator.pop(context, _shots),

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const reducedEffectsKey = 'reduced_effects';
+const appBrandWorkingName = 'Scantra';
 
 /// User preference to disable live blurs and non-essential motion.
 final ValueNotifier<bool> reducedEffects = ValueNotifier(false);
@@ -25,17 +26,15 @@ double pageHorizontalMargin(double width) => width < 360 ? 16.0 : 20.0;
 /// Bottom clearance needed so scrollable content never hides behind the floating dock.
 double floatingDockClearance(BuildContext context) =>
     FloatingDockMetrics.bodyHeight +
-    FloatingDockMetrics.bottomGap +
-    FloatingDockMetrics.rise +
     16.0 +
     MediaQuery.paddingOf(context).bottom;
 
 abstract final class FloatingDockMetrics {
-  static const double horizontalInset = 16.0;
-  static const double bottomGap = 10.0;
+  static const double horizontalInset = 0.0;
+  static const double bottomGap = 0.0;
   static const double bodyHeight = 68.0;
-  static const double scanButtonSize = 56.0;
-  static const double rise = 10.0;
+  static const double scanButtonSize = 54.0;
+  static const double rise = 0.0;
 }
 
 abstract final class AppSpace {
@@ -96,43 +95,43 @@ class AppTokens extends ThemeExtension<AppTokens> {
   final Color dockBorder;
 
   static const dark = AppTokens(
-    canvas: Color(0xFF081A38),
-    panel: Color(0xFF0E2347),
-    raised: Color(0xFF17315E),
-    textPrimary: Color(0xFFF5F7FF),
-    textSupporting: Color(0xFFB5C4E0),
-    divider: Color(0xFF233D6B),
-    primary: Color(0xFF22D3EE),
-    onPrimary: Color(0xFF06162E),
-    capture: Color(0xFF2D7FF9),
+    canvas: Color(0xFF16171C),
+    panel: Color(0xFF25262E),
+    raised: Color(0xFF2C2D3A),
+    textPrimary: Color(0xFFF5F5FA),
+    textSupporting: Color(0xFFA6A7BC),
+    divider: Color(0xFF323340),
+    primary: Color(0xFFB9B4FF),
+    onPrimary: Color(0xFF151522),
+    capture: Color(0xFF4338E0),
     ocr: Color(0xFF2DD4BF),
-    edit: Color(0xFFA785FF),
+    edit: Color(0xFFB9B4FF),
     protect: Color(0xFFFFBC47),
     destructive: Color(0xFFFF606D),
-    glassFill: Color(0xD60E2347),
-    glassBorder: Color(0x1EFFFFFF),
-    dockFill: Color(0xE60E2347),
-    dockBorder: Color(0x24FFFFFF),
+    glassFill: Color(0xEB25262E),
+    glassBorder: Color(0x22FFFFFF),
+    dockFill: Color(0xF51E1F26),
+    dockBorder: Color(0x1EFFFFFF),
   );
 
   static const light = AppTokens(
-    canvas: Color(0xFFF8FAFF),
+    canvas: Color(0xFFFAFAFD),
     panel: Color(0xFFFFFFFF),
-    raised: Color(0xFFE8EEFC),
-    textPrimary: Color(0xFF0F1E3A),
-    textSupporting: Color(0xFF546582),
-    divider: Color(0xFFDCE4F2),
-    primary: Color(0xFF2563EB),
+    raised: Color(0xFFEFEEFF),
+    textPrimary: Color(0xFF151522),
+    textSupporting: Color(0xFF64657A),
+    divider: Color(0xFFE9E9F3),
+    primary: Color(0xFF4338E0),
     onPrimary: Color(0xFFFFFFFF),
-    capture: Color(0xFF2563EB),
+    capture: Color(0xFF4338E0),
     ocr: Color(0xFF0F766E),
-    edit: Color(0xFF6941B9),
+    edit: Color(0xFF5B4CE6),
     protect: Color(0xFF9A5B00),
     destructive: Color(0xFFC82333),
-    glassFill: Color(0xF0FFFFFF),
-    glassBorder: Color(0x180F1E3A),
-    dockFill: Color(0xF2FFFFFF),
-    dockBorder: Color(0x180F1E3A),
+    glassFill: Color(0xF5FFFFFF),
+    glassBorder: Color(0xFFE6E6F2),
+    dockFill: Color(0xFAFFFFFF),
+    dockBorder: Color(0xFFE6E6F2),
   );
 
   static AppTokens of(BuildContext context) =>
@@ -207,16 +206,18 @@ class AppTokens extends ThemeExtension<AppTokens> {
 /// Type scale tokens matching the design spec (respects system text scaling).
 abstract final class AppType {
   static TextStyle pageTitle(BuildContext context) => TextStyle(
-        fontSize: 28,
-        height: 34 / 28,
+        fontSize: 29,
+        height: 35 / 29,
         fontWeight: FontWeight.w700,
+        letterSpacing: -0.4,
         color: AppTokens.of(context).textPrimary,
       );
 
   static TextStyle section(BuildContext context) => TextStyle(
-        fontSize: 19,
-        height: 25 / 19,
-        fontWeight: FontWeight.w600,
+        fontSize: 20,
+        height: 26 / 20,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.2,
         color: AppTokens.of(context).textPrimary,
       );
 
@@ -228,15 +229,15 @@ abstract final class AppType {
       );
 
   static TextStyle body(BuildContext context) => TextStyle(
-        fontSize: 15,
-        height: 22 / 15,
+        fontSize: 16,
+        height: 22 / 16,
         fontWeight: FontWeight.w400,
         color: AppTokens.of(context).textPrimary,
       );
 
   static TextStyle metadata(BuildContext context) => TextStyle(
-        fontSize: 13,
-        height: 18 / 13,
+        fontSize: 13.5,
+        height: 18 / 13.5,
         fontWeight: FontWeight.w400,
         color: AppTokens.of(context).textSupporting,
       );

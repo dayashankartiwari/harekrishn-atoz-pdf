@@ -1,8 +1,7 @@
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Approved Harekrishn AtoZ PDF brand mark: electric blue scanner brackets
-/// framing the white AZ ribbon with its cyan triangular fold.
+/// Scantra folded-S scanner brand mark.
 class BrandMark extends StatelessWidget {
   const BrandMark({
     super.key,
@@ -12,20 +11,20 @@ class BrandMark extends StatelessWidget {
 
   final double size;
 
-  /// When true, renders inside a midnight-navy rounded square (app icon style).
+  /// When true, renders inside the blue-indigo rounded-square app icon frame.
   final bool framed;
 
   @override
   Widget build(BuildContext context) {
     final svg = SvgPicture.asset(
-      framed ? 'assets/brand/app_logo.svg' : 'assets/brand/app_logo_fg.svg',
+      framed ? 'assets/brand/scantra_logo.svg' : 'assets/brand/scantra_logo_fg.svg',
       width: size,
       height: size,
       fit: BoxFit.contain,
     );
     if (!framed) return svg;
     return ClipRRect(
-      borderRadius: BorderRadius.circular(size * 0.22),
+      borderRadius: BorderRadius.circular(size * 0.23),
       child: svg,
     );
   }
