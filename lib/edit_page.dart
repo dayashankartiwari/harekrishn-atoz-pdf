@@ -101,6 +101,7 @@ class EditPage extends StatefulWidget {
     this.preloaded = const [],
     this.initialIndex = 0,
     this.returnPagesOnPop = false,
+    this.returnToCropOnBack = false,
     this.filtersLanding = false,
     this.proceedToReviewOnDone = false,
     this.folder = '',
@@ -118,6 +119,7 @@ class EditPage extends StatefulWidget {
   final List<PreparedEditorPage> preloaded;
   final int initialIndex;
   final bool returnPagesOnPop;
+  final bool returnToCropOnBack;
   final bool filtersLanding;
   final bool proceedToReviewOnDone;
   final String folder;
@@ -166,6 +168,7 @@ class _EditPageState extends State<EditPage> {
   }
   int? _selOverlay;
   bool _busy = false;
+  bool _navigating = false;
   bool _deleting = false;
   final bool _runOcr = false; // OCR is opt-in ("Make PDF searchable") so ordinary saves are fast & crash-safe
   bool _filterAll = false; // default edits to this page; user can switch to All pages
@@ -446,6 +449,7 @@ class _EditPageState extends State<EditPage> {
   }
 
   Future<void> _acceptFilterMode() async {
+    if (_navigating) return;
     if (_filterSnapshot != null) {
       _undoStack.add(_filterSnapshot!);
       if (_undoStack.length > 20) _undoStack.removeAt(0);
@@ -453,22 +457,30 @@ class _EditPageState extends State<EditPage> {
       _filterSnapshot = null;
     }
     if (widget.returnPagesOnPop) {
+      _navigating = true;
       Navigator.pop(context, _exportPreparedPages());
       return;
     }
     if (widget.proceedToReviewOnDone) {
-      final saved = await Navigator.pushReplacement<ScanDoc?, ScanDoc?>(
-        context,
-        MaterialPageRoute(
-          builder: (_) => MultiPageReviewScreen(
-            initialPages: _exportPreparedPages(),
-            doc: widget.doc,
-            folder: widget.folder,
-            initialName: _name.text.trim(),
+      _navigating = true;
+      try {
+        final saved = await Navigator.push<ScanDoc?>(
+          context,
+          MaterialPageRoute<ScanDoc?>(
+            builder: (_) => MultiPageReviewScreen(
+              initialPages: _exportPreparedPages(),
+              doc: widget.doc,
+              folder: widget.folder,
+              initialName: _name.text.trim(),
+            ),
           ),
-        ),
-      );
-      if (saved != null && mounted) Navigator.pop(context, saved);
+        );
+        if (saved != null && mounted && ModalRoute.of(context)?.isCurrent == true) {
+          Navigator.pop(context, saved);
+        }
+      } finally {
+        if (mounted) _navigating = false;
+      }
       return;
     }
     setState(() {
@@ -493,9 +505,12 @@ class _EditPageState extends State<EditPage> {
   }
 
   Future<void> _warmFilterThumbs(_Page p) async {
-    final rev = p.revision;
-    final pageKey = '${identityHashCode(p.prev)}_$rev';
-    final tiny = await makePreview(p.prev, 160);
+    final pageKey = '${p.id}_${p.revision}';
+    final allCached = PageFilter.values.every(
+      (f) => _filterThumbs.containsKey('${pageKey}_${f.name}'),
+    );
+    if (allCached) return;
+    final tiny = await makePreview(p.prev, 180);
     for (final f in PageFilter.values) {
       final key = '${pageKey}_${f.name}';
       if (_filterThumbs.containsKey(key)) continue;
@@ -614,9 +629,22 @@ class _EditPageState extends State<EditPage> {
       _pushUndo();
       p.overlays.clear();
       _selOverlay = null;
-      p.base = await cropToQuad(await rotateTurns(p.base, p.turns), q);
+      var src = p.base;
+      if (src.isEmpty && p.sourcePath != null) {
+        src = await File(p.sourcePath!).readAsBytes();
+      }
+      if (src.isEmpty) src = p.prev;
+      src = await normalizeImage(src);
+      if (p.turns % 4 != 0) {
+        src = await rotateTurns(src, p.turns % 4);
+      }
+      if (p.cropQuad != null && !p.cropQuad!.isFull) {
+        src = await cropToQuad(src, p.cropQuad!);
+      }
+      p.base = await cropToQuad(src, q);
+      p.cropQuad = null;
       p.turns = 0;
-      p.prev = await makePreview(p.base);
+      p.prev = await makeFastPreview(p.base);
       p.shown = await applyFilterAndAdjust(
         p.prev,
         p.filter,
@@ -625,6 +653,7 @@ class _EditPageState extends State<EditPage> {
       );
       p.aspect = await _aspectOf(p.shown);
       p.revision++;
+      if (_filterMode) _warmFilterThumbs(p);
       setState(() {});
     });
   }
@@ -935,13 +964,27 @@ class _EditPageState extends State<EditPage> {
       var pixelsChanged = widget.doc == null || _pages.length != widget.doc!.pages;
       for (final p in _pages) {
         if (p.turns != 0 ||
+            (p.cropQuad != null && !p.cropQuad!.isFull) ||
             p.filter != PageFilter.original ||
             p.brightness.abs() >= 0.005 ||
             (p.contrast - 1.0).abs() >= 0.005 ||
             p.overlays.isNotEmpty) {
           pixelsChanged = true;
         }
-        p.base = p.turns == 0 ? p.base : await rotateTurns(p.base, p.turns);
+        var base = p.base;
+        if (base.isEmpty && p.sourcePath != null) {
+          base = await File(p.sourcePath!).readAsBytes();
+        }
+        if (base.isEmpty) base = p.prev;
+        base = await normalizeImage(base);
+        if (p.turns % 4 != 0) {
+          base = await rotateTurns(base, p.turns % 4);
+        }
+        if (p.cropQuad != null && !p.cropQuad!.isFull) {
+          base = await cropToQuad(base, p.cropQuad!);
+        }
+        p.base = base;
+        p.cropQuad = null;
         p.turns = 0;
         final full = await applyFilterAndAdjust(
           p.base,
@@ -950,8 +993,18 @@ class _EditPageState extends State<EditPage> {
           contrast: p.contrast,
         );
         final jpg = p.overlays.isEmpty ? full : await bakeOverlays(full, p.overlays);
-        jpgs.add(jpg);
-        saves.add(PageSave(jpg, base: p.base, filter: p.filter, overlays: p.overlays));
+        final outJpg = switch (opts?.quality) {
+          null || PdfQualityMode.original => jpg,
+          PdfQualityMode.recommended => await compressForPdf(jpg, maxSide: 1800, quality: 84),
+          PdfQualityMode.small => await compressForPdf(jpg, maxSide: 1300, quality: 72),
+          PdfQualityMode.custom => await compressForPdf(
+              jpg,
+              maxSide: (opts!.customMaxBytes ?? 500000) < 300000 ? 1200 : 1600,
+              quality: (opts.customMaxBytes ?? 500000) < 300000 ? 68 : 80,
+            ),
+        };
+        jpgs.add(outJpg);
+        saves.add(PageSave(outJpg, base: p.base, filter: p.filter, overlays: p.overlays));
       }
 
       // Reuse existing OCR only when editing an existing doc with no pixel/mask changes.
@@ -977,15 +1030,15 @@ class _EditPageState extends State<EditPage> {
 
       if (!mounted) return;
       if (isNew) {
-        await Navigator.pushReplacement<void, ScanDoc?>(
+        await Navigator.pushAndRemoveUntil<void>(
           context,
           MaterialPageRoute(
             builder: (_) => ViewerPage(
               doc: savedDoc,
-              confirmationMessage: t('savedInMyFiles'),
+              confirmationMessage: t('pdfSavedSuccess'),
             ),
           ),
-          result: savedDoc,
+          (route) => route.isFirst,
         );
       } else {
         Navigator.pop(context, savedDoc);
@@ -1098,10 +1151,12 @@ class _EditPageState extends State<EditPage> {
   @override
   Widget build(BuildContext context) {
     return PopScope(
-      canPop: !widget.returnPagesOnPop && !_filterMode,
+      canPop: !widget.returnPagesOnPop && !widget.returnToCropOnBack && (!_filterMode || widget.filtersLanding),
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
-        if (_filterMode) {
+        if (widget.returnToCropOnBack) {
+          Navigator.pop(context, _exportPreparedPages());
+        } else if (_filterMode && !widget.filtersLanding) {
           _cancelFilterMode();
         } else if (widget.returnPagesOnPop) {
           Navigator.pop(context, _exportPreparedPages());
@@ -1116,7 +1171,9 @@ class _EditPageState extends State<EditPage> {
           tooltip: t('close'),
           icon: const Icon(Icons.arrow_back_rounded),
           onPressed: () {
-            if (_filterMode) {
+            if (widget.returnToCropOnBack) {
+              Navigator.pop(context, _exportPreparedPages());
+            } else if (_filterMode && !widget.filtersLanding) {
               _cancelFilterMode();
             } else if (widget.returnPagesOnPop) {
               Navigator.pop(context, _exportPreparedPages());
@@ -1495,7 +1552,7 @@ class _EditPageState extends State<EditPage> {
 
   Widget _filterTray() {
     final p = _cur;
-    final pageKey = '${identityHashCode(p.prev)}_${p.revision}';
+    final pageKey = '${p.id}_${p.revision}';
     final filterLabels = {
       PageFilter.original: t('pOriginal'),
       PageFilter.magic: t('filterEnhance'),
@@ -1512,9 +1569,9 @@ class _EditPageState extends State<EditPage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Row(
-              children: [
-                if (_pages.length > 1)
+            if (_pages.length > 1) ...[
+              Row(
+                children: [
                   PopupMenuButton<bool>(
                     initialValue: _filterAll,
                     onSelected: (v) => setState(() => _filterAll = v),
@@ -1533,7 +1590,7 @@ class _EditPageState extends State<EditPage> {
                         children: [
                           Text(
                             _filterAll ? '${t('allPages')} (${_pages.length})' : t('thisPageOnly'),
-                            style: const TextStyle(color: _fg, fontSize: 12, fontWeight: FontWeight.w500),
+                            style: const TextStyle(color: _fg, fontSize: 12.5, fontWeight: FontWeight.w600),
                           ),
                           const SizedBox(width: 4),
                           const Icon(Icons.arrow_drop_down_rounded, size: 18, color: _fg),
@@ -1541,19 +1598,10 @@ class _EditPageState extends State<EditPage> {
                       ),
                     ),
                   ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    t('holdToCompare'),
-                    textAlign: TextAlign.end,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: _fgMuted, fontSize: 12),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
+                ],
+              ),
+              const SizedBox(height: 8),
+            ],
 
             if (_showAdjust) ...[
               Row(
@@ -1650,7 +1698,7 @@ class _EditPageState extends State<EditPage> {
               ),
             ] else
               SizedBox(
-                height: 102,
+                height: 118,
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
                   itemCount: PageFilter.values.length,
@@ -1659,50 +1707,51 @@ class _EditPageState extends State<EditPage> {
                     final f = PageFilter.values[i];
                     final selected = p.filter == f;
                     final thumb = _filterThumbs['${pageKey}_${f.name}'] ?? p.prev;
+                    const ringBlue = Color(0xFF2D7FF9);
                     return Semantics(
                       selected: selected,
                       button: true,
                       label: filterLabels[f],
                       child: InkWell(
                         onTap: _busy ? null : () => _setFilter(f),
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(10),
                         child: SizedBox(
-                          width: 66,
+                          width: 76,
                           child: Column(
                             children: [
                               Stack(
                                 alignment: Alignment.topRight,
                                 children: [
                                   Container(
-                                    width: 64,
-                                    height: 76,
+                                    width: 74,
+                                    height: 90,
                                     decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(8),
+                                      borderRadius: BorderRadius.circular(10),
                                       border: Border.all(
-                                        color: selected ? _accent : Colors.white.withValues(alpha: 0.16),
-                                        width: selected ? 2 : 1,
+                                        color: selected ? ringBlue : Colors.white.withValues(alpha: 0.16),
+                                        width: selected ? 2.5 : 1,
                                       ),
                                     ),
                                     child: ClipRRect(
-                                      borderRadius: BorderRadius.circular(6.5),
+                                      borderRadius: BorderRadius.circular(8),
                                       child: Image.memory(
                                         thumb,
                                         fit: BoxFit.cover,
-                                        cacheWidth: 140,
+                                        cacheWidth: 180,
                                         gaplessPlayback: true,
                                       ),
                                     ),
                                   ),
                                   if (selected)
                                     Container(
-                                      margin: const EdgeInsets.all(4),
-                                      width: 18,
-                                      height: 18,
+                                      margin: const EdgeInsets.all(5),
+                                      width: 20,
+                                      height: 20,
                                       decoration: const BoxDecoration(
-                                        color: _accent,
+                                        color: ringBlue,
                                         shape: BoxShape.circle,
                                       ),
-                                      child: const Icon(Icons.check_rounded, size: 12, color: Color(0xFF0A1424)),
+                                      child: const Icon(Icons.check_rounded, size: 13, color: Colors.white),
                                     ),
                                 ],
                               ),
@@ -1712,8 +1761,8 @@ class _EditPageState extends State<EditPage> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  color: selected ? _accent : _fgMuted,
-                                  fontSize: 12,
+                                  color: selected ? Colors.white : _fgMuted,
+                                  fontSize: 12.5,
                                   fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
                                 ),
                               ),

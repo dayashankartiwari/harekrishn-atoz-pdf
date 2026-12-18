@@ -76,36 +76,18 @@ void main() {
     }
   });
 
-  test('ToolRegistry curates exact 9 ToolsScreen entries and migrates legacy 4-pin Home shortcuts', () async {
+  test('ToolRegistry curates supported Revision 05 tools and migrates legacy Home shortcuts', () async {
     final gridIds = allTools.where((e) => e.inToolsGrid).map((e) => e.id).toList();
-    expect(gridIds, [
-      'compress_pdf',
-      'merge_pdfs',
-      'sign_pdf',
-      'import_photos',
-      'pdf_to_images',
-      'extract_text',
-      'id_card',
-      'scan_qr',
-      'protect_pdf',
-    ]);
+    expect(gridIds.length, 15);
+    expect(gridIds, containsAll(['import_photos', 'pdf_to_images', 'extract_text', 'merge_pdfs', 'compress_pdf', 'sign_pdf', 'add_text', 'write_hand', 'mask_details', 'unmask_pdf', 'unlock_pdf', 'protect_pdf', 'scan_doc', 'id_card', 'print_pdf']));
     for (final forbidden in [
       'edit_pages',
       'crop',
       'rotate',
       'enhance',
-      'add_text',
       'edit_text',
       'highlight',
       'reorder_pages',
-      'app_lock',
-      'open_safe',
-      'open_file',
-      'save_text',
-      'rebuild_doc',
-      'write_hand',
-      'solve_math',
-      'mask_details',
     ]) {
       expect(gridIds.contains(forbidden), isFalse, reason: '$forbidden should not be in Tools grid');
     }
@@ -114,7 +96,7 @@ void main() {
       'quick_tools_ids_v4': ['mask_details', 'images_to_pdf', 'compress_pdf', 'sign_pdf'],
     });
     final migrated = await loadQuickToolIds();
-    expect(migrated.length, 3);
+    expect(migrated.length, 7);
     expect(migrated.contains('mask_details'), isFalse);
     expect(migrated.contains('import_photos'), isTrue);
 
@@ -252,7 +234,7 @@ void main() {
     expect(find.text('Save PDF'), findsOneWidget);
     expect(find.text('2 pages · My Files'), findsOneWidget);
     expect(find.text('PDF options'), findsOneWidget);
-    expect(find.text('Original quality · Fit to image'), findsOneWidget);
+    expect(find.text('Recommended · Fit to image'), findsOneWidget);
     expect(find.text('Save'), findsOneWidget);
 
     await tester.tap(find.text('Save'));

@@ -28,9 +28,10 @@ class ToolsScreen extends StatefulWidget {
 
 class _ToolsScreenState extends State<ToolsScreen> {
   String _sectionLabel(ToolCategory cat) => switch (cat) {
-        ToolCategory.organise => t('pdfTools'),
         ToolCategory.convert => t('catConvert'),
-        ToolCategory.scan => t('scanAndProtect'),
+        ToolCategory.edit => t('edit'),
+        ToolCategory.protect => t('catProtect'),
+        ToolCategory.popular => t('catPopular'),
       };
 
   List<ToolSpec> _toolsFor(ToolCategory cat) =>
@@ -71,44 +72,66 @@ class _ToolsScreenState extends State<ToolsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final tk = AppTokens.of(context);
     final w = MediaQuery.sizeOf(context).width;
     final margin = pageHorizontalMargin(w);
     final textScale = MediaQuery.textScalerOf(context).scale(1.0);
-    final cols = w < 340 || textScale >= 1.5 ? 2 : 3;
+    final cols = w < 340 || textScale >= 1.5 ? 2 : 4;
 
     const sections = [
-      ToolCategory.organise,
       ToolCategory.convert,
-      ToolCategory.scan,
+      ToolCategory.edit,
+      ToolCategory.protect,
+      ToolCategory.popular,
     ];
 
     return Scaffold(
-      appBar: AppBar(title: Text(t('toolsTab'))),
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF081A38),
+        foregroundColor: const Color(0xFFF5F7FF),
+        title: Text(
+          t('allToolsTitle'),
+          style: const TextStyle(color: Color(0xFFF5F7FF), fontSize: 19, fontWeight: FontWeight.w700),
+        ),
+      ),
       body: ListView(
-        padding: EdgeInsets.fromLTRB(margin, 8, margin, widget.bottomClearance),
+        padding: EdgeInsets.fromLTRB(margin, 12, margin, widget.bottomClearance),
         children: [
           for (var sIdx = 0; sIdx < sections.length; sIdx++) ...[
-            Text(
-              _sectionLabel(sections[sIdx]),
-              style: AppType.section(context).copyWith(
-                fontSize: 17,
-                fontWeight: FontWeight.w600,
+            Container(
+              decoration: BoxDecoration(
+                color: tk.panel,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: tk.glassBorder),
+              ),
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _sectionLabel(sections[sIdx]),
+                    style: AppType.section(context).copyWith(
+                      fontSize: 16.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  _RoundedToolGrid(
+                    tools: _toolsFor(sections[sIdx]),
+                    columns: cols,
+                    onTap: (tool) {
+                      HapticFeedback.selectionClick();
+                      widget.onRunTool(tool);
+                    },
+                    onLongPress: (tool) {
+                      HapticFeedback.mediumImpact();
+                      _showToolOptions(tool);
+                    },
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 10),
-            _RoundedToolGrid(
-              tools: _toolsFor(sections[sIdx]),
-              columns: cols,
-              onTap: (tool) {
-                HapticFeedback.selectionClick();
-                widget.onRunTool(tool);
-              },
-              onLongPress: (tool) {
-                HapticFeedback.mediumImpact();
-                _showToolOptions(tool);
-              },
-            ),
-            if (sIdx + 1 < sections.length) const SizedBox(height: 20),
+            if (sIdx + 1 < sections.length) const SizedBox(height: 14),
           ],
         ],
       ),
@@ -135,12 +158,12 @@ class _RoundedToolGrid extends StatelessWidget {
     for (var i = 0; i < tools.length; i += columns) {
       rows.add(
         Padding(
-          padding: EdgeInsets.only(bottom: i + columns < tools.length ? 10 : 0),
+          padding: EdgeInsets.only(bottom: i + columns < tools.length ? 12 : 0),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               for (var c = 0; c < columns; c++) ...[
-                if (c > 0) const SizedBox(width: 10),
+                if (c > 0) const SizedBox(width: 8),
                 Expanded(
                   child: i + c < tools.length
                       ? _ToolGridTile(
@@ -184,39 +207,29 @@ class _ToolGridTileState extends State<_ToolGridTile> {
     final reduce = shouldReduceMotion(context);
     final label = t(widget.tool.titleKey);
 
-    Widget tile = Container(
-      constraints: const BoxConstraints(minHeight: 104),
-      decoration: BoxDecoration(
-        color: tk.panel,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: tk.glassBorder),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          ToolIcon(toolId: widget.tool.id, size: 38),
-          const SizedBox(height: 8),
-          Text(
-            label,
-            textAlign: TextAlign.center,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: tk.textPrimary,
-              fontSize: 12.5,
-              height: 1.22,
-              fontWeight: FontWeight.w500,
-            ),
+    Widget tile = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ToolIcon(toolId: widget.tool.id, size: 54),
+        const SizedBox(height: 7),
+        Text(
+          label,
+          textAlign: TextAlign.center,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: tk.textPrimary,
+            fontSize: 12,
+            height: 1.2,
+            fontWeight: FontWeight.w500,
           ),
-        ],
-      ),
+        ),
+      ],
     );
 
     if (!reduce) {
       tile = AnimatedScale(
-        scale: _pressed ? 0.96 : 1.0,
+        scale: _pressed ? 0.95 : 1.0,
         duration: const Duration(milliseconds: 90),
         child: tile,
       );
@@ -231,8 +244,11 @@ class _ToolGridTileState extends State<_ToolGridTile> {
         onHighlightChanged: (v) {
           if (_pressed != v && mounted) setState(() => _pressed = v);
         },
-        borderRadius: BorderRadius.circular(16),
-        child: tile,
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: tile,
+        ),
       ),
     );
   }

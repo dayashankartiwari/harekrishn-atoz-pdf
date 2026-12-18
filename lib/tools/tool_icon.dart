@@ -45,10 +45,13 @@ class ToolIcon extends StatelessWidget {
     'export_png': 'assets/icons/export_png.svg',
     'save_text': 'assets/icons/save_text.svg',
     'protect_pdf': 'assets/icons/protect_pdf.svg',
+    'unlock_pdf': 'assets/icons/unlock_pdf.svg',
     'mask_details': 'assets/icons/mask_details.svg',
+    'unmask_pdf': 'assets/icons/unmask_pdf.svg',
     'find_sensitive': 'assets/icons/find_sensitive.svg',
     'open_safe': 'assets/icons/open_safe.svg',
     'app_lock': 'assets/icons/app_lock.svg',
+    'print_pdf': 'assets/icons/print_pdf.svg',
     'all_tools': 'assets/icons/all_tools.svg',
   };
 

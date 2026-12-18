@@ -5,7 +5,7 @@ import '../design/tokens.dart';
 import '../l10n.dart';
 import '../pdf_builder.dart';
 
-enum PdfQualityMode { original, compressed }
+enum PdfQualityMode { original, recommended, small, custom }
 
 class SavePdfOptions {
   const SavePdfOptions({
@@ -13,6 +13,7 @@ class SavePdfOptions {
     required this.pageSize,
     required this.marginMode,
     required this.quality,
+    required this.customMaxBytes,
     required this.password,
     required this.runOcr,
   });
@@ -21,27 +22,31 @@ class SavePdfOptions {
   final PdfPageSizeMode pageSize;
   final PdfMarginMode marginMode;
   final PdfQualityMode quality;
+  final int? customMaxBytes;
   final String password;
   final bool runOcr;
 }
 
-/// Compact Revision 04.1 Save PDF bottom sheet.
-/// Keeps the document visible above the sheet, keeps the keyboard closed until
-/// the filename is tapped, keeps PDF options collapsed by default, and returns
-/// [SavePdfOptions] only when the user taps Save.
+/// Compact Revision 05 Save PDF bottom sheet.
+/// Defaults to Recommended quality (balanced readability & size) for new exports,
+/// keeps Original, Small, and Custom (100/200/500 KB, 1/2/5 MB or typed) selectable,
+/// keeps the keyboard closed until tapped, and keeps PDF options collapsed by default.
 Future<SavePdfOptions?> showSavePdfSheet(
   BuildContext context, {
   required String initialName,
   required int pageCount,
   String? folderLabel,
   bool defaultOcr = false,
+  PdfQualityMode defaultQuality = PdfQualityMode.recommended,
 }) async {
   final cleanInitial = initialName.replaceFirst(RegExp(r'\.pdf$', caseSensitive: false), '');
   final nameCtrl = TextEditingController(text: cleanInitial);
   final pwCtrl = TextEditingController();
+  final customCtrl = TextEditingController(text: '500');
+  var customIsMb = false;
   var pageSize = PdfPageSizeMode.fit;
   var marginMode = PdfMarginMode.none;
-  var quality = PdfQualityMode.original;
+  var quality = defaultQuality;
   var protect = false;
   var runOcr = defaultOcr;
   var expanded = false;
@@ -58,37 +63,50 @@ Future<SavePdfOptions?> showSavePdfSheet(
       final tk = AppTokens.of(ctx);
       return StatefulBuilder(
         builder: (ctx, set) {
-          final qualityLabel =
-              quality == PdfQualityMode.original ? t('originalQuality') : t('compressedQuality');
+          void dismissKeyboard() => FocusManager.instance.primaryFocus?.unfocus();
+          final qualityLabel = switch (quality) {
+            PdfQualityMode.original => t('originalQuality'),
+            PdfQualityMode.recommended => t('recommendedQuality'),
+            PdfQualityMode.small => t('smallQuality'),
+            PdfQualityMode.custom => '${customCtrl.text.trim()} ${customIsMb ? 'MB' : 'KB'}',
+          };
           final sizeLabel = pageSize == PdfPageSizeMode.fit ? t('fitPage') : 'A4';
           final summary = '$qualityLabel · $sizeLabel';
           final targetFolder = (folderLabel == null || folderLabel.isEmpty)
               ? t('myFiles')
               : folderLabel;
 
-          return SafeArea(
-            child: SingleChildScrollView(
-              padding: EdgeInsets.fromLTRB(
-                AppSpace.s20,
-                0,
-                AppSpace.s20,
-                AppSpace.s20 + MediaQuery.viewInsetsOf(ctx).bottom,
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(child: Text(t('savePdf'), style: AppType.section(ctx))),
-                      IconButton(
-                        tooltip: t('close'),
-                        icon: const Icon(Icons.close_rounded),
-                        onPressed: () => Navigator.pop(ctx),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpace.s8),
+          return GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onTap: dismissKeyboard,
+            child: SafeArea(
+              child: Padding(
+                padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Flexible(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(AppSpace.s20, 0, AppSpace.s20, AppSpace.s12),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(child: Text(t('savePdf'), style: AppType.section(ctx))),
+                                IconButton(
+                                  tooltip: t('close'),
+                                  icon: const Icon(Icons.close_rounded),
+                                  onPressed: () {
+                                    dismissKeyboard();
+                                    Navigator.pop(ctx);
+                                  },
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: AppSpace.s8),
                   TextField(
                     controller: nameCtrl,
                     autofocus: false,
@@ -112,10 +130,93 @@ Future<SavePdfOptions?> showSavePdfSheet(
                       tilePadding: EdgeInsets.zero,
                       childrenPadding: const EdgeInsets.only(bottom: AppSpace.s8),
                       initiallyExpanded: expanded,
-                      onExpansionChanged: (v) => set(() => expanded = v),
+                      onExpansionChanged: (v) {
+                        dismissKeyboard();
+                        set(() => expanded = v);
+                      },
                       title: Text(t('pdfOptions'), style: AppType.body(ctx)),
                       subtitle: Text(summary, style: AppType.metadata(ctx)),
                       children: [
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Text(t('qualityLabel'), style: AppType.metadata(ctx)),
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            for (final q in [
+                              (PdfQualityMode.original, t('originalQuality')),
+                              (PdfQualityMode.recommended, t('recommendedQuality')),
+                              (PdfQualityMode.small, t('smallQuality')),
+                              (PdfQualityMode.custom, t('customSize')),
+                            ])
+                              ChoiceChip(
+                                label: Text(q.$2),
+                                selected: quality == q.$1,
+                                onSelected: (_) {
+                                  dismissKeyboard();
+                                  set(() => quality = q.$1);
+                                },
+                              ),
+                          ],
+                        ),
+                        if (quality == PdfQualityMode.custom) ...[
+                          const SizedBox(height: AppSpace.s8),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              for (final p in [
+                                (100, false, '100 KB'),
+                                (200, false, '200 KB'),
+                                (500, false, '500 KB'),
+                                (1, true, '1 MB'),
+                                (2, true, '2 MB'),
+                                (5, true, '5 MB'),
+                              ])
+                                ActionChip(
+                                  label: Text(p.$3),
+                                  onPressed: () {
+                                    dismissKeyboard();
+                                    set(() {
+                                      customCtrl.text = '${p.$1}';
+                                      customIsMb = p.$2;
+                                    });
+                                  },
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: AppSpace.s8),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextField(
+                                  controller: customCtrl,
+                                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                  decoration: InputDecoration(
+                                    labelText: '${t('customSize')} (${customIsMb ? 'MB' : 'KB'})',
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: AppSpace.s8),
+                              SegmentedButton<bool>(
+                                showSelectedIcon: false,
+                                segments: const [
+                                  ButtonSegment(value: false, label: Text('KB')),
+                                  ButtonSegment(value: true, label: Text('MB')),
+                                ],
+                                selected: {customIsMb},
+                                onSelectionChanged: (v) {
+                                  dismissKeyboard();
+                                  set(() => customIsMb = v.first);
+                                },
+                              ),
+                            ],
+                          ),
+                        ],
+                        const SizedBox(height: AppSpace.s12),
                         Align(
                           alignment: AlignmentDirectional.centerStart,
                           child: Text(t('pageSize'), style: AppType.metadata(ctx)),
@@ -130,7 +231,10 @@ Future<SavePdfOptions?> showSavePdfSheet(
                               const ButtonSegment(value: PdfPageSizeMode.a4, label: Text('A4')),
                             ],
                             selected: {pageSize},
-                            onSelectionChanged: (v) => set(() => pageSize = v.first),
+                            onSelectionChanged: (v) {
+                              dismissKeyboard();
+                              set(() => pageSize = v.first);
+                            },
                           ),
                         ),
                         const SizedBox(height: AppSpace.s12),
@@ -151,31 +255,10 @@ Future<SavePdfOptions?> showSavePdfSheet(
                               ),
                             ],
                             selected: {marginMode},
-                            onSelectionChanged: (v) => set(() => marginMode = v.first),
-                          ),
-                        ),
-                        const SizedBox(height: AppSpace.s12),
-                        Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: Text(t('qualityLabel'), style: AppType.metadata(ctx)),
-                        ),
-                        const SizedBox(height: 6),
-                        SizedBox(
-                          width: double.infinity,
-                          child: SegmentedButton<PdfQualityMode>(
-                            showSelectedIcon: false,
-                            segments: [
-                              ButtonSegment(
-                                value: PdfQualityMode.original,
-                                label: Text(t('originalQuality')),
-                              ),
-                              ButtonSegment(
-                                value: PdfQualityMode.compressed,
-                                label: Text(t('compressedQuality')),
-                              ),
-                            ],
-                            selected: {quality},
-                            onSelectionChanged: (v) => set(() => quality = v.first),
+                            onSelectionChanged: (v) {
+                              dismissKeyboard();
+                              set(() => marginMode = v.first);
+                            },
                           ),
                         ),
                         const SizedBox(height: AppSpace.s8),
@@ -184,10 +267,13 @@ Future<SavePdfOptions?> showSavePdfSheet(
                           secondary: Icon(Icons.lock_outline_rounded, color: tk.protect),
                           title: Text(t('protectWithPassword'), style: AppType.body(ctx)),
                           value: protect,
-                          onChanged: (v) => set(() {
-                            protect = v;
-                            if (!v) pwCtrl.clear();
-                          }),
+                          onChanged: (v) {
+                            dismissKeyboard();
+                            set(() {
+                              protect = v;
+                              if (!v) pwCtrl.clear();
+                            });
+                          },
                         ),
                         if (protect) ...[
                           const SizedBox(height: AppSpace.s4),
@@ -203,33 +289,49 @@ Future<SavePdfOptions?> showSavePdfSheet(
                           title: Text(t('makeSearchableTitle'), style: AppType.body(ctx)),
                           subtitle: Text(t('makeSearchableSub'), style: AppType.metadata(ctx)),
                           value: runOcr,
-                          onChanged: (v) => set(() => runOcr = v),
+                          onChanged: (v) {
+                            dismissKeyboard();
+                            set(() => runOcr = v);
+                          },
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(height: AppSpace.s12),
-                  FilledButton(
-                    onPressed: () {
-                      final trimmed = nameCtrl.text
-                          .trim()
-                          .replaceFirst(RegExp(r'\.pdf$', caseSensitive: false), '');
-                      final finalName = trimmed.isEmpty ? cleanInitial : trimmed;
-                      Navigator.pop(
-                        ctx,
-                        SavePdfOptions(
-                          name: finalName,
-                          pageSize: pageSize,
-                          marginMode: marginMode,
-                          quality: quality,
-                          password: protect ? pwCtrl.text : '',
-                          runOcr: runOcr,
+                          ],
                         ),
-                      );
-                    },
-                    child: Text(t('save')),
-                  ),
-                ],
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(AppSpace.s20, AppSpace.s8, AppSpace.s20, AppSpace.s16),
+                      child: FilledButton(
+                        onPressed: () {
+                          dismissKeyboard();
+                          final trimmed = nameCtrl.text
+                              .trim()
+                              .replaceFirst(RegExp(r'\.pdf$', caseSensitive: false), '');
+                          final finalName = trimmed.isEmpty ? cleanInitial : trimmed;
+                          final parsedCustom = double.tryParse(customCtrl.text.trim()) ?? 500;
+                          final customBytes = quality == PdfQualityMode.custom
+                              ? (parsedCustom * (customIsMb ? 1000 * 1000 : 1000)).round()
+                              : null;
+                          Navigator.pop(
+                            ctx,
+                            SavePdfOptions(
+                              name: finalName,
+                              pageSize: pageSize,
+                              marginMode: marginMode,
+                              quality: quality,
+                              customMaxBytes: customBytes,
+                              password: protect ? pwCtrl.text : '',
+                              runOcr: runOcr,
+                            ),
+                          );
+                        },
+                        child: Text(t('save')),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           );
@@ -240,5 +342,6 @@ Future<SavePdfOptions?> showSavePdfSheet(
 
   nameCtrl.dispose();
   pwCtrl.dispose();
+  customCtrl.dispose();
   return result;
 }

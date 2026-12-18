@@ -31,9 +31,11 @@ class CropView extends StatefulWidget {
     this.showNextHint = true,
     required this.onBack,
     required this.onConfirm,
+    this.onQuadChanged,
     this.onPageChanged,
     this.onRename,
     this.onAutoForRest,
+    this.onSkipAll,
     this.onRotateImage,
   });
 
@@ -46,9 +48,11 @@ class CropView extends StatefulWidget {
   final bool showNextHint;
   final VoidCallback onBack;
   final ValueChanged<Quad?> onConfirm;
+  final ValueChanged<Quad?>? onQuadChanged;
   final ValueChanged<int>? onPageChanged;
   final ValueChanged<String>? onRename;
   final ValueChanged<Quad?>? onAutoForRest;
+  final VoidCallback? onSkipAll;
   final Future<Uint8List> Function(Uint8List current, int turns)? onRotateImage;
 
   @override
@@ -119,6 +123,7 @@ class _CropViewState extends State<CropView> {
       _quad = q ?? Quad.full;
       _detecting = false;
     });
+    widget.onQuadChanged?.call(_quad);
   }
 
   Future<void> _rotate(int turns) async {
@@ -130,24 +135,6 @@ class _CropViewState extends State<CropView> {
     _image = rot;
     _userEdited = false;
     await _init();
-  }
-
-  Future<void> _promptRename() async {
-    if (widget.onRename == null) return;
-    final ctrl = TextEditingController(text: widget.title ?? '${t('page')} ${widget.index}');
-    final next = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(t('rename')),
-        content: TextField(controller: ctrl, autofocus: true),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(t('cancel'))),
-          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: Text(t('save'))),
-        ],
-      ),
-    );
-    ctrl.dispose();
-    if (next != null && next.isNotEmpty) widget.onRename!(next);
   }
 
   double _segDist(Offset p, Offset a, Offset b) {
@@ -196,40 +183,41 @@ class _CropViewState extends State<CropView> {
   @override
   Widget build(BuildContext context) {
     final disabled = !_ready || widget.busy;
-    final displayTitle = (widget.title != null && widget.title!.trim().isNotEmpty)
-        ? widget.title!.trim()
-        : '${t('page')} ${widget.index}';
+    final cropHeader = widget.total > 1
+        ? '${t('crop')} · ${widget.index} ${t('ofWord')} ${widget.total}'
+        : t('crop');
 
     return Scaffold(
       backgroundColor: editorGraphiteCanvas,
       appBar: AppBar(
         backgroundColor: editorGraphiteCanvas,
         foregroundColor: const Color(0xFFF4F6FA),
+        centerTitle: true,
         leading: IconButton(
           tooltip: t('cancel'),
           icon: const Icon(Icons.arrow_back_rounded),
           onPressed: widget.busy ? null : widget.onBack,
         ),
-        title: Row(
-          children: [
-            Flexible(
+        title: Text(
+          cropHeader,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(color: Color(0xFFF4F6FA), fontSize: 17, fontWeight: FontWeight.w600),
+        ),
+        actions: [
+          if (widget.onSkipAll != null && widget.total > 1)
+            TextButton(
+              onPressed: widget.busy ? null : widget.onSkipAll,
               child: Text(
-                displayTitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Color(0xFFF4F6FA), fontSize: 17, fontWeight: FontWeight.w600),
+                t('skipAll'),
+                style: const TextStyle(
+                  color: _editorAccent,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
-            if (widget.onRename != null)
-              IconButton(
-                tooltip: t('rename'),
-                iconSize: 18,
-                color: const Color(0xFFB6C0CE),
-                icon: const Icon(Icons.edit_outlined),
-                onPressed: _promptRename,
-              ),
-          ],
-        ),
+        ],
       ),
       body: Column(
         children: [
@@ -288,8 +276,14 @@ class _CropViewState extends State<CropView> {
                                     _touch = e.localPosition;
                                   });
                                 },
-                          onPointerUp: (_) => setState(() => _active = null),
-                          onPointerCancel: (_) => setState(() => _active = null),
+                          onPointerUp: (_) {
+                            setState(() => _active = null);
+                            widget.onQuadChanged?.call(_quad);
+                          },
+                          onPointerCancel: (_) {
+                            setState(() => _active = null);
+                            widget.onQuadChanged?.call(_quad);
+                          },
                           child: Stack(
                             clipBehavior: Clip.none,
                             children: [
@@ -300,69 +294,13 @@ class _CropViewState extends State<CropView> {
                                 height: h,
                                 child: Image.memory(_image, fit: BoxFit.fill, gaplessPlayback: true),
                               ),
-                              Positioned.fill(
-                                child: CustomPaint(
-                                  painter: _QuadPainter(corners, Rect.fromLTWH(ox, oy, w, h), _active),
-                                ),
-                              ),
-                              if (_active != null && _touch != null) _loupe(box.biggest),
-                              Positioned(
-                                left: 0,
-                                right: 0,
-                                bottom: 10,
-                                child: Center(
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xCC19212D),
-                                      borderRadius: BorderRadius.circular(999),
-                                      border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        if (widget.total > 1)
-                                          InkWell(
-                                            onTap: widget.index > 1 && widget.onPageChanged != null
-                                                ? () => widget.onPageChanged!(widget.index - 2)
-                                                : null,
-                                            child: Icon(
-                                              Icons.chevron_left_rounded,
-                                              size: 18,
-                                              color: widget.index > 1
-                                                  ? const Color(0xFFF4F6FA)
-                                                  : const Color(0xFF5A6577),
-                                            ),
-                                          ),
-                                        Padding(
-                                          padding: const EdgeInsets.symmetric(horizontal: 6),
-                                          child: Text(
-                                            '${widget.index}/${widget.total}',
-                                            style: const TextStyle(
-                                              color: Color(0xFFF4F6FA),
-                                              fontSize: 12.5,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                          ),
-                                        ),
-                                        if (widget.total > 1)
-                                          InkWell(
-                                            onTap: widget.index < widget.total && widget.onPageChanged != null
-                                                ? () => widget.onPageChanged!(widget.index)
-                                                : null,
-                                            child: Icon(
-                                              Icons.chevron_right_rounded,
-                                              size: 18,
-                                              color: widget.index < widget.total
-                                                  ? const Color(0xFFF4F6FA)
-                                                  : const Color(0xFF5A6577),
-                                            ),
-                                          ),
-                                      ],
-                                    ),
+                              if (_ready)
+                                Positioned.fill(
+                                  child: CustomPaint(
+                                    painter: _QuadPainter(corners, Rect.fromLTWH(ox, oy, w, h), _active),
                                   ),
                                 ),
-                              ),
+                              if (_active != null && _touch != null) _loupe(box.biggest),
                             ],
                           ),
                         ),
@@ -370,14 +308,6 @@ class _CropViewState extends State<CropView> {
                     },
                   ),
           ),
-          if (widget.showNextHint)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: Text(
-                t('nextOpensFilters'),
-                style: const TextStyle(color: _editorAccent, fontSize: 11.5, fontWeight: FontWeight.w500),
-              ),
-            ),
           SafeArea(
             top: false,
             child: Container(
@@ -417,24 +347,39 @@ class _CropViewState extends State<CropView> {
                       label: t('noCrop'),
                       onTap: disabled
                           ? null
-                          : () => setState(() {
+                          : () {
+                              setState(() {
                                 _userEdited = true;
                                 _quad = Quad.full;
-                              }),
+                              });
+                              widget.onQuadChanged?.call(Quad.full);
+                            },
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Tooltip(
+                    message: t('done'),
+                    child: Semantics(
+                      button: true,
+                      label: t('done'),
+                      child: Material(
+                        color: disabled
+                            ? const Color(0xFF2D7FF9).withValues(alpha: 0.45)
+                            : const Color(0xFF2D7FF9),
+                        shape: const CircleBorder(),
+                        child: InkWell(
+                          customBorder: const CircleBorder(),
+                          onTap: disabled ? null : () => widget.onConfirm(_quad),
+                          child: const SizedBox(
+                            width: 48,
+                            height: 48,
+                            child: Icon(Icons.check_rounded, color: Colors.white, size: 26),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 4),
-                  FilledButton(
-                    onPressed: disabled ? null : () => widget.onConfirm(_quad.isFull ? null : _quad),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF2D7FF9),
-                      foregroundColor: Colors.white,
-                      minimumSize: const Size(68, 42),
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
-                    ),
-                    child: Text(t('next')),
-                  ),
                 ],
               ),
             ),

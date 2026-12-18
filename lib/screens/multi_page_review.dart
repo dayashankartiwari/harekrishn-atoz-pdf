@@ -1,11 +1,13 @@
 import 'dart:io';
 
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../camera_page.dart';
-import '../design/document_row.dart' show formatPagesCount;
+import '../design/document_row.dart' show formatBytes, formatPagesCount;
+import '../design/progress_sheet.dart';
 import '../design/tokens.dart';
 import '../edit_page.dart';
 import '../imaging.dart';
@@ -280,9 +282,42 @@ class _MultiPageReviewScreenState extends State<MultiPageReviewScreen> {
     if (opts == null || !mounted) return;
 
     setState(() => _saving = true);
+    final status = ValueNotifier<String>(t('creatingPdf'));
+    var cancelled = false;
+    showModalBottomSheet<void>(
+      context: context,
+      isDismissible: false,
+      enableDrag: false,
+      backgroundColor: Colors.transparent,
+      builder: (_) => ValueListenableBuilder<String>(
+        valueListenable: status,
+        builder: (_, v, _) => ProgressSheet(
+          title: t('creatingPdf'),
+          status: v,
+          cancelLabel: t('cancel'),
+          onCancel: () {
+            cancelled = true;
+            if (mounted) Navigator.of(context, rootNavigator: true).pop();
+          },
+        ),
+      ),
+    );
+    var progressOpen = true;
+    void closeProgress() {
+      if (progressOpen && !cancelled && mounted) {
+        Navigator.of(context, rootNavigator: true).pop();
+      }
+      progressOpen = false;
+    }
+
     try {
       final savedPages = <PageSave>[];
-      for (final p in _pages) {
+      for (var i = 0; i < _pages.length; i++) {
+        if (cancelled) return;
+        status.value = t('preparingPage')
+            .replaceAll('{current}', '${i + 1}')
+            .replaceAll('{total}', '${_pages.length}');
+        final p = _pages[i];
         var base = await p.loadFullSourceBytes();
         base = await normalizeImage(base);
         if (p.turns % 4 != 0) {
@@ -300,9 +335,21 @@ class _MultiPageReviewScreenState extends State<MultiPageReviewScreen> {
         if (p.overlays.isNotEmpty) {
           img = await bakeOverlays(img, p.overlays);
         }
-        savedPages.add(PageSave(img, base: base, filter: p.filter, overlays: p.overlays));
+        final finalImg = switch (opts.quality) {
+          PdfQualityMode.original => img,
+          PdfQualityMode.recommended => await compressForPdf(img, maxSide: 1800, quality: 84),
+          PdfQualityMode.small => await compressForPdf(img, maxSide: 1300, quality: 72),
+          PdfQualityMode.custom => await compressForPdf(
+              img,
+              maxSide: (opts.customMaxBytes ?? 500000) < 300000 ? 1200 : 1600,
+              quality: (opts.customMaxBytes ?? 500000) < 300000 ? 68 : 80,
+            ),
+        };
+        savedPages.add(PageSave(finalImg, base: base, filter: p.filter, overlays: p.overlays));
       }
 
+      if (cancelled) return;
+      status.value = t('creatingPdf');
       final savedDoc = await Store.save(
         existing: widget.doc,
         name: opts.name,
@@ -313,24 +360,41 @@ class _MultiPageReviewScreenState extends State<MultiPageReviewScreen> {
         password: opts.password.isEmpty ? null : opts.password,
       );
 
-      if (!mounted) return;
-      await Navigator.pushReplacement<void, ScanDoc?>(
-        context,
-        MaterialPageRoute(
-          builder: (_) => ViewerPage(
-            doc: savedDoc,
-            confirmationMessage: t('savedInMyFiles'),
+      closeProgress();
+      if (cancelled || !mounted) return;
+      final actualSize = formatBytes(savedDoc.pdfSizeBytes);
+      final targetExceeded = opts.quality == PdfQualityMode.custom &&
+          opts.customMaxBytes != null &&
+          (savedDoc.pdfSizeBytes ?? 0) > opts.customMaxBytes!;
+      final confirmMsg = targetExceeded
+          ? '${t('pdfSavedSuccess')} ($actualSize — target ${formatBytes(opts.customMaxBytes!)} requires more compression)'
+          : (actualSize.isNotEmpty ? '${t('pdfSavedSuccess')} ($actualSize)' : t('pdfSavedSuccess'));
+      if (widget.doc != null) {
+        Navigator.pop(context, savedDoc);
+      } else {
+        await Navigator.pushAndRemoveUntil<void>(
+          context,
+          MaterialPageRoute(
+            builder: (_) => ViewerPage(
+              doc: savedDoc,
+              confirmationMessage: confirmMsg,
+            ),
           ),
-        ),
-        result: savedDoc,
-      );
+          (route) => route.isFirst,
+        );
+      }
     } catch (e) {
-      if (mounted) {
+      closeProgress();
+      if (!cancelled && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('${t('couldNotFinish')}: $e')),
+          SnackBar(
+            content: Text('${t('couldNotFinish')}: $e'),
+            action: SnackBarAction(label: t('retry'), onPressed: _savePdfFlow),
+          ),
         );
       }
     } finally {
+      status.dispose();
       if (mounted) setState(() => _saving = false);
     }
   }
@@ -463,14 +527,14 @@ class _MultiPageReviewScreenState extends State<MultiPageReviewScreen> {
                     onAcceptWithDetails: (details) => _reorder(details.data, index),
                     builder: (context, candidates, _) {
                       final isTarget = candidates.isNotEmpty;
-                      return AnimatedContainer(
+                      final tile = AnimatedContainer(
                         duration: const Duration(milliseconds: 160),
                         decoration: BoxDecoration(
                           color: _surface,
                           borderRadius: BorderRadius.circular(14),
                           border: Border.all(
                             color: isTarget ? _accent : Colors.white.withValues(alpha: 0.12),
-                            width: isTarget ? 2 : 1,
+                            width: isTarget ? 2.5 : 1,
                           ),
                         ),
                         child: ClipRRect(
@@ -534,31 +598,44 @@ class _MultiPageReviewScreenState extends State<MultiPageReviewScreen> {
                                   ),
                                 ),
                               ),
-                              Positioned(
-                                bottom: 6,
-                                right: 6,
-                                child: Draggable<int>(
-                                  data: index,
-                                  feedback: Material(
-                                    color: Colors.transparent,
-                                    child: SizedBox(
-                                      width: 110,
-                                      height: 145,
-                                      child: ClipRRect(
-                                        borderRadius: BorderRadius.circular(12),
-                                        child: Image.memory(page.shown, fit: BoxFit.cover),
-                                      ),
-                                    ),
-                                  ),
-                                  childWhenDragging: Opacity(
-                                    opacity: 0.4,
-                                    child: _dragHandleBadge(),
-                                  ),
-                                  child: _dragHandleBadge(),
-                                ),
-                              ),
                             ],
                           ),
+                        ),
+                      );
+
+                      return Semantics(
+                        customSemanticsActions: {
+                          if (index > 0)
+                            const CustomSemanticsAction(label: 'Move earlier'): () =>
+                                _reorder(index, index - 1),
+                          if (index + 1 < _pages.length)
+                            const CustomSemanticsAction(label: 'Move later'): () =>
+                                _reorder(index, index + 1),
+                        },
+                        child: LongPressDraggable<int>(
+                          data: index,
+                          onDragStarted: () => HapticFeedback.lightImpact(),
+                          feedback: Material(
+                            color: Colors.transparent,
+                            elevation: 8,
+                            borderRadius: BorderRadius.circular(14),
+                            child: Transform.scale(
+                              scale: 1.05,
+                              child: SizedBox(
+                                width: 140,
+                                height: 186,
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(14),
+                                  child: Image.memory(page.shown, fit: BoxFit.cover),
+                                ),
+                              ),
+                            ),
+                          ),
+                          childWhenDragging: Opacity(
+                            opacity: 0.3,
+                            child: tile,
+                          ),
+                          child: tile,
                         ),
                       );
                     },
@@ -588,18 +665,4 @@ class _MultiPageReviewScreenState extends State<MultiPageReviewScreen> {
       ),
     );
   }
-
-  Widget _dragHandleBadge() => Container(
-        width: 32,
-        height: 32,
-        decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: 0.68),
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: const Icon(
-          Icons.drag_indicator_rounded,
-          size: 18,
-          color: _fgMuted,
-        ),
-      );
 }

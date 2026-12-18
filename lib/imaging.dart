@@ -54,6 +54,25 @@ Future<Uint8List> makeFastPreview(Uint8List bytes, [int maxSide = 1100]) async {
   return makePreview(bytes, maxSide);
 }
 
+/// Fast JPEG resize/compression off the UI thread for Recommended / Small PDF presets.
+Future<Uint8List> compressForPdf(Uint8List bytes, {int maxSide = 1800, int quality = 84}) =>
+    compute(_compressPdfImg, (bytes, maxSide, quality));
+
+Uint8List _compressPdfImg((Uint8List, int, int) a) {
+  final im = img.decodeImage(a.$1);
+  if (im == null) return a.$1;
+  final m = im.width > im.height ? im.width : im.height;
+  final resized = m <= a.$2
+      ? im
+      : img.copyResize(
+          im,
+          width: (im.width * (a.$2 / m)).round(),
+          height: (im.height * (a.$2 / m)).round(),
+          interpolation: img.Interpolation.average,
+        );
+  return img.encodeJpg(resized, quality: a.$3);
+}
+
 /// Small copy for fast on-screen editing (long side at most [side] pixels, never enlarged).
 Future<Uint8List> makePreview(Uint8List bytes, [int side = 1100]) => compute(_preview, (bytes, side));
 

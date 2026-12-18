@@ -142,9 +142,17 @@ void main() {
     expect(find.text('Unlock'), findsOneWidget);
   });
 
-  testWidgets('covers every ToolSpec with a bundled SVG asset and 3 default Home shortcuts', (tester) async {
-    expect(defaultQuickToolIds.length, 3);
-    expect(defaultQuickToolIds, ['scan_doc', 'import_photos', 'merge_pdfs']);
+  testWidgets('covers every ToolSpec with a bundled SVG asset and 7 default Home shortcuts', (tester) async {
+    expect(defaultQuickToolIds.length, 7);
+    expect(defaultQuickToolIds, [
+      'scan_doc',
+      'import_photos',
+      'merge_pdfs',
+      'compress_pdf',
+      'extract_text',
+      'pdf_to_images',
+      'id_card',
+    ]);
 
     for (final tool in allTools) {
       final path = ToolIcon.assetById[tool.id];
@@ -229,18 +237,31 @@ void main() {
 
     final jpg = _samplePage();
     completer.complete([jpg, jpg]);
-    for (var i = 0; i < 20; i++) {
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
-      await tester.pump();
-      final btn = tester.widgetList<FilledButton>(find.byType(FilledButton)).firstOrNull;
-      if (btn != null && btn.enabled) break;
+    for (var i = 0; i < 25; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
+      await tester.pump(const Duration(milliseconds: 40));
+      if (find.descendant(of: find.byType(CropView), matching: find.byType(Image)).evaluate().isNotEmpty &&
+          find.text('Crop · 1 of 2').evaluate().isNotEmpty) {
+        break;
+      }
     }
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump(const Duration(milliseconds: 50));
 
-    // Crop page 1/2 (no repeated "Crop 1 of 2" header)
-    expect(find.text('1/2'), findsOneWidget);
-    expect(find.text('Next'), findsOneWidget);
+    // Crop · 1 of 2 with Skip all & confirmation tick
+    expect(find.text('Crop · 1 of 2'), findsOneWidget);
+    expect(find.text('Skip all'), findsOneWidget);
     expect(find.text('No pages'), findsNothing);
-    await tester.tap(find.text('Next'));
+    await tester.tap(find.byIcon(Icons.check_rounded));
+    for (var i = 0; i < 20; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
+      await tester.pump(const Duration(milliseconds: 40));
+      if (find.text('Crop · 2 of 2').evaluate().isNotEmpty) break;
+    }
+    expect(find.text('Crop · 2 of 2'), findsOneWidget);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.tap(find.byIcon(Icons.check_rounded));
 
     // Intermediate frames while handing off directly to Filters (EditPage)
     for (var i = 0; i < 20; i++) {

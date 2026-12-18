@@ -2,6 +2,8 @@ import 'package:cunning_document_scanner/cunning_document_scanner.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'camera_page.dart';
 import 'design/floating_dock.dart';
@@ -50,6 +52,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
   List<ScanDoc> _docs = [];
   List<String> _quickToolIds = List.of(defaultQuickToolIds);
   int _tab = 0; // 0 Home, 1 Files
+  bool _homeGridView = false;
   final _searchFocus = FocusNode();
   DateTime? _lastBackAt;
 
@@ -59,6 +62,10 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     Store.revision.addListener(_onStoreChanged);
     _refresh();
+    SharedPreferences.getInstance().then((prefs) {
+      final grid = prefs.getBool('home_grid_view') ?? false;
+      if (mounted) setState(() => _homeGridView = grid);
+    });
     loadQuickToolIds().then((ids) {
       if (mounted) setState(() => _quickToolIds = ids);
     });
@@ -588,6 +595,28 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
         } catch (e) {
           if (mounted) _msg('Could not export: $e');
         }
+      case 'unmask_pdf':
+        final d = await _pickDocument();
+        if (d == null || !mounted) return;
+        if (!d.hasMask) {
+          _msg('This document has no draft mask boxes.');
+          return;
+        }
+        await exportDialog(context, d, format: ExportFormat.pdf);
+      case 'unlock_pdf':
+        final docs = Store.all().where((d) => d.locked).toList();
+        if (docs.isNotEmpty) {
+          await _selectFolder(Store.safeFolder);
+          _selectTab(1);
+        } else {
+          await _fromFiles();
+        }
+      case 'print_pdf':
+        final d = await _pickDocument();
+        if (d == null || !mounted) return;
+        await SharePlus.instance.share(
+          ShareParams(files: [XFile(d.pdf.path, mimeType: 'application/pdf')]),
+        );
       case 'translate':
         final d = await _pickDocument();
         if (d == null || !mounted) return;
@@ -612,7 +641,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       if (updated.length <= 1) return;
       updated.remove(tool.id);
     } else {
-      if (updated.length >= 3) updated.removeLast();
+      if (updated.length >= 7) updated.removeLast();
       updated.insert(0, tool.id);
     }
     setState(() => _quickToolIds = updated);
@@ -815,24 +844,30 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     final isTablet = width >= 760;
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     final clearance = isTablet ? AppSpace.s24 : floatingDockClearance(context);
-    final recentDocs = Store.list('').take(5).toList();
+    final allDocs = Store.all();
     final tabIndex = _tab == 1 ? 1 : 0;
 
     final body = switch (tabIndex) {
       0 => HomeScreen(
-          recentDocs: recentDocs,
+          allDocs: allDocs,
           quickToolIds: _quickToolIds,
           bottomClearance: clearance,
+          isGridView: _homeGridView,
+          onToggleViewMode: () async {
+            final next = !_homeGridView;
+            setState(() => _homeGridView = next);
+            final prefs = await SharedPreferences.getInstance();
+            await prefs.setBool('home_grid_view', next);
+          },
           onOpenSearch: _openSearch,
           onOpenSettings: _openSettings,
           onOpenTools: _openToolsScreen,
-          onViewAllFiles: () => _selectTab(1),
-          onRunTool: _runTool,
-          onShareDoc: (d) async {
-            if (!await _allowed(d, 'Share ${d.name}')) return;
-            if (!context.mounted) return;
-            await exportDialog(context, d);
+          onOpenFolder: (folder) {
+            _selectFolder(folder);
+            _selectTab(1);
           },
+          onRunTool: _runTool,
+          onToggleFavourite: _toggleFavourite,
           onOpenDoc: (d) => _openDoc(d),
           docMenuBuilder: _docMenuBuilder,
         ),
