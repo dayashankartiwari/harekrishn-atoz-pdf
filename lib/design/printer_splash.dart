@@ -116,12 +116,12 @@ class _ScannerPainter extends CustomPainter {
     canvas.drawPath(base, black);
     // White edge near the bottom and the status dot.
     canvas.drawLine(const Offset(36, 188), const Offset(224, 188), white..strokeWidth = 3);
-    // The status light blinks while the scanner starts, then stays on.
+    // The green status light blinks while the scanner starts, then stays on.
     final lit = u >= 0.9 || math.sin(u * 2 * math.pi * 6) > 0;
     canvas.drawCircle(
       const Offset(212, 197),
       3.8,
-      Paint()..color = Colors.white.withValues(alpha: lit ? 1 : 0.12),
+      Paint()..color = const Color(0xFF22C55E).withValues(alpha: lit ? 1 : 0.15),
     );
 
     // Glass, seen when the lid is up.
