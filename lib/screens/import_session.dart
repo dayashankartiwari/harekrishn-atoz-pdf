@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
@@ -8,42 +10,96 @@ import '../edit_page.dart';
 import '../imaging.dart';
 import '../l10n.dart';
 import '../store.dart';
+import 'multi_page_review.dart';
 
-/// Holds a pre-rendered page ready for instant display in [EditPage].
+int _nextDraftPageId = 0;
+
+/// Holds a pre-rendered page with reversible crop/rotation/filter metadata
+/// for instant display in [EditPage] and [MultiPageReviewScreen].
 class PreparedEditorPage {
   PreparedEditorPage({
+    String? id,
+    this.title,
+    this.sourcePath,
     required this.base,
     required this.preview,
     required this.shown,
     required this.aspect,
     required this.filter,
-  });
+    this.cropQuad,
+    this.brightness = 0.0,
+    this.contrast = 1.0,
+    this.turns = 0,
+    this.revision = 0,
+    List<PageOverlay>? overlays,
+  })  : id = id ?? 'draft_${++_nextDraftPageId}',
+        overlays = overlays != null ? [...overlays] : <PageOverlay>[];
 
-  final Uint8List base;
+  final String id;
+  final String? title;
+  final String? sourcePath;
+  final Uint8List base; // raw bytes (or empty if lazy from sourcePath)
   final Uint8List preview;
   final Uint8List shown;
   final double aspect;
   final PageFilter filter;
+  final Quad? cropQuad;
+  final double brightness;
+  final double contrast;
+  final int turns;
+  final int revision;
+  final List<PageOverlay> overlays;
+
+  Future<Uint8List> loadFullSourceBytes() async {
+    if (base.isNotEmpty) return base;
+    if (sourcePath != null) return File(sourcePath!).readAsBytes();
+    return preview;
+  }
+
+  PreparedEditorPage copy() => PreparedEditorPage(
+        id: id,
+        title: title,
+        sourcePath: sourcePath,
+        base: base,
+        preview: preview,
+        shown: shown,
+        aspect: aspect,
+        filter: filter,
+        cropQuad: cropQuad,
+        brightness: brightness,
+        contrast: contrast,
+        turns: turns,
+        revision: revision,
+        overlays: [
+          for (final o in overlays)
+            PageOverlay(o.png, o.fx, o.fy, o.fw, o.aspect, mask: o.mask, watermark: o.watermark),
+        ],
+      );
 }
 
 enum _SessionPhase { picking, cropping, processing, error }
 
-/// Opaque full-screen session covering import/capture -> crop -> processing -> editor.
-/// Guarantees Home, dock, or an empty editor never appear between steps.
+/// Opaque full-screen session covering import/capture -> Crop -> Filters -> Review.
+/// Uses progressive downsampled decoding so the first page opens immediately
+/// without waiting for full-resolution normalization of every selected photo.
 class ImportSessionPage extends StatefulWidget {
   const ImportSessionPage({
     super.key,
-    required this.loadImages,
+    this.loadImages,
+    this.loadPaths,
     this.folder = '',
     this.cleanLook = false,
     this.skipCrop = false,
+    this.openReview = true,
     this.returnPreparedOnly = false,
   });
 
-  final Future<List<Uint8List>> Function() loadImages;
+  final Future<List<Uint8List>> Function()? loadImages;
+  final Future<List<String>> Function()? loadPaths;
   final String folder;
   final bool cleanLook;
   final bool skipCrop;
+  final bool openReview;
   final bool returnPreparedOnly;
 
   @override
@@ -52,8 +108,16 @@ class ImportSessionPage extends StatefulWidget {
 
 class _ImportSessionPageState extends State<ImportSessionPage> {
   _SessionPhase _phase = _SessionPhase.picking;
-  List<Uint8List> _rawImages = [];
+  final List<String> _ids = [];
+  final List<String?> _paths = [];
+  final List<String?> _titles = [];
+  final List<Uint8List?> _rawImages = [];
+  final List<Uint8List?> _previews = [];
   final List<Quad?> _chosenQuads = [];
+  final List<int> _turns = [];
+  final List<PageFilter> _filters = [];
+  final List<double> _brightness = [];
+  final List<double> _contrast = [];
   int _cropIndex = 0;
   int _prepCurrent = 0;
   int _prepTotal = 0;
@@ -75,18 +139,100 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
 
   Future<void> _startPicking() async {
     try {
-      final imgs = await widget.loadImages();
-      if (_disposed || !mounted) return;
-      if (imgs.isEmpty) {
+      if (widget.loadPaths != null) {
+        final paths = await widget.loadPaths!();
+        if (_disposed || !mounted) return;
+        if (paths.isEmpty) {
+          Navigator.pop(context);
+          return;
+        }
+        _ids
+          ..clear()
+          ..addAll([for (var i = 0; i < paths.length; i++) 'draft_${++_nextDraftPageId}']);
+        _paths
+          ..clear()
+          ..addAll(paths);
+        _titles
+          ..clear()
+          ..addAll([
+            for (var i = 0; i < paths.length; i++)
+              paths[i].split('/').last.replaceFirst(RegExp(r'\.[^.]+$'), ''),
+          ]);
+        _rawImages
+          ..clear()
+          ..addAll(List<Uint8List?>.filled(paths.length, null));
+        _previews
+          ..clear()
+          ..addAll(List<Uint8List?>.filled(paths.length, null));
+        _chosenQuads
+          ..clear()
+          ..addAll(List<Quad?>.filled(paths.length, null));
+        _turns
+          ..clear()
+          ..addAll(List<int>.filled(paths.length, 0));
+        _filters
+          ..clear()
+          ..addAll(List<PageFilter>.filled(paths.length, PageFilter.original));
+        _brightness
+          ..clear()
+          ..addAll(List<double>.filled(paths.length, 0.0));
+        _contrast
+          ..clear()
+          ..addAll(List<double>.filled(paths.length, 1.0));
+
+        // Decode page 0 preview first (~35ms) and show Crop immediately.
+        await _ensurePreview(0);
+        if (_disposed || !mounted) return;
+        // Progressively warm remaining previews in background without blocking UI.
+        _warmRemainingPreviews();
+      } else if (widget.loadImages != null) {
+        final imgs = await widget.loadImages!();
+        if (_disposed || !mounted) return;
+        if (imgs.isEmpty) {
+          Navigator.pop(context);
+          return;
+        }
+        _ids
+          ..clear()
+          ..addAll([for (var i = 0; i < imgs.length; i++) 'draft_${++_nextDraftPageId}']);
+        _paths
+          ..clear()
+          ..addAll(List<String?>.filled(imgs.length, null));
+        _titles
+          ..clear()
+          ..addAll([for (var i = 0; i < imgs.length; i++) '${t('page')} ${i + 1}']);
+        _rawImages
+          ..clear()
+          ..addAll(imgs);
+        _previews
+          ..clear()
+          ..addAll(List<Uint8List?>.filled(imgs.length, null));
+        _chosenQuads
+          ..clear()
+          ..addAll(List<Quad?>.filled(imgs.length, null));
+        _turns
+          ..clear()
+          ..addAll(List<int>.filled(imgs.length, 0));
+        _filters
+          ..clear()
+          ..addAll(List<PageFilter>.filled(imgs.length, PageFilter.original));
+        _brightness
+          ..clear()
+          ..addAll(List<double>.filled(imgs.length, 0.0));
+        _contrast
+          ..clear()
+          ..addAll(List<double>.filled(imgs.length, 1.0));
+
+        await _ensurePreview(0);
+        if (_disposed || !mounted) return;
+        _warmRemainingPreviews();
+      } else {
         Navigator.pop(context);
         return;
       }
-      _rawImages = List<Uint8List>.of(imgs);
-      _chosenQuads
-        ..clear()
-        ..addAll(List<Quad?>.filled(imgs.length, null));
+
       if (widget.skipCrop) {
-        await _processAndHandoff(autoCropRemainingFrom: null);
+        await _handoffToFiltersOrReview(initialIndex: 0, goToReviewDirect: true);
       } else {
         setState(() {
           _cropIndex = 0;
@@ -102,35 +248,75 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
     }
   }
 
-  Future<void> _onConfirmCrop(Quad? quad, {bool autoForRest = false}) async {
+  Future<void> _ensurePreview(int i) async {
+    if (i < 0 || i >= _previews.length || _previews[i] != null) return;
+    Uint8List? raw = _rawImages[i];
+    if (raw == null && _paths[i] != null) {
+      raw = await File(_paths[i]!).readAsBytes();
+      _rawImages[i] = raw;
+    }
+    if (raw == null) return;
+    _previews[i] = await makeFastPreview(raw);
+  }
+
+  Future<void> _warmRemainingPreviews() async {
+    for (var i = 1; i < _previews.length; i++) {
+      if (_disposed || !mounted) return;
+      await _ensurePreview(i);
+    }
+  }
+
+  Future<void> _onConfirmCrop(Quad? quad) async {
     if (_busyAction || _disposed) return;
     _busyAction = true;
     try {
-      _chosenQuads[_cropIndex] = quad;
-      if (!autoForRest && _cropIndex + 1 < _rawImages.length) {
-        setState(() => _cropIndex++);
+      _chosenQuads[_cropIndex] = quad ?? Quad.full;
+      if (_cropIndex + 1 < _previews.length) {
+        final nextIdx = _cropIndex + 1;
+        await _ensurePreview(nextIdx);
+        if (_disposed || !mounted) return;
+        setState(() => _cropIndex = nextIdx);
+        // Preload the following page while the user edits the current one.
+        if (nextIdx + 1 < _previews.length) {
+          unawaited(_ensurePreview(nextIdx + 1));
+        }
         return;
       }
-      await _processAndHandoff(
-        autoCropRemainingFrom: autoForRest ? _cropIndex + 1 : null,
-      );
+      await _handoffToFiltersOrReview(initialIndex: 0, goToReviewDirect: false);
     } finally {
       _busyAction = false;
     }
   }
 
-  void _onBackFromCrop() {
+  Future<void> _onSkipAllCrop() async {
     if (_busyAction || _disposed) return;
-    if (_cropIndex > 0) {
-      setState(() => _cropIndex--);
-    } else {
-      Navigator.pop(context);
+    _busyAction = true;
+    try {
+      for (var i = 0; i < _chosenQuads.length; i++) {
+        _chosenQuads[i] ??= Quad.full;
+      }
+      await _handoffToFiltersOrReview(initialIndex: _cropIndex, goToReviewDirect: false);
+    } finally {
+      _busyAction = false;
     }
   }
 
-  Future<void> _processAndHandoff({int? autoCropRemainingFrom}) async {
+  Future<void> _switchCropPage(int target) async {
+    if (_busyAction || _disposed || target < 0 || target >= _previews.length) return;
+    await _ensurePreview(target);
     if (_disposed || !mounted) return;
-    final total = _rawImages.length;
+    setState(() => _cropIndex = target);
+    if (target + 1 < _previews.length) {
+      unawaited(_ensurePreview(target + 1));
+    }
+  }
+
+  Future<void> _handoffToFiltersOrReview({
+    required int initialIndex,
+    required bool goToReviewDirect,
+  }) async {
+    if (_disposed || !mounted) return;
+    final total = _previews.length;
     setState(() {
       _phase = _SessionPhase.processing;
       _prepCurrent = 0;
@@ -140,32 +326,37 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
 
     try {
       final prepared = <PreparedEditorPage>[];
-      final filter = widget.cleanLook ? PageFilter.clean : PageFilter.original;
 
       for (var i = 0; i < total; i++) {
         if (_disposed || !mounted) return;
         setState(() => _prepCurrent = i + 1);
-
-        Uint8List base = _rawImages[i];
-        Quad? q = _chosenQuads[i];
-        if (autoCropRemainingFrom != null && i >= autoCropRemainingFrom) {
-          q = await detectQuad(base);
-        }
+        await _ensurePreview(i);
+        var preview = _previews[i]!;
+        final q = _chosenQuads[i];
         if (q != null && !q.isFull) {
-          base = await cropToQuad(base, q);
+          preview = await cropToQuad(preview, q);
         }
-        final preview = await makePreview(base);
-        final shown = await applyFilter(preview, filter);
+        final f = _filters[i];
+        final b = _brightness[i];
+        final c = _contrast[i];
+        final shown = await applyFilterAndAdjust(preview, f, brightness: b, contrast: c);
         final im = await decodeImageFromList(shown);
         final aspect = im.height / im.width;
         im.dispose();
 
         prepared.add(PreparedEditorPage(
-          base: base,
+          id: _ids[i],
+          title: _titles[i],
+          sourcePath: _paths[i],
+          base: _rawImages[i] ?? Uint8List(0),
           preview: preview,
           shown: shown,
           aspect: aspect,
-          filter: filter,
+          filter: f,
+          cropQuad: q,
+          brightness: b,
+          contrast: c,
+          turns: _turns[i],
         ));
       }
 
@@ -176,20 +367,55 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
         return;
       }
 
-      await Navigator.pushReplacement(
+      final useReviewDirect = goToReviewDirect && widget.openReview && prepared.length > 1;
+      if (useReviewDirect) {
+        await Navigator.pushReplacement(
+          context,
+          PageRouteBuilder<ScanDoc?>(
+            opaque: true,
+            transitionDuration: const Duration(milliseconds: 140),
+            reverseTransitionDuration: const Duration(milliseconds: 140),
+            pageBuilder: (_, _, _) => MultiPageReviewScreen(
+              initialPages: prepared,
+              folder: widget.folder,
+            ),
+            transitionsBuilder: (_, anim, _, child) => FadeTransition(opacity: anim, child: child),
+          ),
+        );
+        return;
+      }
+
+      final res = await Navigator.push<Object?>(
         context,
-        PageRouteBuilder<ScanDoc?>(
+        PageRouteBuilder<Object?>(
           opaque: true,
           transitionDuration: const Duration(milliseconds: 140),
           reverseTransitionDuration: const Duration(milliseconds: 140),
           pageBuilder: (_, _, _) => EditPage(
             preloaded: prepared,
+            initialIndex: initialIndex,
             folder: widget.folder,
-            cleanLook: widget.cleanLook,
+            cleanLook: false,
+            filtersLanding: true,
+            returnToCropOnBack: !widget.skipCrop,
+            proceedToReviewOnDone: prepared.length > 1 || widget.openReview,
           ),
           transitionsBuilder: (_, anim, _, child) => FadeTransition(opacity: anim, child: child),
         ),
       );
+      if (_disposed || !mounted) return;
+      if (res is List<PreparedEditorPage>) {
+        // User tapped Back to Crop: sync filter/rotation/crop edits back and return to CropView.
+        for (var i = 0; i < res.length && i < _ids.length; i++) {
+          _filters[i] = res[i].filter;
+          _brightness[i] = res[i].brightness;
+          _contrast[i] = res[i].contrast;
+          _chosenQuads[i] = res[i].cropQuad;
+        }
+        setState(() => _phase = _SessionPhase.cropping);
+      } else if (ModalRoute.of(context)?.isCurrent == true) {
+        Navigator.pop(context, res);
+      }
     } catch (e) {
       if (_disposed || !mounted) return;
       setState(() {
@@ -205,9 +431,7 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
-        if (_phase == _SessionPhase.cropping) {
-          _onBackFromCrop();
-        } else if (_phase != _SessionPhase.processing) {
+        if (_phase != _SessionPhase.processing) {
           Navigator.pop(context);
         }
       },
@@ -221,17 +445,22 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
               ),
             ),
           _SessionPhase.cropping => CropView(
-              image: _rawImages[_cropIndex],
+              image: _previews[_cropIndex]!,
+              title: _titles[_cropIndex],
               index: _cropIndex + 1,
-              total: _rawImages.length,
+              total: _previews.length,
               initialQuad: _chosenQuads[_cropIndex],
               busy: _busyAction,
-              onBack: _onBackFromCrop,
-              onConfirm: (q) => _onConfirmCrop(q),
-              onAutoForRest: (q) => _onConfirmCrop(q, autoForRest: true),
-              onRotateImage: (current) async {
-                final rotated = await rotate90(current);
-                _rawImages[_cropIndex] = rotated;
+              onBack: () => Navigator.pop(context),
+              onConfirm: _onConfirmCrop,
+              onSkipAll: _previews.length > 1 ? _onSkipAllCrop : null,
+              onQuadChanged: (q) => _chosenQuads[_cropIndex] = q,
+              onPageChanged: _switchCropPage,
+              onRename: (name) => setState(() => _titles[_cropIndex] = name),
+              onRotateImage: (current, turns) async {
+                final rotated = await rotateTurns(current, turns);
+                _previews[_cropIndex] = rotated;
+                _turns[_cropIndex] = (_turns[_cropIndex] + turns) % 4;
                 _chosenQuads[_cropIndex] = null;
                 return rotated;
               },
@@ -298,8 +527,11 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
                           ),
                           const SizedBox(width: 12),
                           FilledButton(
-                            onPressed: _rawImages.isNotEmpty
-                                ? () => _processAndHandoff()
+                            onPressed: _previews.isNotEmpty
+                                ? () => _handoffToFiltersOrReview(
+                                      initialIndex: _cropIndex,
+                                      goToReviewDirect: false,
+                                    )
                                 : _startPicking,
                             child: Text(t('retry')),
                           ),

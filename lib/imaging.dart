@@ -1,8 +1,11 @@
 
+import 'dart:ui' as ui;
+
 import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
 
 import 'doc_detect.dart';
+import 'ocr.dart' show readImageDimensions;
 
 enum PageFilter { original, magic, grayscale, blackWhite, clean }
 
@@ -23,6 +26,52 @@ Future<Uint8List> rotate90(Uint8List bytes) => compute(_rotate, bytes);
 Uint8List _rotate(Uint8List bytes) =>
     img.encodeJpg(img.copyRotate(img.decodeImage(bytes)!, angle: 90),
         quality: 100);
+
+/// Fast native hardware-downsampled preview decoder using `dart:ui` codec
+/// (automatically applies EXIF orientation and avoids full-res Dart decode).
+Future<Uint8List> makeFastPreview(Uint8List bytes, [int maxSide = 1100]) async {
+  try {
+    final (w, h) = await readImageDimensions(bytes);
+    int? targetW;
+    int? targetH;
+    if (w >= h && w > maxSide) {
+      targetW = maxSide;
+    } else if (h > w && h > maxSide) {
+      targetH = maxSide;
+    }
+    final codec = await ui.instantiateImageCodec(
+      bytes,
+      targetWidth: targetW,
+      targetHeight: targetH,
+    );
+    final frame = await codec.getNextFrame();
+    final uiImg = frame.image;
+    final data = await uiImg.toByteData(format: ui.ImageByteFormat.png);
+    uiImg.dispose();
+    codec.dispose();
+    if (data != null) return data.buffer.asUint8List();
+  } catch (_) {}
+  return makePreview(bytes, maxSide);
+}
+
+/// Fast JPEG resize/compression off the UI thread for Recommended / Small PDF presets.
+Future<Uint8List> compressForPdf(Uint8List bytes, {int maxSide = 1800, int quality = 84}) =>
+    compute(_compressPdfImg, (bytes, maxSide, quality));
+
+Uint8List _compressPdfImg((Uint8List, int, int) a) {
+  final im = img.decodeImage(a.$1);
+  if (im == null) return a.$1;
+  final m = im.width > im.height ? im.width : im.height;
+  final resized = m <= a.$2
+      ? im
+      : img.copyResize(
+          im,
+          width: (im.width * (a.$2 / m)).round(),
+          height: (im.height * (a.$2 / m)).round(),
+          interpolation: img.Interpolation.average,
+        );
+  return img.encodeJpg(resized, quality: a.$3);
+}
 
 /// Small copy for fast on-screen editing (long side at most [side] pixels, never enlarged).
 Future<Uint8List> makePreview(Uint8List bytes, [int side = 1100]) => compute(_preview, (bytes, side));

@@ -7,7 +7,6 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../camera_page.dart';
-import '../crop_flow.dart';
 import '../design/empty_state.dart';
 import '../design/glass_surface.dart';
 import '../design/progress_sheet.dart';
@@ -74,9 +73,7 @@ class _OcrScreenState extends State<OcrScreen> {
     if (paths == null || paths.isEmpty || !mounted) return;
     final norm = [for (final p in paths) await normalizeImage(await XFile(p).readAsBytes())];
     if (!mounted) return;
-    final cropped = await cropFlow(context, norm);
-    if (!mounted || cropped.isEmpty) return;
-    _pages = cropped;
+    _pages = norm;
     await _runOcr();
   }
 
@@ -85,18 +82,13 @@ class _OcrScreenState extends State<OcrScreen> {
     if (files.isEmpty || !mounted) return;
     final norm = [for (final f in files) await normalizeImage(await XFile(f.path).readAsBytes())];
     if (!mounted) return;
-    final cropped = await cropFlow(context, norm);
-    if (!mounted || cropped.isEmpty) return;
-    _pages = cropped;
+    _pages = norm;
     await _runOcr();
   }
 
   Future<void> _pickFromFiles() async {
     try {
-      final pages = await pickFilesAsPages(
-        context,
-        cropImages: (pics) => cropFlow(context, pics),
-      );
+      final pages = await pickFilesAsPages(context);
       if (pages.isEmpty || !mounted) return;
       _pages = pages;
       await _runOcr();

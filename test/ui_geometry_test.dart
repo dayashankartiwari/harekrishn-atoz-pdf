@@ -11,8 +11,8 @@ import 'package:pdf_maker/edit_page.dart';
 import 'package:pdf_maker/l10n.dart';
 import 'package:pdf_maker/library_page.dart';
 import 'package:pdf_maker/main.dart';
-import 'package:pdf_maker/screens/home_screen.dart';
 import 'package:pdf_maker/screens/import_session.dart';
+import 'package:pdf_maker/screens/multi_page_review.dart';
 import 'package:pdf_maker/screens/tools_screen.dart';
 import 'package:pdf_maker/store.dart';
 import 'package:pdf_maker/tools/tool_guide.dart';
@@ -142,11 +142,17 @@ void main() {
     expect(find.text('Unlock'), findsOneWidget);
   });
 
-  testWidgets('deduplicates secondary Home shortcuts and covers every ToolSpec with a bundled SVG asset', (tester) async {
-    final row2 = resolveSecondaryHomeShortcuts(['import_photos', 'compress_pdf', 'sign_pdf', 'merge_pdfs']);
-    expect(row2.contains('images_to_pdf'), isFalse);
-    expect(row2.last, 'all_tools');
-    expect(row2.toSet().length, 4);
+  testWidgets('covers every ToolSpec with a bundled SVG asset and 7 default Home shortcuts', (tester) async {
+    expect(defaultQuickToolIds.length, 7);
+    expect(defaultQuickToolIds, [
+      'scan_doc',
+      'import_photos',
+      'merge_pdfs',
+      'compress_pdf',
+      'extract_text',
+      'pdf_to_images',
+      'id_card',
+    ]);
 
     for (final tool in allTools) {
       final path = ToolIcon.assetById[tool.id];
@@ -156,16 +162,28 @@ void main() {
     expect(File(ToolIcon.assetById['all_tools']!).existsSync(), isTrue);
   });
 
-  testWidgets('All tools shortcut on Home navigates to ToolsScreen', (tester) async {
+  testWidgets('Home More opens ToolsScreen directly and Create (+) opens creation choices', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
 
     await tester.pumpWidget(_harness(child: const LibraryPage()));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('All tools'));
+
+    // Home More opens ToolsScreen directly in one tap
+    await tester.tap(find.text('More'));
     await tester.pumpAndSettle();
     expect(find.byType(ToolsScreen), findsOneWidget);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    // Create (+) opens creation choices with translated 'Open a file'
+    await tester.tap(find.byIcon(Icons.add_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text('Open a file'), findsOneWidget);
+    expect(find.text('openFile'), findsNothing);
+    expect(find.text('More tools'), findsNothing);
   });
 
   testWidgets('supports Hindi, Marathi, Arabic RTL and reduced effects', (tester) async {
@@ -199,6 +217,7 @@ void main() {
                   opaque: true,
                   transitionDuration: Duration.zero,
                   pageBuilder: (_, _, _) => ImportSessionPage(
+                    skipCrop: false,
                     loadImages: () => completer.future,
                   ),
                 ),
@@ -218,31 +237,34 @@ void main() {
 
     final jpg = _samplePage();
     completer.complete([jpg, jpg]);
-    for (var i = 0; i < 20; i++) {
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
-      await tester.pump();
-      final btn = tester.widgetList<FilledButton>(find.byType(FilledButton)).firstOrNull;
-      if (btn != null && btn.enabled) break;
+    for (var i = 0; i < 25; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
+      await tester.pump(const Duration(milliseconds: 40));
+      if (find.descendant(of: find.byType(CropView), matching: find.byType(Image)).evaluate().isNotEmpty &&
+          find.text('Crop · 1 of 2').evaluate().isNotEmpty) {
+        break;
+      }
     }
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump(const Duration(milliseconds: 50));
 
-    // Crop page 1 of 2
-    expect(find.textContaining('Crop · 1 of 2'), findsOneWidget);
+    // Crop · 1 of 2 with Skip all & confirmation tick
+    expect(find.text('Crop · 1 of 2'), findsOneWidget);
+    expect(find.text('Skip all'), findsOneWidget);
     expect(find.text('No pages'), findsNothing);
-    await tester.tap(find.text('Next'));
+    await tester.tap(find.byIcon(Icons.check_rounded));
     for (var i = 0; i < 20; i++) {
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
-      await tester.pump();
-      final btn = tester.widgetList<FilledButton>(find.byType(FilledButton)).firstOrNull;
-      if (btn != null && btn.enabled && find.textContaining('Crop · 2 of 2').evaluate().isNotEmpty) break;
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
+      await tester.pump(const Duration(milliseconds: 40));
+      if (find.text('Crop · 2 of 2').evaluate().isNotEmpty) break;
     }
+    expect(find.text('Crop · 2 of 2'), findsOneWidget);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.tap(find.byIcon(Icons.check_rounded));
 
-    // Crop page 2 of 2
-    expect(find.textContaining('Crop · 2 of 2'), findsOneWidget);
-    expect(find.text('No pages'), findsNothing);
-    await tester.tap(find.text('Done'));
-
-    // Intermediate frames while processing & handing off to EditPage
-    for (var i = 0; i < 15; i++) {
+    // Intermediate frames while handing off directly to Filters (EditPage)
+    for (var i = 0; i < 20; i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
       await tester.pump(const Duration(milliseconds: 40));
       expect(find.text('Start'), findsNothing);
@@ -252,7 +274,15 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(EditPage), findsOneWidget);
-    expect(find.text('1/2'), findsOneWidget);
+    expect(find.text('Original'), findsOneWidget);
+    expect(find.text('Adjust'), findsOneWidget);
+    expect(find.text('Done'), findsOneWidget);
+
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(MultiPageReviewScreen), findsOneWidget);
+    expect(find.text('2 pages'), findsOneWidget);
     expect(find.text('No pages'), findsNothing);
   });
 
@@ -322,9 +352,19 @@ void main() {
     await tester.pumpAndSettle();
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/home_dark.png'));
 
-    await tester.tap(find.text('Tools'));
+    await tester.tap(find.byIcon(Icons.add_rounded));
+    await tester.pumpAndSettle();
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/create_sheet_dark.png'));
+
+    // Dismiss sheet then tap Home More -> Tools
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('More'));
     await tester.pumpAndSettle();
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/tools_dark.png'));
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
 
     await tester.tap(find.text('My Files'));
     await tester.pumpAndSettle();

@@ -30,14 +30,39 @@ Quad? detectDocument(img.Image src) {
   final scale = 400 / math.max(src.width, src.height);
   final w = math.max(16, (src.width * scale).round()), h = math.max(16, (src.height * scale).round());
   final small = img.copyResize(src, width: w, height: h, interpolation: img.Interpolation.average);
-  final cs = candidates(edgeMap(small)).where((c) => c.min >= 0.6 && c.avg >= 0.8 && c.area < 0.95).toList()
+  final cs = candidates(edgeMap(small))
+      .where((c) => c.min >= 0.6 && c.avg >= 0.8 && c.area >= 0.22 && c.area < 0.95)
+      .toList()
     ..sort((a, b) => b.area.compareTo(a.area));
   if (cs.isNotEmpty) {
     (double, double) f((double, double) p) => ((p.$1 / w).clamp(0.0, 1.0), (p.$2 / h).clamp(0.0, 1.0));
     final q = cs.first.pts;
-    return Quad(f(q[0]), f(q[1]), f(q[2]), f(q[3]));
+    final quad = Quad(f(q[0]), f(q[1]), f(q[2]), f(q[3]));
+    if (isValidQuad(quad)) return quad;
   }
-  return _detectBlob(src);
+  final blob = _detectBlob(src);
+  return (blob != null && isValidQuad(blob)) ? blob : null;
+}
+
+/// Validates convexity, non-crossing edges, minimum area (>= 22%), and edge lengths.
+bool isValidQuad(Quad q) {
+  final pts = q.points;
+  double? sign;
+  var area2 = 0.0;
+  for (var i = 0; i < 4; i++) {
+    final a = pts[i];
+    final b = pts[(i + 1) % 4];
+    final c = pts[(i + 2) % 4];
+    final dx1 = b.$1 - a.$1, dy1 = b.$2 - a.$2;
+    final dx2 = c.$1 - b.$1, dy2 = c.$2 - b.$2;
+    if (dx1 * dx1 + dy1 * dy1 < 0.04) return false; // edge < 0.20
+    final cross = dx1 * dy2 - dy1 * dx2;
+    if (cross.abs() < 1e-4) return false;
+    sign ??= cross > 0 ? 1.0 : -1.0;
+    if ((cross > 0 ? 1.0 : -1.0) != sign) return false;
+    area2 += a.$1 * b.$2 - b.$1 * a.$2;
+  }
+  return (area2.abs() * 0.5) >= 0.22;
 }
 
 Quad? _detectBlob(img.Image src) {

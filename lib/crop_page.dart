@@ -23,25 +23,37 @@ class CropView extends StatefulWidget {
   const CropView({
     super.key,
     required this.image,
+    this.title,
     this.index = 1,
     this.total = 1,
     this.initialQuad,
     this.busy = false,
+    this.showNextHint = true,
     required this.onBack,
     required this.onConfirm,
+    this.onQuadChanged,
+    this.onPageChanged,
+    this.onRename,
     this.onAutoForRest,
+    this.onSkipAll,
     this.onRotateImage,
   });
 
   final Uint8List image;
+  final String? title;
   final int index;
   final int total;
   final Quad? initialQuad;
   final bool busy;
+  final bool showNextHint;
   final VoidCallback onBack;
   final ValueChanged<Quad?> onConfirm;
+  final ValueChanged<Quad?>? onQuadChanged;
+  final ValueChanged<int>? onPageChanged;
+  final ValueChanged<String>? onRename;
   final ValueChanged<Quad?>? onAutoForRest;
-  final Future<Uint8List> Function(Uint8List current)? onRotateImage;
+  final VoidCallback? onSkipAll;
+  final Future<Uint8List> Function(Uint8List current, int turns)? onRotateImage;
 
   @override
   State<CropView> createState() => _CropViewState();
@@ -51,8 +63,9 @@ class _CropViewState extends State<CropView> {
   late Uint8List _image = widget.image;
   Quad _quad = Quad.full;
   double _aspect = 1;
-  bool _detecting = true;
-  String _note = '';
+  bool _ready = false;
+  bool _detecting = false;
+  bool _userEdited = false;
   int? _active;
   Offset? _touch;
   int _gen = 0;
@@ -72,6 +85,8 @@ class _CropViewState extends State<CropView> {
       _image = widget.image;
       _active = null;
       _touch = null;
+      _userEdited = false;
+      _ready = false;
       _init();
     }
   }
@@ -79,12 +94,16 @@ class _CropViewState extends State<CropView> {
   Future<void> _init() async {
     final token = ++_gen;
     final im = await decodeImageFromList(_image);
+    final aspect = im.width / im.height;
+    im.dispose();
     if (!mounted || token != _gen) return;
-    _aspect = im.width / im.height;
+    setState(() {
+      _aspect = aspect;
+      _ready = true;
+    });
     if (widget.initialQuad != null) {
       setState(() {
         _quad = widget.initialQuad!;
-        _note = '';
         _detecting = false;
       });
       return;
@@ -94,26 +113,27 @@ class _CropViewState extends State<CropView> {
 
   Future<void> _auto() async {
     final token = ++_gen;
-    setState(() {
-      _detecting = true;
-      _note = '';
-    });
+    setState(() => _detecting = true);
     final q = await detectQuad(_image);
-    if (!mounted || token != _gen) return;
+    if (!mounted || token != _gen || _userEdited) {
+      if (mounted && token == _gen) setState(() => _detecting = false);
+      return;
+    }
     setState(() {
       _quad = q ?? Quad.full;
-      _note = q == null ? t('cropNoEdgesHint') : '';
       _detecting = false;
     });
+    widget.onQuadChanged?.call(_quad);
   }
 
-  Future<void> _rotate() async {
-    if (_detecting || widget.busy) return;
+  Future<void> _rotate(int turns) async {
+    if (!_ready || widget.busy) return;
     final rot = widget.onRotateImage != null
-        ? await widget.onRotateImage!(_image)
-        : await rotate90(_image);
+        ? await widget.onRotateImage!(_image, turns)
+        : await rotateTurns(_image, turns);
     if (!mounted) return;
     _image = rot;
+    _userEdited = false;
     await _init();
   }
 
@@ -162,9 +182,8 @@ class _CropViewState extends State<CropView> {
 
   @override
   Widget build(BuildContext context) {
-    final disabled = _detecting || widget.busy;
-    final hasNext = widget.total > 1 && widget.index < widget.total;
-    final titleText = widget.total > 1
+    final disabled = !_ready || widget.busy;
+    final cropHeader = widget.total > 1
         ? '${t('crop')} · ${widget.index} ${t('ofWord')} ${widget.total}'
         : t('crop');
 
@@ -173,29 +192,31 @@ class _CropViewState extends State<CropView> {
       appBar: AppBar(
         backgroundColor: editorGraphiteCanvas,
         foregroundColor: const Color(0xFFF4F6FA),
+        centerTitle: true,
         leading: IconButton(
           tooltip: t('cancel'),
           icon: const Icon(Icons.arrow_back_rounded),
           onPressed: widget.busy ? null : widget.onBack,
         ),
         title: Text(
-          titleText,
-          style: const TextStyle(color: Color(0xFFF4F6FA), fontSize: 18, fontWeight: FontWeight.w600),
+          cropHeader,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(color: Color(0xFFF4F6FA), fontSize: 17, fontWeight: FontWeight.w600),
         ),
         actions: [
-          Padding(
-            padding: const EdgeInsetsDirectional.only(end: 12),
-            child: FilledButton(
-              onPressed: disabled ? null : () => widget.onConfirm(_quad.isFull ? null : _quad),
-              style: FilledButton.styleFrom(
-                backgroundColor: _editorAccent,
-                foregroundColor: const Color(0xFF0A1424),
-                minimumSize: const Size(72, 38),
-                padding: const EdgeInsets.symmetric(horizontal: 16),
+          if (widget.onSkipAll != null && widget.total > 1)
+            TextButton(
+              onPressed: widget.busy ? null : widget.onSkipAll,
+              child: Text(
+                t('skipAll'),
+                style: const TextStyle(
+                  color: _editorAccent,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-              child: Text(hasNext ? t('next') : t('done')),
             ),
-          ),
         ],
       ),
       body: Column(
@@ -206,113 +227,159 @@ class _CropViewState extends State<CropView> {
               backgroundColor: Color(0xFF232A36),
               valueColor: AlwaysStoppedAnimation(_editorAccent),
             ),
-          if (_note.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-              child: Text(
-                _note,
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Color(0xFFB6C0CE), fontSize: 13),
-              ),
-            ),
           Expanded(
-            child: LayoutBuilder(
-              builder: (_, box) {
-                final availW = box.maxWidth - 2 * _margin;
-                final availH = box.maxHeight - 2 * _margin;
-                var w = availW, h = w / _aspect;
-                if (h > availH) {
-                  h = availH;
-                  w = h * _aspect;
-                }
-                final ox = (box.maxWidth - w) / 2;
-                final oy = (box.maxHeight - h) / 2;
-                Offset screen((double, double) p) => Offset(ox + p.$1 * w, oy + p.$2 * h);
-                final corners = [for (final p in _quad.points) screen(p)];
+            child: !_ready
+                ? const Center(child: CircularProgressIndicator(color: _editorAccent))
+                : LayoutBuilder(
+                    builder: (_, box) {
+                      final availW = box.maxWidth - 2 * _margin;
+                      final availH = box.maxHeight - 2 * _margin - 20;
+                      var w = availW, h = w / _aspect;
+                      if (h > availH) {
+                        h = availH;
+                        w = h * _aspect;
+                      }
+                      final ox = (box.maxWidth - w) / 2;
+                      final oy = (box.maxHeight - h - 20) / 2;
+                      Offset screen((double, double) p) => Offset(ox + p.$1 * w, oy + p.$2 * h);
+                      final corners = [for (final p in _quad.points) screen(p)];
 
-                return Listener(
-                  behavior: HitTestBehavior.opaque,
-                  onPointerDown: disabled
-                      ? null
-                      : (e) => setState(() {
-                            _active = _pick(e.localPosition, corners);
-                            _touch = e.localPosition;
-                          }),
-                  onPointerMove: disabled
-                      ? null
-                      : (e) {
-                          final a = _active;
-                          if (a == null) return;
-                          setState(() {
-                            _move(a, e.delta.dx / w, e.delta.dy / h);
-                            _touch = e.localPosition;
-                          });
-                        },
-                  onPointerUp: (_) => setState(() => _active = null),
-                  onPointerCancel: (_) => setState(() => _active = null),
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      Positioned(
-                        left: ox,
-                        top: oy,
-                        width: w,
-                        height: h,
-                        child: Image.memory(_image, fit: BoxFit.fill, gaplessPlayback: true),
-                      ),
-                      Positioned.fill(
-                        child: CustomPaint(
-                          painter: _QuadPainter(corners, Rect.fromLTWH(ox, oy, w, h), _active),
+                      return GestureDetector(
+                        behavior: HitTestBehavior.translucent,
+                        onHorizontalDragEnd: _active != null || widget.onPageChanged == null || widget.total <= 1
+                            ? null
+                            : (d) {
+                                final v = d.primaryVelocity ?? 0;
+                                if (v < -300 && widget.index < widget.total) {
+                                  widget.onPageChanged!(widget.index);
+                                } else if (v > 300 && widget.index > 1) {
+                                  widget.onPageChanged!(widget.index - 2);
+                                }
+                              },
+                        child: Listener(
+                          behavior: HitTestBehavior.opaque,
+                          onPointerDown: disabled
+                              ? null
+                              : (e) => setState(() {
+                                    _active = _pick(e.localPosition, corners);
+                                    if (_active != null) _userEdited = true;
+                                    _touch = e.localPosition;
+                                  }),
+                          onPointerMove: disabled
+                              ? null
+                              : (e) {
+                                  final a = _active;
+                                  if (a == null) return;
+                                  setState(() {
+                                    _userEdited = true;
+                                    _move(a, e.delta.dx / w, e.delta.dy / h);
+                                    _touch = e.localPosition;
+                                  });
+                                },
+                          onPointerUp: (_) {
+                            setState(() => _active = null);
+                            widget.onQuadChanged?.call(_quad);
+                          },
+                          onPointerCancel: (_) {
+                            setState(() => _active = null);
+                            widget.onQuadChanged?.call(_quad);
+                          },
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              Positioned(
+                                left: ox,
+                                top: oy,
+                                width: w,
+                                height: h,
+                                child: Image.memory(_image, fit: BoxFit.fill, gaplessPlayback: true),
+                              ),
+                              if (_ready)
+                                Positioned.fill(
+                                  child: CustomPaint(
+                                    painter: _QuadPainter(corners, Rect.fromLTWH(ox, oy, w, h), _active),
+                                  ),
+                                ),
+                              if (_active != null && _touch != null) _loupe(box.biggest),
+                            ],
+                          ),
                         ),
-                      ),
-                      if (_active != null && _touch != null) _loupe(box.biggest),
-                    ],
+                      );
+                    },
                   ),
-                );
-              },
-            ),
           ),
           SafeArea(
             top: false,
             child: Container(
               color: const Color(0xFF19212D),
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
               child: Row(
                 children: [
                   Expanded(
                     child: _CropActionBtn(
-                      icon: Icons.auto_fix_high_outlined,
-                      label: t('detectEdges'),
-                      onTap: disabled ? null : _auto,
-                    ),
-                  ),
-                  Expanded(
-                    child: _CropActionBtn(
-                      icon: Icons.crop_free_rounded,
-                      label: t('wholePhoto'),
-                      onTap: disabled
-                          ? null
-                          : () => setState(() {
-                                _quad = Quad.full;
-                                _note = '';
-                              }),
+                      icon: Icons.rotate_left_rounded,
+                      label: t('leftShort'),
+                      onTap: disabled ? null : () => _rotate(3),
                     ),
                   ),
                   Expanded(
                     child: _CropActionBtn(
                       icon: Icons.rotate_right_rounded,
-                      label: t('rotateShort'),
-                      onTap: disabled ? null : _rotate,
+                      label: t('rightShort'),
+                      onTap: disabled ? null : () => _rotate(1),
                     ),
                   ),
-                  if (hasNext && widget.onAutoForRest != null)
-                    Expanded(
-                      child: _CropActionBtn(
-                        icon: Icons.done_all_rounded,
-                        label: t('autoCropRest'),
-                        onTap: disabled ? null : () => widget.onAutoForRest!(_quad.isFull ? null : _quad),
+                  Expanded(
+                    child: _CropActionBtn(
+                      icon: Icons.auto_fix_high_outlined,
+                      label: t('autoCrop'),
+                      onTap: disabled
+                          ? null
+                          : () {
+                              _userEdited = false;
+                              _auto();
+                            },
+                    ),
+                  ),
+                  Expanded(
+                    child: _CropActionBtn(
+                      icon: Icons.crop_free_rounded,
+                      label: t('noCrop'),
+                      onTap: disabled
+                          ? null
+                          : () {
+                              setState(() {
+                                _userEdited = true;
+                                _quad = Quad.full;
+                              });
+                              widget.onQuadChanged?.call(Quad.full);
+                            },
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Tooltip(
+                    message: t('done'),
+                    child: Semantics(
+                      button: true,
+                      label: t('done'),
+                      child: Material(
+                        color: disabled
+                            ? const Color(0xFF2D7FF9).withValues(alpha: 0.45)
+                            : const Color(0xFF2D7FF9),
+                        shape: const CircleBorder(),
+                        child: InkWell(
+                          customBorder: const CircleBorder(),
+                          onTap: disabled ? null : () => widget.onConfirm(_quad),
+                          child: const SizedBox(
+                            width: 48,
+                            height: 48,
+                            child: Icon(Icons.check_rounded, color: Colors.white, size: 26),
+                          ),
+                        ),
                       ),
                     ),
+                  ),
+                  const SizedBox(width: 4),
                 ],
               ),
             ),

@@ -19,7 +19,8 @@ class ToolIcon extends StatelessWidget {
     'take_photo': 'assets/icons/take_photo.svg',
     'id_card': 'assets/icons/id_card.svg',
     'import_photos': 'assets/icons/import_photos.svg',
-    'images_to_pdf': 'assets/icons/images_to_pdf.svg',
+    'images_to_pdf': 'assets/icons/import_photos.svg',
+    'pdf_to_images': 'assets/icons/export_jpg.svg',
     'open_file': 'assets/icons/open_file.svg',
     'scan_qr': 'assets/icons/scan_qr.svg',
     'merge_pdfs': 'assets/icons/merge_pdfs.svg',
@@ -44,10 +45,13 @@ class ToolIcon extends StatelessWidget {
     'export_png': 'assets/icons/export_png.svg',
     'save_text': 'assets/icons/save_text.svg',
     'protect_pdf': 'assets/icons/protect_pdf.svg',
+    'unlock_pdf': 'assets/icons/unlock_pdf.svg',
     'mask_details': 'assets/icons/mask_details.svg',
+    'unmask_pdf': 'assets/icons/unmask_pdf.svg',
     'find_sensitive': 'assets/icons/find_sensitive.svg',
     'open_safe': 'assets/icons/open_safe.svg',
     'app_lock': 'assets/icons/app_lock.svg',
+    'print_pdf': 'assets/icons/print_pdf.svg',
     'all_tools': 'assets/icons/all_tools.svg',
   };
 

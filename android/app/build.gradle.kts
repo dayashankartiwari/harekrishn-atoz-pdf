@@ -50,8 +50,13 @@ android {
 
     buildTypes {
         release {
-            check(keyProps.isNotEmpty()) { "Release signing key not found: ~/Android/keys/key.properties" }
-            signingConfig = signingConfigs.getByName("release")
+            val isReleaseTask = gradle.startParameter.taskNames.any { it.contains("release", ignoreCase = true) }
+            if (isReleaseTask) {
+                check(keyProps.isNotEmpty()) { "Release signing key not found: ~/Android/keys/key.properties" }
+            }
+            if (keyProps.isNotEmpty()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             isMinifyEnabled = false
             isShrinkResources = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

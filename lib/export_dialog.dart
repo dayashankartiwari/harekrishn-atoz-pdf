@@ -13,6 +13,7 @@ import 'design/tokens.dart';
 import 'imaging.dart';
 import 'l10n.dart';
 import 'pdf_builder.dart';
+import 'screens/pdf_success_screen.dart';
 import 'store.dart';
 
 enum ExportFormat {
@@ -42,10 +43,17 @@ const _attempts = [(1.0, 92), (1.0, 85), (1.0, 78), (0.85, 75), (0.7, 70), (0.55
 /// copy when the document has mask boxes. The library copy is never changed.
 enum _SizeUnit { kb, mb }
 
-Future<void> exportDialog(BuildContext context, ScanDoc d, {ExportFormat format = ExportFormat.pdf}) async {
+Future<void> exportDialog(
+  BuildContext context,
+  ScanDoc d, {
+  ExportFormat format = ExportFormat.pdf,
+  bool isNewCreation = false,
+}) async {
   var masked = true;
   var watermark = true;
   var protectWithPassword = false;
+  var pageSize = PdfPageSizeMode.fit;
+  var marginMode = PdfMarginMode.none;
   var unit = _SizeUnit.kb;
   final nameCtrl = TextEditingController(text: d.name);
   final pw1 = TextEditingController(), pw2 = TextEditingController();
@@ -224,33 +232,81 @@ Future<void> exportDialog(BuildContext context, ScanDoc d, {ExportFormat format 
 
             if (format.isPdf) ...[
               const SizedBox(height: AppSpace.s8),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                secondary: const Icon(Icons.lock_outline_rounded),
-                title: Text(t('protectWithPassword')),
-                value: protectWithPassword,
-                onChanged: (v) => set(() {
-                  protectWithPassword = v;
-                  if (!v) {
-                    pw1.clear();
-                    pw2.clear();
-                  }
-                }),
+              ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                childrenPadding: const EdgeInsets.only(bottom: AppSpace.s8),
+                title: Text(t('pdfOptions'), style: AppType.body(ctx)),
+                subtitle: Text(
+                  '${pageSize == PdfPageSizeMode.fit ? t('fitPage') : 'A4'} · '
+                  '${marginMode == PdfMarginMode.none ? t('noMargins') : t('standardMargins')}',
+                  style: AppType.metadata(ctx),
+                ),
+                children: [
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(t('pageSize'), style: AppType.metadata(ctx)),
+                  ),
+                  const SizedBox(height: 6),
+                  SizedBox(
+                    width: double.infinity,
+                    child: SegmentedButton<PdfPageSizeMode>(
+                      showSelectedIcon: false,
+                      segments: [
+                        ButtonSegment(value: PdfPageSizeMode.fit, label: Text(t('fitPage'))),
+                        const ButtonSegment(value: PdfPageSizeMode.a4, label: Text('A4')),
+                      ],
+                      selected: {pageSize},
+                      onSelectionChanged: (v) => set(() => pageSize = v.first),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpace.s12),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(t('margins'), style: AppType.metadata(ctx)),
+                  ),
+                  const SizedBox(height: 6),
+                  SizedBox(
+                    width: double.infinity,
+                    child: SegmentedButton<PdfMarginMode>(
+                      showSelectedIcon: false,
+                      segments: [
+                        ButtonSegment(value: PdfMarginMode.none, label: Text(t('noMargins'))),
+                        ButtonSegment(value: PdfMarginMode.standard, label: Text(t('standardMargins'))),
+                      ],
+                      selected: {marginMode},
+                      onSelectionChanged: (v) => set(() => marginMode = v.first),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpace.s8),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    secondary: const Icon(Icons.lock_outline_rounded),
+                    title: Text(t('protectWithPassword')),
+                    value: protectWithPassword,
+                    onChanged: (v) => set(() {
+                      protectWithPassword = v;
+                      if (!v) {
+                        pw1.clear();
+                        pw2.clear();
+                      }
+                    }),
+                  ),
+                  if (protectWithPassword) ...[
+                    const SizedBox(height: AppSpace.s8),
+                    TextField(
+                      controller: pw1,
+                      obscureText: true,
+                      decoration: InputDecoration(labelText: t('password')),
+                    ),
+                    const SizedBox(height: AppSpace.s8),
+                    TextField(
+                      controller: pw2,
+                      obscureText: true,
+                      decoration: InputDecoration(labelText: t('repeatPassword')),
+                    ),
+                  ],
+                ],
               ),
-              if (protectWithPassword) ...[
-                const SizedBox(height: AppSpace.s8),
-                TextField(
-                  controller: pw1,
-                  obscureText: true,
-                  decoration: InputDecoration(labelText: t('password')),
-                ),
-                const SizedBox(height: AppSpace.s8),
-                TextField(
-                  controller: pw2,
-                  obscureText: true,
-                  decoration: InputDecoration(labelText: t('repeatPassword')),
-                ),
-              ],
             ],
 
             const SizedBox(height: AppSpace.s20),
@@ -346,6 +402,8 @@ Future<void> exportDialog(BuildContext context, ScanDoc d, {ExportFormat format 
       password,
       maxBytes,
       status,
+      pageSize: pageSize,
+      marginMode: marginMode,
       isCancelled: () => cancelled,
     );
     closeProgress();
@@ -371,13 +429,26 @@ Future<void> exportDialog(BuildContext context, ScanDoc d, {ExportFormat format 
 
     if (action == _Action.share) {
       await SharePlus.instance.share(ShareParams(files: [for (final f in files) XFile(f.path)]));
+      if (isNewCreation && context.mounted) {
+        await Navigator.push<void>(
+          context,
+          MaterialPageRoute(builder: (_) => PdfSuccessScreen(doc: d)),
+        );
+      }
     } else {
       final saved = await _save(files);
       if (saved && context.mounted) {
         HapticFeedback.lightImpact();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('${t('pdfSaved')} (${formatBytes(files.first.lengthSync())})')),
-        );
+        if (isNewCreation) {
+          await Navigator.push<void>(
+            context,
+            MaterialPageRoute(builder: (_) => PdfSuccessScreen(doc: d)),
+          );
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('${t('pdfSaved')} (${formatBytes(files.first.lengthSync())})')),
+          );
+        }
       }
     }
   } catch (e) {
@@ -434,6 +505,8 @@ Future<List<File>> _prepare(
   String password,
   int maxBytes,
   ValueNotifier<String> status, {
+  PdfPageSizeMode pageSize = PdfPageSizeMode.fit,
+  PdfMarginMode marginMode = PdfMarginMode.none,
   bool Function()? isCancelled,
 }) async {
   final dir = await getTemporaryDirectory();
@@ -453,6 +526,8 @@ Future<List<File>> _prepare(
   // Fast path: reuse saved doc.pdf directly for ordinary unmodified PDF exports.
   if (format == ExportFormat.pdf &&
       password.isEmpty &&
+      pageSize == PdfPageSizeMode.fit &&
+      marginMode == PdfMarginMode.none &&
       (!d.hasMask || masked) &&
       (!d.hasWatermark || watermark) &&
       d.pdf.existsSync()) {
@@ -473,7 +548,13 @@ Future<List<File>> _prepare(
   if (format.isPdf) {
     status.value = 'Building the PDF';
     final ocr = Store.loadOcr(d); // read from the masked pages, so no hidden digits in it
-    var bytes = await buildPdf(pages, ocr: ocr, password: password);
+    var bytes = await buildPdf(
+      pages,
+      ocr: ocr,
+      password: password,
+      pageSize: pageSize,
+      marginMode: marginMode,
+    );
     if (format == ExportFormat.pdfSmall) {
       Uint8List? best;
       var n = 0;

@@ -2,6 +2,8 @@ import 'package:cunning_document_scanner/cunning_document_scanner.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'camera_page.dart';
 import 'design/floating_dock.dart';
@@ -18,9 +20,11 @@ import 'pdf_builder.dart';
 import 'pickers.dart';
 import 'qr_page.dart';
 import 'rebuild_page.dart';
+import 'screens/create_sheet.dart';
 import 'screens/files_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/import_session.dart';
+import 'screens/multi_page_review.dart';
 import 'screens/ocr_screen.dart';
 import 'screens/search_screen.dart';
 import 'screens/settings_screen.dart';
@@ -42,18 +46,26 @@ class LibraryPage extends StatefulWidget {
   State<LibraryPage> createState() => _LibraryPageState();
 }
 
-class _LibraryPageState extends State<LibraryPage> {
+class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
   String _folder = '';
   final Set<String> _picked = {};
   List<ScanDoc> _docs = [];
   List<String> _quickToolIds = List.of(defaultQuickToolIds);
-  int _tab = 0; // 0 Home, 1 Files, 2 Tools, 3 Search
+  int _tab = 0; // 0 Home, 1 Files
+  bool _homeGridView = false;
   final _searchFocus = FocusNode();
+  DateTime? _lastBackAt;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    Store.revision.addListener(_onStoreChanged);
     _refresh();
+    SharedPreferences.getInstance().then((prefs) {
+      final grid = prefs.getBool('home_grid_view') ?? false;
+      if (mounted) setState(() => _homeGridView = grid);
+    });
     loadQuickToolIds().then((ids) {
       if (mounted) setState(() => _quickToolIds = ids);
     });
@@ -73,14 +85,27 @@ class _LibraryPageState extends State<LibraryPage> {
           case 'import':
             _fromFiles();
           case 'tools':
-            _selectTab(2);
+            _openToolsScreen();
         }
       });
     }
   }
 
+  void _onStoreChanged() {
+    if (mounted) _refresh();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      _lastBackAt = null;
+    }
+  }
+
   @override
   void dispose() {
+    Store.revision.removeListener(_onStoreChanged);
+    WidgetsBinding.instance.removeObserver(this);
     _searchFocus.dispose();
     super.dispose();
   }
@@ -93,6 +118,7 @@ class _LibraryPageState extends State<LibraryPage> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
 
   void _selectTab(int idx, {bool focusSearch = false}) {
+    _lastBackAt = null;
     setState(() {
       if (idx != 1) {
         _folder = ''; // leaving Files closes Safe
@@ -136,7 +162,8 @@ class _LibraryPageState extends State<LibraryPage> {
       ];
 
   Future<void> _openImportSession({
-    required Future<List<Uint8List>> Function() loadImages,
+    Future<List<Uint8List>> Function()? loadImages,
+    Future<List<String>> Function()? loadPaths,
     bool skipCrop = false,
   }) async {
     await Navigator.push(
@@ -147,6 +174,7 @@ class _LibraryPageState extends State<LibraryPage> {
         reverseTransitionDuration: const Duration(milliseconds: 140),
         pageBuilder: (_, _, _) => ImportSessionPage(
           loadImages: loadImages,
+          loadPaths: loadPaths,
           folder: _folder,
           cleanLook: false,
           skipCrop: skipCrop,
@@ -207,14 +235,13 @@ class _LibraryPageState extends State<LibraryPage> {
       MaterialPageRoute(builder: (_) => const CameraPage()),
     );
     if (paths == null || paths.isEmpty || !mounted) return;
-    await _openImportSession(loadImages: () => _normalizeAll(paths));
+    await _openImportSession(loadPaths: () async => paths);
   }
 
   Future<void> _fromGallery() => _openImportSession(
-        loadImages: () async {
+        loadPaths: () async {
           final f = await ImagePicker().pickMultiImage();
-          if (f.isEmpty) return [];
-          return _normalizeAll(f.map((x) => x.path).toList());
+          return f.map((x) => x.path).toList();
         },
       );
 
@@ -473,7 +500,23 @@ class _LibraryPageState extends State<LibraryPage> {
       case 'merge_pdfs':
         _selectTab(1);
         _msg(t('mergeHint'));
+      case 'reorder_pages':
       case 'edit_pages':
+        final d = await _pickDocument();
+        if (d == null || !mounted) return;
+        final pages = await MultiPageReviewScreen.loadFromDoc(d);
+        if (!mounted || pages.isEmpty) return;
+        await Navigator.push<ScanDoc?>(
+          context,
+          MaterialPageRoute(
+            builder: (_) => MultiPageReviewScreen(
+              initialPages: pages,
+              doc: d,
+              folder: d.folder,
+            ),
+          ),
+        );
+        if (mounted) _refresh();
       case 'crop':
       case 'rotate':
       case 'enhance':
@@ -482,7 +525,6 @@ class _LibraryPageState extends State<LibraryPage> {
       case 'highlight':
       case 'sign_pdf':
       case 'watermark':
-      case 'reorder_pages':
       case 'mask_details':
       case 'find_sensitive':
         final d = await _pickDocument();
@@ -504,6 +546,36 @@ class _LibraryPageState extends State<LibraryPage> {
         if (d == null || !mounted) return;
         await Navigator.push(context, MaterialPageRoute(builder: (_) => ViewerPage(doc: d)));
         if (mounted) _refresh();
+      case 'pdf_to_images':
+        final d = await _pickDocument();
+        if (d == null || !mounted) return;
+        final chosenFmt = await showModalBottomSheet<ExportFormat>(
+          context: context,
+          showDragHandle: true,
+          builder: (ctx) => SafeArea(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.image_outlined),
+                  title: Text(t('toJpg')),
+                  onTap: () => Navigator.pop(ctx, ExportFormat.jpg),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.broken_image_outlined),
+                  title: Text(t('toPng')),
+                  onTap: () => Navigator.pop(ctx, ExportFormat.png),
+                ),
+              ],
+            ),
+          ),
+        );
+        if (chosenFmt == null || !mounted) return;
+        try {
+          await exportDialog(context, d, format: chosenFmt);
+        } catch (e) {
+          if (mounted) _msg('Could not export: $e');
+        }
       case 'compress_pdf':
       case 'export_jpg':
       case 'export_png':
@@ -523,6 +595,28 @@ class _LibraryPageState extends State<LibraryPage> {
         } catch (e) {
           if (mounted) _msg('Could not export: $e');
         }
+      case 'unmask_pdf':
+        final d = await _pickDocument();
+        if (d == null || !mounted) return;
+        if (!d.hasMask) {
+          _msg('This document has no draft mask boxes.');
+          return;
+        }
+        await exportDialog(context, d, format: ExportFormat.pdf);
+      case 'unlock_pdf':
+        final docs = Store.all().where((d) => d.locked).toList();
+        if (docs.isNotEmpty) {
+          await _selectFolder(Store.safeFolder);
+          _selectTab(1);
+        } else {
+          await _fromFiles();
+        }
+      case 'print_pdf':
+        final d = await _pickDocument();
+        if (d == null || !mounted) return;
+        await SharePlus.instance.share(
+          ShareParams(files: [XFile(d.pdf.path, mimeType: 'application/pdf')]),
+        );
       case 'translate':
         final d = await _pickDocument();
         if (d == null || !mounted) return;
@@ -547,7 +641,7 @@ class _LibraryPageState extends State<LibraryPage> {
       if (updated.length <= 1) return;
       updated.remove(tool.id);
     } else {
-      if (updated.length >= 4) updated.removeLast();
+      if (updated.length >= 7) updated.removeLast();
       updated.insert(0, tool.id);
     }
     setState(() => _quickToolIds = updated);
@@ -663,8 +757,84 @@ class _LibraryPageState extends State<LibraryPage> {
         builder: (_) => SettingsScreen(
           onNewFolder: _newFolder,
           bottomClearance: AppSpace.s32,
+          onEditQuickTools: _editQuickTools,
+          onOpenWriteHand: () {
+            Navigator.pop(context);
+            _runTool(findToolById('write_hand')!);
+          },
+          onOpenSolveMath: () {
+            Navigator.pop(context);
+            _runTool(findToolById('solve_math')!);
+          },
         ),
       ),
+    );
+  }
+
+  void _openSearch() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: Text(t('searchTab'))),
+          body: SearchScreen(
+            focusNode: _searchFocus,
+            bottomClearance: AppSpace.s24,
+            onRunTool: (tool) {
+              Navigator.pop(context);
+              _runTool(tool);
+            },
+            onOpenDoc: (d, {initialPage = 0}) {
+              Navigator.pop(context);
+              _openDoc(d, initialPage: initialPage);
+            },
+          ),
+        ),
+      ),
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_searchFocus.canRequestFocus) _searchFocus.requestFocus();
+    });
+  }
+
+  void _openToolsScreen() {
+    _lastBackAt = null;
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ToolsScreen(
+          quickToolIds: _quickToolIds,
+          bottomClearance: AppSpace.s24,
+          onRunTool: (tool) {
+            Navigator.pop(context);
+            _runTool(tool);
+          },
+          onTogglePin: _togglePin,
+          onShowGuide: (tool) {
+            final tk = AppTokens.of(context);
+            maybeShowToolGuide(
+              context,
+              toolId: tool.id,
+              fallbackTitle: t(tool.titleKey),
+              fallbackSummary: t(tool.subtitleKey),
+              icon: tool.icon,
+              accentColor: tool.resolveColor(tk),
+              force: true,
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  void _openCreateSheet() {
+    _lastBackAt = null;
+    showCreateSheet(
+      context: context,
+      onScan: _scan,
+      onPhotosToPdf: _fromGallery,
+      onOpenFile: _fromFiles,
+      onIdCard: _scanIdCard,
     );
   }
 
@@ -674,27 +844,34 @@ class _LibraryPageState extends State<LibraryPage> {
     final isTablet = width >= 760;
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     final clearance = isTablet ? AppSpace.s24 : floatingDockClearance(context);
-    final recentDocs = Store.list('').take(5).toList();
+    final allDocs = Store.all();
+    final tabIndex = _tab == 1 ? 1 : 0;
 
-    final body = switch (_tab) {
+    final body = switch (tabIndex) {
       0 => HomeScreen(
-          recentDocs: recentDocs,
+          allDocs: allDocs,
           quickToolIds: _quickToolIds,
           bottomClearance: clearance,
-          onOpenSettings: _openSettings,
-          onOpenTools: () => _selectTab(2),
-          onViewAllFiles: () => _selectTab(1),
-          onRunTool: _runTool,
-          onEditQuickTools: _editQuickTools,
-          onShareDoc: (d) async {
-            if (!await _allowed(d, 'Share ${d.name}')) return;
-            if (!context.mounted) return;
-            await exportDialog(context, d);
+          isGridView: _homeGridView,
+          onToggleViewMode: () async {
+            final next = !_homeGridView;
+            setState(() => _homeGridView = next);
+            final prefs = await SharedPreferences.getInstance();
+            await prefs.setBool('home_grid_view', next);
           },
+          onOpenSearch: _openSearch,
+          onOpenSettings: _openSettings,
+          onOpenTools: _openToolsScreen,
+          onOpenFolder: (folder) {
+            _selectFolder(folder);
+            _selectTab(1);
+          },
+          onRunTool: _runTool,
+          onToggleFavourite: _toggleFavourite,
           onOpenDoc: (d) => _openDoc(d),
           docMenuBuilder: _docMenuBuilder,
         ),
-      1 => FilesScreen(
+      _ => FilesScreen(
           folder: _folder,
           docs: _docs,
           pickedIds: _picked,
@@ -711,54 +888,59 @@ class _LibraryPageState extends State<LibraryPage> {
           docMenuBuilder: _docMenuBuilder,
           onScan: _scan,
           onImportFiles: _fromFiles,
-        ),
-      2 => ToolsScreen(
-          quickToolIds: _quickToolIds,
-          bottomClearance: clearance,
-          onRunTool: _runTool,
-          onTogglePin: _togglePin,
-          onShowGuide: (tool) {
-            final tk = AppTokens.of(context);
-            maybeShowToolGuide(
-              context,
-              toolId: tool.id,
-              fallbackTitle: t(tool.titleKey),
-              fallbackSummary: t(tool.subtitleKey),
-              icon: tool.icon,
-              accentColor: tool.resolveColor(tk),
-              force: true,
-            );
-          },
-        ),
-      _ => SearchScreen(
-          focusNode: _searchFocus,
-          bottomClearance: clearance,
-          onRunTool: _runTool,
-          onOpenDoc: (d, {initialPage = 0}) => _openDoc(d, initialPage: initialPage),
+          onOpenSearch: _openSearch,
+          onOpenSettings: _openSettings,
         ),
     };
 
     return PopScope(
-      canPop: _tab == 0,
+      canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _tab != 0) {
-          _selectTab(0);
+        if (didPop) return;
+        if (_picked.isNotEmpty) {
+          setState(_picked.clear);
+          return;
         }
+        if (tabIndex != 0) {
+          _selectTab(0);
+          return;
+        }
+        if (Theme.of(context).platform != TargetPlatform.android) {
+          SystemNavigator.pop();
+          return;
+        }
+        final now = DateTime.now();
+        final prev = _lastBackAt;
+        if (prev != null && now.difference(prev) <= const Duration(seconds: 2)) {
+          _lastBackAt = null;
+          ScaffoldMessenger.of(context).hideCurrentSnackBar();
+          SystemNavigator.pop();
+          return;
+        }
+        _lastBackAt = now;
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(t('pressBackAgainExit')),
+              duration: const Duration(seconds: 2),
+            ),
+          );
       },
       child: Scaffold(
         body: isTablet
             ? Row(
                 children: [
                   NavigationRail(
-                    selectedIndex: _tab,
-                    onDestinationSelected: (i) => _selectTab(i, focusSearch: i == 3),
+                    selectedIndex: tabIndex,
+                    onDestinationSelected: _selectTab,
                     labelType: NavigationRailLabelType.all,
                     leading: Padding(
                       padding: const EdgeInsets.only(bottom: AppSpace.s12),
                       child: FloatingActionButton(
-                        heroTag: 'rail_scan',
-                        onPressed: _scan,
-                        child: const Icon(Icons.document_scanner_rounded),
+                        heroTag: 'rail_create',
+                        onPressed: _openCreateSheet,
+                        child: const Icon(Icons.add_rounded),
                       ),
                     ),
                     destinations: [
@@ -771,16 +953,6 @@ class _LibraryPageState extends State<LibraryPage> {
                         icon: const Icon(Icons.folder_outlined),
                         selectedIcon: const Icon(Icons.folder_rounded),
                         label: Text(t('myFiles')),
-                      ),
-                      NavigationRailDestination(
-                        icon: const Icon(Icons.grid_view_outlined),
-                        selectedIcon: const Icon(Icons.grid_view_rounded),
-                        label: Text(t('toolsTab')),
-                      ),
-                      NavigationRailDestination(
-                        icon: const Icon(Icons.search_rounded),
-                        selectedIcon: const Icon(Icons.search_rounded),
-                        label: Text(t('searchTab')),
                       ),
                     ],
                   ),
@@ -803,11 +975,12 @@ class _LibraryPageState extends State<LibraryPage> {
                       right: 0,
                       bottom: 0,
                       child: FloatingDock(
-                        currentIndex: _tab,
-                        onSelect: (i) => _selectTab(i, focusSearch: i == 3),
-                        onScan: _scan,
-                        labels: [t('home'), t('myFiles'), t('toolsTab'), t('searchTab')],
-                        scanLabel: t('scan'),
+                        currentIndex: tabIndex,
+                        onSelect: _selectTab,
+                        onCreate: _openCreateSheet,
+                        homeLabel: t('home'),
+                        filesLabel: t('myFiles'),
+                        createLabel: t('createNew'),
                       ),
                     ),
                 ],

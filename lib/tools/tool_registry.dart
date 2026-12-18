@@ -4,12 +4,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../design/tokens.dart';
 
 enum ToolCategory {
-  scan,
-  edit,
-  organise,
   convert,
-  text,
+  edit,
   protect,
+  popular,
 }
 
 enum ToolRoleColor {
@@ -27,7 +25,7 @@ enum ToolSourceType {
   cameraOrPicker,
 }
 
-/// Single source of truth for every tool across Home, Tools, Search, and Quick Tools.
+/// Single source of truth for Revision 05 curated tools across Home, All tools, and Search.
 @immutable
 class ToolSpec {
   const ToolSpec({
@@ -39,6 +37,7 @@ class ToolSpec {
     required this.roleColor,
     this.sourceType = ToolSourceType.none,
     this.requiresAuth = false,
+    this.inToolsGrid = true,
     this.aliases = const [],
   });
 
@@ -50,6 +49,7 @@ class ToolSpec {
   final ToolRoleColor roleColor;
   final ToolSourceType sourceType;
   final bool requiresAuth;
+  final bool inToolsGrid;
   final List<String> aliases;
 
   Color resolveColor(AppTokens tk) => switch (roleColor) {
@@ -61,132 +61,153 @@ class ToolSpec {
       };
 }
 
-const quickToolsPrefsKey = 'quick_tools_ids';
+const quickToolsPrefsKey = 'quick_tools_ids_v5';
+const _legacyQuickToolsKeys = ['quick_tools_ids_v4_1', 'quick_tools_ids_v4', 'quick_tools_ids'];
+const legacyFourthPinPrefsKey = 'quick_tools_legacy_4th_pin';
+
+/// Revision 05 Home 2x4 shortcuts (7 customizable slots + fixed 8th "More").
+/// Slot 5 uses Extract Text because offline DOCX-to-PDF conversion is unavailable.
 const defaultQuickToolIds = <String>[
-  'extract_text',
-  'compress_pdf',
-  'sign_pdf',
+  'scan_doc',
+  'import_photos',
   'merge_pdfs',
+  'compress_pdf',
+  'extract_text',
+  'pdf_to_images',
+  'id_card',
 ];
 
+String _canonicalToolId(String id) => switch (id) {
+      'images_to_pdf' => 'import_photos',
+      'export_jpg' || 'export_png' => 'pdf_to_images',
+      _ => id,
+    };
+
+/// Loads the 7 customizable Home shortcut IDs, migrating legacy lists
+/// without ever displacing the fixed 8th "More" button.
 Future<List<String>> loadQuickToolIds() async {
   final prefs = await SharedPreferences.getInstance();
-  final saved = prefs.getStringList(quickToolsPrefsKey);
-  if (saved == null || saved.length != 4) return List.of(defaultQuickToolIds);
+  List<String>? raw = prefs.getStringList(quickToolsPrefsKey);
+
+  if (raw == null) {
+    for (final legacyKey in _legacyQuickToolsKeys) {
+      final legacy = prefs.getStringList(legacyKey);
+      if (legacy != null && legacy.isNotEmpty) {
+        if (legacy.length >= 4) {
+          await prefs.setString(legacyFourthPinPrefsKey, legacy[3]);
+        }
+        raw = legacy;
+        break;
+      }
+    }
+  }
+
+  if (raw == null) return List.of(defaultQuickToolIds);
+
   final validIds = allTools.map((t) => t.id).toSet();
-  if (saved.any((id) => !validIds.contains(id))) return List.of(defaultQuickToolIds);
-  return saved;
+  final deduped = <String>[];
+  for (final item in raw) {
+    final id = _canonicalToolId(item);
+    if (id == 'mask_details' && !prefs.containsKey(quickToolsPrefsKey)) continue;
+    if (validIds.contains(id) && !deduped.contains(id)) {
+      deduped.add(id);
+    }
+    if (deduped.length == 7) break;
+  }
+
+  for (final fallback in defaultQuickToolIds) {
+    if (deduped.length >= 7) break;
+    if (!deduped.contains(fallback)) deduped.add(fallback);
+  }
+  return deduped;
 }
 
 Future<void> saveQuickToolIds(List<String> ids) async {
   final prefs = await SharedPreferences.getInstance();
-  await prefs.setStringList(quickToolsPrefsKey, ids);
+  final clean = <String>[];
+  final validIds = allTools.map((t) => t.id).toSet();
+  for (final item in ids) {
+    final id = _canonicalToolId(item);
+    if (validIds.contains(id) && !clean.contains(id)) clean.add(id);
+    if (clean.length == 7) break;
+  }
+  await prefs.setStringList(quickToolsPrefsKey, clean);
 }
 
 ToolSpec? findToolById(String id) {
+  final canonical = _canonicalToolId(id);
   for (final tool in allTools) {
-    if (tool.id == id) return tool;
+    if (tool.id == canonical) return tool;
+  }
+  for (final tool in utilityTools) {
+    if (tool.id == canonical) return tool;
   }
   return null;
 }
 
+/// 15 locally supported Revision 05 tools across Convert, Edit, Protect, and Popular.
+/// (4 Office conversions—DOCX/PPT to PDF & PDF to Word/PPT—are omitted offline.)
 const List<ToolSpec> allTools = [
-  // Scan
-  ToolSpec(
-    id: 'scan_doc',
-    titleKey: 'scanner',
-    subtitleKey: 'toolSubScanDoc',
-    category: ToolCategory.scan,
-    icon: Icons.document_scanner_outlined,
-    roleColor: ToolRoleColor.capture,
-    aliases: ['scan', 'camera', 'document', 'auto crop'],
-  ),
-  ToolSpec(
-    id: 'take_photo',
-    titleKey: 'camera',
-    subtitleKey: 'toolSubTakePhoto',
-    category: ToolCategory.scan,
-    icon: Icons.photo_camera_outlined,
-    roleColor: ToolRoleColor.capture,
-    aliases: ['photo', 'camera', 'capture', 'shoot'],
-  ),
-  ToolSpec(
-    id: 'id_card',
-    titleKey: 'idCard',
-    subtitleKey: 'toolSubIdCard',
-    category: ToolCategory.scan,
-    icon: Icons.badge_outlined,
-    roleColor: ToolRoleColor.capture,
-    aliases: ['id', 'passport', 'license', 'aadhaar', 'card', 'both sides'],
-  ),
+  // Convert (3 supported)
   ToolSpec(
     id: 'import_photos',
-    titleKey: 'photos',
-    subtitleKey: 'toolSubImportPhotos',
-    category: ToolCategory.scan,
+    titleKey: 'photosToPdf',
+    subtitleKey: 'toolSubImagesToPdf',
+    category: ToolCategory.convert,
     icon: Icons.photo_library_outlined,
     roleColor: ToolRoleColor.capture,
-    aliases: ['gallery', 'images', 'pictures', 'photos'],
+    aliases: ['gallery', 'images', 'pictures', 'photos', 'image to pdf', 'jpg to pdf', 'png to pdf'],
   ),
   ToolSpec(
-    id: 'open_file',
-    titleKey: 'openFileTitle',
-    subtitleKey: 'openFileSub',
-    category: ToolCategory.scan,
-    icon: Icons.folder_open_outlined,
+    id: 'pdf_to_images',
+    titleKey: 'pdfToJpg',
+    subtitleKey: 'toolSubPdfToImages',
+    category: ToolCategory.convert,
+    icon: Icons.image_outlined,
     roleColor: ToolRoleColor.primary,
-    aliases: ['import', 'open', 'pdf', 'drive', 'icloud', 'browse'],
+    sourceType: ToolSourceType.document,
+    aliases: ['jpg', 'jpeg', 'png', 'pdf to jpg', 'pdf to images', 'export image'],
   ),
   ToolSpec(
-    id: 'scan_qr',
-    titleKey: 'qr',
-    subtitleKey: 'toolSubQr',
-    category: ToolCategory.scan,
-    icon: Icons.qr_code_scanner_rounded,
-    roleColor: ToolRoleColor.capture,
-    aliases: ['qr', 'barcode', 'code'],
+    id: 'extract_text',
+    titleKey: 'pdfToText',
+    subtitleKey: 'extractTextSub',
+    category: ToolCategory.convert,
+    icon: Icons.description_outlined,
+    roleColor: ToolRoleColor.ocr,
+    aliases: ['ocr', 'pdf to text', 'extract text', 'copy text', 'translate'],
   ),
 
-  // Edit
+  // Edit (5 supported)
   ToolSpec(
-    id: 'edit_pages',
-    titleKey: 'editPages',
-    subtitleKey: 'toolSubEditPages',
+    id: 'merge_pdfs',
+    titleKey: 'mergePdfTitle',
+    subtitleKey: 'mergePdfSub',
     category: ToolCategory.edit,
-    icon: Icons.edit_document,
-    roleColor: ToolRoleColor.edit,
-    sourceType: ToolSourceType.document,
-    aliases: ['edit', 'pages', 'modify'],
+    icon: Icons.library_add_outlined,
+    roleColor: ToolRoleColor.primary,
+    sourceType: ToolSourceType.multiDocument,
+    aliases: ['merge', 'combine', 'join', 'stitch'],
   ),
   ToolSpec(
-    id: 'crop',
-    titleKey: 'crop',
-    subtitleKey: 'toolSubCrop',
+    id: 'compress_pdf',
+    titleKey: 'compressPdfTitle',
+    subtitleKey: 'compressPdfSub',
     category: ToolCategory.edit,
-    icon: Icons.crop_rounded,
-    roleColor: ToolRoleColor.edit,
+    icon: Icons.compress_rounded,
+    roleColor: ToolRoleColor.primary,
     sourceType: ToolSourceType.document,
-    aliases: ['crop', 'trim', 'edges', 'corners'],
+    aliases: ['compress', 'shrink', 'reduce size', 'kb', 'mb'],
   ),
   ToolSpec(
-    id: 'rotate',
-    titleKey: 'rotatePages',
-    subtitleKey: 'toolSubRotate',
+    id: 'sign_pdf',
+    titleKey: 'addSignature',
+    subtitleKey: 'signPdfSub',
     category: ToolCategory.edit,
-    icon: Icons.rotate_right_rounded,
+    icon: Icons.draw_outlined,
     roleColor: ToolRoleColor.edit,
     sourceType: ToolSourceType.document,
-    aliases: ['rotate', 'turn', 'orientation'],
-  ),
-  ToolSpec(
-    id: 'enhance',
-    titleKey: 'enhanceTitle',
-    subtitleKey: 'toolSubEnhance',
-    category: ToolCategory.edit,
-    icon: Icons.auto_fix_high_outlined,
-    roleColor: ToolRoleColor.edit,
-    sourceType: ToolSourceType.document,
-    aliases: ['filter', 'clean', 'grayscale', 'bw', 'enhance', 'brighten'],
+    aliases: ['sign', 'signature', 'add signature', 'autograph'],
   ),
   ToolSpec(
     id: 'add_text',
@@ -194,231 +215,120 @@ const List<ToolSpec> allTools = [
     subtitleKey: 'toolSubAddText',
     category: ToolCategory.edit,
     icon: Icons.text_fields_rounded,
-    roleColor: ToolRoleColor.edit,
-    sourceType: ToolSourceType.document,
-    aliases: ['type', 'label', 'annotate', 'text'],
-  ),
-  ToolSpec(
-    id: 'edit_text',
-    titleKey: 'editText',
-    subtitleKey: 'toolSubEditText',
-    category: ToolCategory.edit,
-    icon: Icons.edit_note_rounded,
-    roleColor: ToolRoleColor.edit,
-    sourceType: ToolSourceType.document,
-    aliases: ['replace text', 'fix ocr', 'edit recognised'],
-  ),
-  ToolSpec(
-    id: 'highlight',
-    titleKey: 'highlight',
-    subtitleKey: 'toolSubHighlight',
-    category: ToolCategory.edit,
-    icon: Icons.highlight_outlined,
-    roleColor: ToolRoleColor.edit,
-    sourceType: ToolSourceType.document,
-    aliases: ['marker', 'highlight', 'underline'],
-  ),
-  ToolSpec(
-    id: 'sign_pdf',
-    titleKey: 'signPdfTitle',
-    subtitleKey: 'signPdfSub',
-    category: ToolCategory.edit,
-    icon: Icons.draw_outlined,
-    roleColor: ToolRoleColor.edit,
-    sourceType: ToolSourceType.document,
-    aliases: ['sign', 'signature', 'autograph', 'initials'],
-  ),
-  ToolSpec(
-    id: 'watermark',
-    titleKey: 'watermark',
-    subtitleKey: 'toolSubWatermark',
-    category: ToolCategory.edit,
-    icon: Icons.branding_watermark_outlined,
-    roleColor: ToolRoleColor.edit,
-    sourceType: ToolSourceType.document,
-    aliases: ['stamp', 'watermark', 'confidential'],
-  ),
-
-  // Organise
-  ToolSpec(
-    id: 'merge_pdfs',
-    titleKey: 'mergePdfTitle',
-    subtitleKey: 'mergePdfSub',
-    category: ToolCategory.organise,
-    icon: Icons.library_add_outlined,
-    roleColor: ToolRoleColor.primary,
-    sourceType: ToolSourceType.multiDocument,
-    aliases: ['merge', 'combine', 'join', 'stitch'],
-  ),
-  ToolSpec(
-    id: 'extract_pages',
-    titleKey: 'extractPagesTitle',
-    subtitleKey: 'extractPagesSub',
-    category: ToolCategory.organise,
-    icon: Icons.content_cut_rounded,
     roleColor: ToolRoleColor.primary,
     sourceType: ToolSourceType.document,
-    aliases: ['split', 'extract', 'pages', 'separate'],
-  ),
-  ToolSpec(
-    id: 'reorder_pages',
-    titleKey: 'reorderPagesTitle',
-    subtitleKey: 'toolSubReorder',
-    category: ToolCategory.organise,
-    icon: Icons.reorder_rounded,
-    roleColor: ToolRoleColor.primary,
-    sourceType: ToolSourceType.document,
-    aliases: ['reorder', 'arrange', 'sort pages', 'move page'],
-  ),
-  ToolSpec(
-    id: 'compress_pdf',
-    titleKey: 'compressPdfTitle',
-    subtitleKey: 'compressPdfSub',
-    category: ToolCategory.organise,
-    icon: Icons.compress_rounded,
-    roleColor: ToolRoleColor.primary,
-    sourceType: ToolSourceType.document,
-    aliases: ['compress', 'shrink', 'reduce size', 'kb', 'mb', 'portal'],
-  ),
-
-  // Convert
-  ToolSpec(
-    id: 'images_to_pdf',
-    titleKey: 'imagesToPdfTitle',
-    subtitleKey: 'toolSubImagesToPdf',
-    category: ToolCategory.convert,
-    icon: Icons.picture_as_pdf_outlined,
-    roleColor: ToolRoleColor.primary,
-    aliases: ['jpg to pdf', 'png to pdf', 'images to pdf', 'create pdf'],
-  ),
-  ToolSpec(
-    id: 'export_jpg',
-    titleKey: 'toJpg',
-    subtitleKey: 'toolSubExportJpg',
-    category: ToolCategory.convert,
-    icon: Icons.image_outlined,
-    roleColor: ToolRoleColor.primary,
-    sourceType: ToolSourceType.document,
-    aliases: ['jpg', 'jpeg', 'export image'],
-  ),
-  ToolSpec(
-    id: 'export_png',
-    titleKey: 'toPng',
-    subtitleKey: 'toolSubExportPng',
-    category: ToolCategory.convert,
-    icon: Icons.broken_image_outlined,
-    roleColor: ToolRoleColor.primary,
-    sourceType: ToolSourceType.document,
-    aliases: ['png', 'lossless image'],
-  ),
-  ToolSpec(
-    id: 'save_text',
-    titleKey: 'toTxt',
-    subtitleKey: 'toolSubSaveTxt',
-    category: ToolCategory.convert,
-    icon: Icons.text_snippet_outlined,
-    roleColor: ToolRoleColor.primary,
-    sourceType: ToolSourceType.document,
-    aliases: ['txt', 'plain text', 'export text'],
-  ),
-
-  // Text
-  ToolSpec(
-    id: 'extract_text',
-    titleKey: 'extractTextTitle',
-    subtitleKey: 'extractTextSub',
-    category: ToolCategory.text,
-    icon: Icons.description_outlined,
-    roleColor: ToolRoleColor.ocr,
-    aliases: ['ocr', 'read image', 'extract text', 'copy text', 'hindi', 'devanagari'],
-  ),
-  ToolSpec(
-    id: 'translate',
-    titleKey: 'translate',
-    subtitleKey: 'toolSubTranslate',
-    category: ToolCategory.text,
-    icon: Icons.translate_rounded,
-    roleColor: ToolRoleColor.ocr,
-    sourceType: ToolSourceType.document,
-    aliases: ['translate', 'language'],
-  ),
-  ToolSpec(
-    id: 'rebuild_doc',
-    titleKey: 'wordEditor',
-    subtitleKey: 'toolSubRebuild',
-    category: ToolCategory.text,
-    icon: Icons.article_outlined,
-    roleColor: ToolRoleColor.ocr,
-    sourceType: ToolSourceType.document,
-    aliases: ['rebuild', 'editable', 'document'],
+    aliases: ['add text', 'type', 'annotate', 'text'],
   ),
   ToolSpec(
     id: 'write_hand',
-    titleKey: 'writeByHandTitle',
+    titleKey: 'doodle',
     subtitleKey: 'writeByHandSub',
-    category: ToolCategory.text,
+    category: ToolCategory.edit,
     icon: Icons.gesture_rounded,
-    roleColor: ToolRoleColor.ocr,
-    aliases: ['handwriting', 'ink', 'stylus', 'draw text'],
-  ),
-  ToolSpec(
-    id: 'solve_math',
-    titleKey: 'math',
-    subtitleKey: 'toolSubMath',
-    category: ToolCategory.text,
-    icon: Icons.calculate_outlined,
-    roleColor: ToolRoleColor.ocr,
-    aliases: ['math', 'equation', 'solve', 'calculator'],
+    roleColor: ToolRoleColor.edit,
+    aliases: ['doodle', 'handwriting', 'ink', 'stylus', 'draw'],
   ),
 
-  // Protect
-  ToolSpec(
-    id: 'protect_pdf',
-    titleKey: 'pdfPassword',
-    subtitleKey: 'toolSubProtectPdf',
-    category: ToolCategory.protect,
-    icon: Icons.shield_outlined,
-    roleColor: ToolRoleColor.protect,
-    sourceType: ToolSourceType.document,
-    aliases: ['password', 'encrypt', 'protect pdf'],
-  ),
+  // Protect (4 supported)
   ToolSpec(
     id: 'mask_details',
-    titleKey: 'maskDetailsTitle',
+    titleKey: 'maskPdf',
     subtitleKey: 'maskDetailsSub',
     category: ToolCategory.protect,
     icon: Icons.visibility_off_outlined,
     roleColor: ToolRoleColor.protect,
     sourceType: ToolSourceType.document,
-    aliases: ['mask', 'hide', 'cover', 'blur'],
+    aliases: ['mask', 'mask pdf', 'hide', 'cover', 'redact'],
   ),
   ToolSpec(
-    id: 'find_sensitive',
-    titleKey: 'smartMask',
-    subtitleKey: 'toolSubFindSensitive',
+    id: 'unmask_pdf',
+    titleKey: 'unmaskPdf',
+    subtitleKey: 'unmaskPdfSub',
     category: ToolCategory.protect,
-    icon: Icons.manage_search_rounded,
-    roleColor: ToolRoleColor.protect,
+    icon: Icons.visibility_outlined,
+    roleColor: ToolRoleColor.ocr,
     sourceType: ToolSourceType.document,
-    aliases: ['sensitive', 'pii', 'phone', 'email', 'pan', 'aadhaar'],
+    aliases: ['unmask', 'unmask pdf', 'reveal', 'draft'],
   ),
   ToolSpec(
-    id: 'open_safe',
-    titleKey: 'safe',
-    subtitleKey: 'toolSubSafe',
+    id: 'unlock_pdf',
+    titleKey: 'unlockPdf',
+    subtitleKey: 'unlockPdfSub',
+    category: ToolCategory.protect,
+    icon: Icons.lock_open_rounded,
+    roleColor: ToolRoleColor.primary,
+    sourceType: ToolSourceType.document,
+    aliases: ['unlock', 'unlock pdf', 'decrypt', 'remove password'],
+  ),
+  ToolSpec(
+    id: 'protect_pdf',
+    titleKey: 'lockPdf',
+    subtitleKey: 'toolSubProtectPdf',
     category: ToolCategory.protect,
     icon: Icons.lock_outline_rounded,
     roleColor: ToolRoleColor.protect,
-    requiresAuth: true,
-    aliases: ['safe', 'vault', 'private'],
+    sourceType: ToolSourceType.document,
+    aliases: ['lock', 'lock pdf', 'password', 'encrypt', 'protect pdf'],
+  ),
+
+  // Popular (3 supported)
+  ToolSpec(
+    id: 'scan_doc',
+    titleKey: 'smartScan',
+    subtitleKey: 'toolSubScanDoc',
+    category: ToolCategory.popular,
+    icon: Icons.document_scanner_outlined,
+    roleColor: ToolRoleColor.capture,
+    aliases: ['scan', 'smart scan', 'camera', 'document'],
   ),
   ToolSpec(
-    id: 'app_lock',
-    titleKey: 'appLock',
-    subtitleKey: 'toolSubAppLock',
-    category: ToolCategory.protect,
-    icon: Icons.fingerprint_rounded,
-    roleColor: ToolRoleColor.protect,
-    aliases: ['biometric', 'face id', 'fingerprint', 'pin', 'app lock'],
+    id: 'id_card',
+    titleKey: 'idCard',
+    subtitleKey: 'toolSubIdCard',
+    category: ToolCategory.popular,
+    icon: Icons.badge_outlined,
+    roleColor: ToolRoleColor.capture,
+    aliases: ['id', 'scan id', 'passport', 'license', 'aadhaar'],
+  ),
+  ToolSpec(
+    id: 'print_pdf',
+    titleKey: 'printPdf',
+    subtitleKey: 'printPdfSub',
+    category: ToolCategory.popular,
+    icon: Icons.print_outlined,
+    roleColor: ToolRoleColor.edit,
+    sourceType: ToolSourceType.document,
+    aliases: ['print', 'print pdf', 'printer'],
+  ),
+];
+
+/// Optional utilities kept accessible via Settings, excluded from primary grids.
+const List<ToolSpec> utilityTools = [
+  ToolSpec(
+    id: 'solve_math',
+    titleKey: 'math',
+    subtitleKey: 'toolSubMath',
+    category: ToolCategory.convert,
+    icon: Icons.calculate_outlined,
+    roleColor: ToolRoleColor.ocr,
+    inToolsGrid: false,
+  ),
+  ToolSpec(
+    id: 'open_file',
+    titleKey: 'openFileTitle',
+    subtitleKey: 'openFileSub',
+    category: ToolCategory.convert,
+    icon: Icons.folder_open_outlined,
+    roleColor: ToolRoleColor.primary,
+    inToolsGrid: false,
+  ),
+  ToolSpec(
+    id: 'scan_qr',
+    titleKey: 'qr',
+    subtitleKey: 'toolSubQr',
+    category: ToolCategory.popular,
+    icon: Icons.qr_code_scanner_rounded,
+    roleColor: ToolRoleColor.capture,
+    inToolsGrid: false,
   ),
 ];
