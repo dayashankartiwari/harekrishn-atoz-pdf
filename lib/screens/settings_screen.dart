@@ -8,6 +8,7 @@ import '../ocr.dart';
 import '../onboarding.dart';
 import '../pdf_builder.dart';
 import '../tools/tool_guide.dart';
+import '../welcome_tour.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
@@ -395,6 +396,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: AppSpace.s20),
 
+          GlassSurface(
+            child: ListTile(
+              leading: Icon(Icons.slideshow_rounded, color: tk.primary),
+              title: Text(t('showTour'), style: AppType.toolTitle(context)),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (ctx) => WelcomeTour(onDone: () => Navigator.pop(ctx)),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpace.s20),
+
           _SectionLabel(t('aboutLabel')),
           GlassSurface(
             child: ListTile(
@@ -404,7 +419,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               title: const Text(appBrandWorkingName),
               subtitle: Text(
-                'v1.1.3 · Offline PDF & Scanner',
+                'v1.2.0 · Offline PDF & Scanner',
                 style: AppType.metadata(context),
               ),
             ),

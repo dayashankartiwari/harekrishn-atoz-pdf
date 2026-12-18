@@ -5,7 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'design/startup_splash.dart';
 import 'design/tokens.dart';
 import 'l10n.dart';
-import 'library_page.dart';
+import 'welcome_tour.dart';
 import 'lock.dart';
 import 'onboarding.dart' show appTheme;
 import 'ui.dart';
@@ -41,7 +41,7 @@ class HarekrishnApp extends StatelessWidget {
           themeMode: mode,
           builder: (context, child) =>
               GlassBackground(child: SafeArea(top: false, child: child!)),
-          home: LockGate(prefs: prefs, child: const LibraryPage()),
+          home: LockGate(prefs: prefs, child: FirstRunGate(prefs: prefs)),
         ),
       ),
     ),

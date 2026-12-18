@@ -513,4 +513,13 @@ const _s = <String, String>{
   'blurWarn': 'Looks blurry. Retake for a sharper scan.',
   'dupWarn': 'Looks the same as another page.',
   'importFilesBtn': 'Import Files',
+  'tour2Title': 'Save hours of work',
+  'tour2Sub': 'Scan any invoices, contracts, or notes in seconds',
+  'tour3Title': 'Customize your docs',
+  'tour3Sub': 'Scan, edit, sign, crop, rotate and share docs in any formats',
+  'tour4Title': 'Choose any format',
+  'tour4Sub': 'Export in PDF, JPG, or TXT and share instantly',
+  'tourContinue': 'Continue',
+  'tourStart': 'Get started',
+  'showTour': 'Show welcome tour',
 };

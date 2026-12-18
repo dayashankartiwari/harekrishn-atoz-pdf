@@ -1,22 +1,22 @@
+
 import 'package:material_ui/material_ui.dart';
 
-const splashNavy = Color(0xFF00092F);
-const _neon = Color(0xFF4FC3FF);
+import 'tokens.dart';
 
-/// Start screen: a neon printer prints the ScanFam logo page. The page slides out of the slot
-/// and settles in the middle. With reduced motion the finished picture shows at once.
+/// Start screen: a black flatbed scanner on white. It fades in, the lid lifts, a page appears on
+/// the glass and a scan line sweeps over it. With reduced motion the finished picture shows at once.
 class PrinterSplash extends StatefulWidget {
   const PrinterSplash({super.key});
 
   @override
-  State<PrinterSplash> createState() => _PrinterSplashState();
+  State<PrinterSplash> createState() => _ScannerSplashState();
 }
 
-class _PrinterSplashState extends State<PrinterSplash>
+class _ScannerSplashState extends State<PrinterSplash>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 2400),
+    duration: const Duration(milliseconds: 2800),
   );
   bool _started = false;
 
@@ -40,68 +40,32 @@ class _PrinterSplashState extends State<PrinterSplash>
 
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
-    final short = size.shortestSide;
-    final printerW = short * 0.82;
-    final printerH = short * 0.30;
-    final pageW = short * 0.62;
-    final pageH = pageW; // the logo is square
-
+    final w = MediaQuery.sizeOf(context).shortestSide * 0.56;
     return Scaffold(
-      backgroundColor: splashNavy,
+      backgroundColor: Colors.white,
       body: Center(
         child: AnimatedBuilder(
           animation: _ctrl,
-          builder: (context, _) {
-            // 0 to 0.8: the page slides out. 0.8 to 1: it settles with a small bounce.
-            final slide = Curves.easeInOut.transform(
-              (_ctrl.value / 0.8).clamp(0.0, 1.0),
-            );
-            final settle = ((_ctrl.value - 0.8) / 0.2).clamp(0.0, 1.0);
-            final bounce = (1 - settle) * 0;
-            final shake = _ctrl.value < 0.8
-                ? ((_ctrl.value * 40).floor().isEven ? 1.2 : -1.2)
-                : 0.0;
-            final dy = -pageH * (1 - slide) + bounce;
-            final glow = 0.35 + 0.3 * Curves.easeOut.transform(settle);
+          builder: (_, _) {
+            final name = ((_ctrl.value - 0.62) / 0.2).clamp(0.0, 1.0);
             return Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 SizedBox(
-                  width: printerW,
-                  height: printerH,
-                  child: CustomPaint(painter: _PrinterPainter(glow: glow)),
+                  width: w,
+                  height: w * 220 / 260,
+                  child: CustomPaint(painter: _ScannerPainter(_ctrl.value)),
                 ),
-                // Only the part below the slot is visible, so the page appears to come out of it.
-                ClipRect(
-                  child: SizedBox(
-                    width: pageW + 40,
-                    height: pageH + 8,
-                    child: Transform.translate(
-                      offset: Offset(shake, dy),
-                      child: Align(
-                        alignment: Alignment.topCenter,
-                        child: Container(
-                          width: pageW,
-                          height: pageH,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(16),
-                            boxShadow: [
-                              BoxShadow(
-                                color: _neon.withValues(alpha: glow),
-                                blurRadius: 26,
-                              ),
-                            ],
-                          ),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(16),
-                            child: Image.asset(
-                              'assets/brand/scanfam_logo.png',
-                              fit: BoxFit.cover,
-                            ),
-                          ),
-                        ),
-                      ),
+                const SizedBox(height: 22),
+                Opacity(
+                  opacity: name,
+                  child: Text(
+                    appBrandWorkingName,
+                    style: const TextStyle(
+                      color: Colors.black,
+                      fontSize: 30,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.5,
                     ),
                   ),
                 ),
@@ -114,65 +78,108 @@ class _PrinterSplashState extends State<PrinterSplash>
   }
 }
 
-class _PrinterPainter extends CustomPainter {
-  _PrinterPainter({required this.glow});
+class _ScannerPainter extends CustomPainter {
+  _ScannerPainter(this.u);
 
-  final double glow;
+  final double u;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final body = RRect.fromRectAndRadius(
-      Rect.fromLTWH(3, size.height * 0.18, size.width - 6, size.height * 0.82),
-      Radius.circular(size.height * 0.2),
+    canvas.scale(size.width / 260, size.height / 220);
+    final fade = (u / 0.15).clamp(0.0, 1.0);
+    final lift = Curves.easeInOut.transform(((u - 0.2) / 0.2).clamp(0.0, 1.0));
+    final docA = ((u - 0.42) / 0.12).clamp(0.0, 1.0);
+    final scan = ((u - 0.5) / 0.35).clamp(0.0, 1.0);
+    canvas.saveLayer(
+      const Rect.fromLTWH(0, 0, 260, 220),
+      Paint()..color = Colors.white.withValues(alpha: fade),
     );
-    final glowPaint = Paint()
-      ..color = _neon.withValues(alpha: glow)
+    final black = Paint()..color = Colors.black;
+    final white = Paint()
+      ..color = Colors.white
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 12
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12);
-    final line = Paint()
-      ..color = const Color(0xFFBFE8FF)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 5
-      ..strokeCap = StrokeCap.round;
-    canvas.drawRRect(body, glowPaint);
-    canvas.drawRRect(body, line);
+      ..strokeWidth = 4
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
 
-    // Paper feeder on top.
-    final feed = Rect.fromLTWH(
-      size.width * 0.22,
-      0,
-      size.width * 0.56,
-      size.height * 0.3,
-    );
-    final feedPath = Path()
-      ..moveTo(feed.left, feed.bottom)
-      ..lineTo(feed.left, feed.top + 8)
-      ..quadraticBezierTo(feed.left, feed.top, feed.left + 8, feed.top)
-      ..lineTo(feed.right - 8, feed.top)
-      ..quadraticBezierTo(feed.right, feed.top, feed.right, feed.top + 8)
-      ..lineTo(feed.right, feed.bottom);
-    canvas.drawPath(feedPath, glowPaint..strokeWidth = 8);
-    canvas.drawPath(feedPath, line);
+    // Base of the scanner.
+    final base = Path()
+      ..moveTo(40, 100)
+      ..lineTo(220, 100)
+      ..lineTo(232, 190)
+      ..quadraticBezierTo(233, 204, 218, 204)
+      ..lineTo(42, 204)
+      ..quadraticBezierTo(27, 204, 28, 190)
+      ..close();
+    canvas.drawPath(base, black);
+    // White edge near the bottom and the status dot.
+    canvas.drawLine(const Offset(36, 188), const Offset(224, 188), white..strokeWidth = 3);
+    canvas.drawCircle(const Offset(212, 197), 3.4, Paint()..color = Colors.white);
 
-    // Status light and the output slot.
-    canvas.drawCircle(
-      Offset(size.width * 0.12, size.height * 0.45),
-      size.height * 0.06,
-      line,
-    );
-    final slotY = size.height - 4;
-    final slot = Paint()
-      ..color = const Color(0xFFBFE8FF)
-      ..strokeWidth = 7
-      ..strokeCap = StrokeCap.round;
-    canvas.drawLine(
-      Offset(size.width * 0.16, slotY),
-      Offset(size.width * 0.84, slotY),
-      slot,
-    );
+    // Glass, seen when the lid is up.
+    if (lift > 0) {
+      final glass = Path()
+        ..moveTo(54, 112)
+        ..lineTo(206, 112)
+        ..lineTo(216, 176)
+        ..lineTo(44, 176)
+        ..close();
+      canvas.drawPath(
+        glass,
+        white
+          ..strokeWidth = 4
+          ..color = Colors.white.withValues(alpha: lift),
+      );
+      // The page on the glass.
+      if (docA > 0) {
+        canvas.save();
+        canvas.clipPath(glass);
+        final page = RRect.fromRectAndRadius(
+          const Rect.fromLTWH(62, 118, 136, 54),
+          const Radius.circular(3),
+        );
+        canvas.drawRRect(
+          page,
+          Paint()..color = const Color(0xFFEDEDED).withValues(alpha: docA),
+        );
+        final bar = Paint()..color = Colors.black.withValues(alpha: 0.75 * docA);
+        for (var i = 0; i < 4; i++) {
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(
+              Rect.fromLTWH(72, 126 + i * 10.0, i == 3 ? 60 : 116, 4),
+              const Radius.circular(2),
+            ),
+            bar,
+          );
+        }
+        // Scan line with a soft trail.
+        if (scan > 0 && scan < 1) {
+          final y = 118 + 54 * scan;
+          canvas.drawRect(
+            Rect.fromLTWH(62, 118, 136, y - 118),
+            Paint()..color = Colors.black.withValues(alpha: 0.10),
+          );
+          canvas.drawRect(Rect.fromLTWH(58, y - 1.5, 144, 3), Paint()..color = Colors.black);
+        }
+        canvas.restore();
+      }
+    }
+
+    // Lid: closed it covers the base, open it lifts into a flat visor.
+    final top = 100 - 48 * lift;
+    final height = 80 - 46 * lift;
+    final topHalf = 78 + 8 * lift;
+    final botHalf = 96 + 16 * lift;
+    final lid = Path()
+      ..moveTo(130 - topHalf, top)
+      ..lineTo(130 + topHalf, top)
+      ..lineTo(130 + botHalf, top + height)
+      ..lineTo(130 - botHalf, top + height)
+      ..close();
+    canvas.drawPath(lid, black);
+    canvas.restore();
   }
 
   @override
-  bool shouldRepaint(_PrinterPainter old) => old.glow != glow;
+  bool shouldRepaint(_ScannerPainter old) => old.u != u;
 }
