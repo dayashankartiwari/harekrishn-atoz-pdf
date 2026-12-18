@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' show ImageFilter;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
@@ -269,6 +270,77 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
   }
 
   Future<void> _scan() => _takePhoto();
+
+  /// The plus button: a blurred overlay with Camera, Photos and Import Files.
+  void _openAddMenu() {
+    _lastBackAt = null;
+    showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: t('cancel'),
+      barrierColor: Colors.black.withValues(alpha: 0.35),
+      transitionDuration: const Duration(milliseconds: 160),
+      transitionBuilder: (_, anim, _, child) =>
+          FadeTransition(opacity: anim, child: child),
+      pageBuilder: (ctx, _, _) => BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                _AddOption(
+                  icon: Icons.camera_alt_outlined,
+                  label: t('camera'),
+                  color: const Color(0xFF4A5598),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _takePhoto();
+                  },
+                ),
+                const SizedBox(height: 16),
+                _AddOption(
+                  icon: Icons.photo_library_outlined,
+                  label: t('photos'),
+                  color: const Color(0xFF1AB1FF),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _fromGallery();
+                  },
+                ),
+                const SizedBox(height: 16),
+                _AddOption(
+                  icon: Icons.folder_open_outlined,
+                  label: t('importFilesBtn'),
+                  color: const Color(0xFF1D1F2E),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _fromFiles();
+                  },
+                ),
+                const SizedBox(height: 28),
+                Material(
+                  color: const Color(0xFF22243A),
+                  shape: const CircleBorder(),
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: () => Navigator.pop(ctx),
+                    child: const SizedBox(
+                      width: 68,
+                      height: 68,
+                      child: Icon(Icons.close_rounded, color: Colors.white, size: 36),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 24),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   Future<Uint8List?> _scanOne() async {
     final paths = await Navigator.push<List<String>>(
@@ -1484,8 +1556,8 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
                       padding: const EdgeInsets.only(bottom: AppSpace.s12),
                       child: FloatingActionButton(
                         heroTag: 'rail_create',
-                        onPressed: _scan,
-                        child: const Icon(Icons.camera_alt_outlined),
+                        onPressed: _openAddMenu,
+                        child: const Icon(Icons.add_rounded),
                       ),
                     ),
                     destinations: [
@@ -1532,11 +1604,11 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
                       child: FloatingDock(
                         currentIndex: tabIndex,
                         onSelect: _selectTab,
-                        onCreate: _scan,
+                        onCreate: _openAddMenu,
                         homeLabel: t('home'),
                         filesLabel: t('myFiles'),
                         toolsLabel: t('tools'),
-                        cameraLabel: t('camera'),
+                        cameraLabel: t('add'),
                         settingsLabel: t('settings'),
                       ),
                     ),
@@ -1545,4 +1617,50 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       ),
     );
   }
+}
+
+class _AddOption extends StatelessWidget {
+  const _AddOption({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: color,
+    borderRadius: BorderRadius.circular(28),
+    child: InkWell(
+      borderRadius: BorderRadius.circular(28),
+      onTap: onTap,
+      child: SizedBox(
+        height: 84,
+        child: Row(
+          children: [
+            const SizedBox(width: 28),
+            Icon(icon, color: Colors.white, size: 32),
+            Expanded(
+              child: Center(
+                child: Text(
+                  label,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 60),
+          ],
+        ),
+      ),
+    ),
+  );
 }

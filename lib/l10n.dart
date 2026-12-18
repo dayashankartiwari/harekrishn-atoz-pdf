@@ -512,4 +512,5 @@ const _s = <String, String>{
   'kindPage': 'Document',
   'blurWarn': 'Looks blurry. Retake for a sharper scan.',
   'dupWarn': 'Looks the same as another page.',
+  'importFilesBtn': 'Import Files',
 };

@@ -98,9 +98,9 @@ class FloatingDock extends StatelessWidget {
                         width: FloatingDockMetrics.scanButtonSize,
                         height: FloatingDockMetrics.scanButtonSize,
                         child: Icon(
-                          Icons.camera_alt_outlined,
+                          Icons.add_rounded,
                           color: Colors.white,
-                          size: 25,
+                          size: 34,
                         ),
                       ),
                     ),
