@@ -1,4 +1,6 @@
 
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import 'tokens.dart';
@@ -114,7 +116,13 @@ class _ScannerPainter extends CustomPainter {
     canvas.drawPath(base, black);
     // White edge near the bottom and the status dot.
     canvas.drawLine(const Offset(36, 188), const Offset(224, 188), white..strokeWidth = 3);
-    canvas.drawCircle(const Offset(212, 197), 3.4, Paint()..color = Colors.white);
+    // The status light blinks while the scanner starts, then stays on.
+    final lit = u >= 0.9 || math.sin(u * 2 * math.pi * 6) > 0;
+    canvas.drawCircle(
+      const Offset(212, 197),
+      3.8,
+      Paint()..color = Colors.white.withValues(alpha: lit ? 1 : 0.12),
+    );
 
     // Glass, seen when the lid is up.
     if (lift > 0) {
