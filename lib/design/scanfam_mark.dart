@@ -172,8 +172,8 @@ class GlyphPainter extends CustomPainter {
         ..filterQuality = FilterQuality.high,
     );
     canvas.drawCircle(
-      Offset(size.width * 0.20205, size.height * 0.51460),
-      size.width * 13 / 1024,
+      Offset(size.width * 0.18723, size.height * 0.51533),
+      size.width * 13.6 / 1024,
       Paint()..color = markGreen,
     );
   }
