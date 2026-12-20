@@ -1,23 +1,16 @@
 import 'package:material_ui/material_ui.dart';
 
-/// The ScanFam logo image.
+import 'scanfam_mark.dart';
+
+/// The ScanFam logo in the colours of the current theme.
 class BrandMark extends StatelessWidget {
   const BrandMark({super.key, this.size = 84, this.framed = false});
 
   final double size;
 
-  /// When true, the corners are rounded like an app icon.
+  /// Kept for callers; the logo is no longer put on a tile.
   final bool framed;
 
   @override
-  Widget build(BuildContext context) {
-    final image = Image.asset(
-      'assets/brand/scanfam_logo.png',
-      width: size,
-      height: size,
-      fit: BoxFit.cover,
-    );
-    if (!framed) return image;
-    return ClipRRect(borderRadius: BorderRadius.circular(size * 0.23), child: image);
-  }
+  Widget build(BuildContext context) => ScanFamMark(size: size);
 }
