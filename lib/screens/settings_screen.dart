@@ -419,7 +419,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               title: const Text(appBrandWorkingName),
               subtitle: Text(
-                'v1.2.7 · Offline PDF & Scanner',
+                'v1.2.8 · Offline PDF & Scanner',
                 style: AppType.metadata(context),
               ),
             ),

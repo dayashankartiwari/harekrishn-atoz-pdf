@@ -29,7 +29,7 @@ class V2AppHeader extends StatelessWidget {
           children: [
             Row(
               children: [
-                const BrandMark(size: 36, framed: true),
+                const BrandMark(size: 56),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
@@ -38,9 +38,9 @@ class V2AppHeader extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: tk.textPrimary,
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -0.3,
+                      fontSize: 24,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.4,
                     ),
                   ),
                 ),

@@ -7,10 +7,11 @@ import 'package:material_ui/material_ui.dart';
 /// The ScanFam logo, drawn in one colour so it can follow the theme. Parts: the printer body,
 /// the page tray (drawn as a path so it can slide), the word, and the green light.
 class MarkImages {
-  MarkImages(this.body, this.text);
+  MarkImages(this.body, this.text, this.glyph);
 
   final ui.Image body;
   final ui.Image text;
+  final ui.Image glyph;
 
   static MarkImages? _cache;
   static Future<MarkImages>? _loading;
@@ -23,7 +24,11 @@ class MarkImages {
       return decodeImageFromList(d.buffer.asUint8List());
     }
 
-    final m = MarkImages(await one('mark_body.png'), await one('mark_text.png'));
+    final m = MarkImages(
+      await one('mark_body.png'),
+      await one('mark_text.png'),
+      await one('mark_glyph.png'),
+    );
     _cache = m;
     return m;
   }();
@@ -137,6 +142,63 @@ class ScanFamMark extends StatelessWidget {
         height: size,
         child: snap.hasData
             ? CustomPaint(painter: MarkPainter(snap.data!, ink))
+            : null,
+      ),
+    );
+  }
+}
+
+/// A bold, tightly framed printer for small sizes (header, lists) where the full logo is too thin.
+class GlyphPainter extends CustomPainter {
+  GlyphPainter(this.images, this.ink);
+
+  final MarkImages images;
+  final Color ink;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final src = Rect.fromLTWH(
+      0,
+      0,
+      images.glyph.width.toDouble(),
+      images.glyph.height.toDouble(),
+    );
+    canvas.drawImageRect(
+      images.glyph,
+      src,
+      Offset.zero & size,
+      Paint()
+        ..colorFilter = ColorFilter.mode(ink, BlendMode.srcIn)
+        ..filterQuality = FilterQuality.high,
+    );
+    canvas.drawCircle(
+      Offset(size.width * 0.20205, size.height * 0.51460),
+      size.width * 13 / 1024,
+      Paint()..color = markGreen,
+    );
+  }
+
+  @override
+  bool shouldRepaint(GlyphPainter old) => old.ink != ink || old.images != images;
+}
+
+/// The small bold logo, in the colour that suits the current theme.
+class ScanFamGlyph extends StatelessWidget {
+  const ScanFamGlyph({super.key, required this.size});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = markInk(Theme.of(context).brightness);
+    return FutureBuilder<MarkImages>(
+      future: MarkImages.load(),
+      initialData: MarkImages.cached,
+      builder: (_, snap) => SizedBox(
+        width: size,
+        height: size,
+        child: snap.hasData
+            ? CustomPaint(painter: GlyphPainter(snap.data!, ink))
             : null,
       ),
     );
