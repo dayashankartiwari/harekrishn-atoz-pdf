@@ -198,7 +198,7 @@ class _SearchScreenState extends State<SearchScreen> {
                   children: [
                     for (var i = 0; i < _toolHits.length; i++) ...[
                       ListTile(
-                        leading: ToolIcon(toolId: _toolHits[i].id, size: 30),
+                        leading: ToolIcon(toolId: _toolHits[i].id, size: 40),
                         title: Text(
                           t(_toolHits[i].titleKey),
                           style: AppType.toolTitle(context),

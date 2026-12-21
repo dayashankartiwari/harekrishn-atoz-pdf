@@ -6,6 +6,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'l10n.dart';
+import 'design/glass_surface.dart' show showGlassSheet;
 
 /// Reads QR codes and barcodes with the camera or from a picture in the gallery.
 class QrPage extends StatefulWidget {
@@ -45,7 +46,7 @@ class _QrPageState extends State<QrPage> {
     if (!mounted) return;
     final uri = Uri.tryParse(value);
     final isLink = uri != null && (uri.scheme == 'http' || uri.scheme == 'https');
-    await showModalBottomSheet<void>(
+    await showGlassSheet<void>(
       context: context,
       builder: (ctx) => Padding(
         padding: const EdgeInsets.all(16),

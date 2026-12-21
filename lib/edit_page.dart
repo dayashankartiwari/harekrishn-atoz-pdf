@@ -28,6 +28,7 @@ import 'pick_words_page.dart';
 import 'pickers.dart';
 import 'signatures.dart';
 import 'store.dart';
+import 'design/glass_surface.dart' show showGlassSheet;
 
 class _Page {
   _Page(
@@ -1023,7 +1024,7 @@ class _EditPageState extends State<EditPage> {
       _msg(t('sigNone'));
       return;
     }
-    final picked = await showModalBottomSheet<File>(
+    final picked = await showGlassSheet<File>(
       context: context,
       backgroundColor: _surface,
       builder: (ctx) => StatefulBuilder(
@@ -1918,7 +1919,7 @@ class _EditPageState extends State<EditPage> {
       var cancelled = false;
 
       if (!mounted) break;
-      showModalBottomSheet<void>(
+      showGlassSheet<void>(
         context: context,
         isDismissible: false,
         enableDrag: false,
@@ -3052,7 +3053,7 @@ class _EditPageState extends State<EditPage> {
   }
 
   void _openMarkupSheet() {
-    showModalBottomSheet<void>(
+    showGlassSheet<void>(
       context: context,
       showDragHandle: true,
       builder: (ctx) => SafeArea(
@@ -3060,7 +3061,7 @@ class _EditPageState extends State<EditPage> {
           shrinkWrap: true,
           children: [
             ListTile(
-              leading: const Icon(Icons.draw_outlined),
+              leading: const Icon(Icons.history_edu_outlined),
               title: Text(t('sign')),
               onTap: () {
                 Navigator.pop(ctx);
@@ -3133,7 +3134,7 @@ class _EditPageState extends State<EditPage> {
             ),
             if (_pages.any((p) => p.overlays.any((o) => o.watermark)))
               ListTile(
-                leading: const Icon(Icons.hide_image_outlined),
+                leading: const Icon(Icons.layers_clear_outlined),
                 title: Text(t('removeWatermark')),
                 onTap: () {
                   Navigator.pop(ctx);
@@ -3148,7 +3149,7 @@ class _EditPageState extends State<EditPage> {
   }
 
   void _openPageTray() {
-    showModalBottomSheet<void>(
+    showGlassSheet<void>(
       context: context,
       showDragHandle: true,
       builder: (ctx) => StatefulBuilder(

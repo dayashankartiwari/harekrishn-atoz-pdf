@@ -39,6 +39,7 @@ import 'tools/tool_guide.dart';
 import 'tools/tool_registry.dart';
 import 'translate_page.dart';
 import 'viewer_page.dart';
+import 'design/glass_surface.dart' show showGlassSheet;
 
 const appTitle = 'ScanFam';
 
@@ -683,7 +684,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
   }
 
   void _openMergeSourceSheet() {
-    showModalBottomSheet<void>(
+    showGlassSheet<void>(
       context: context,
       showDragHandle: true,
       builder: (ctx) => SafeArea(
@@ -721,7 +722,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
   }
 
   /// Asks where pictures should come from: camera, gallery or the device files.
-  Future<_PicSource?> _askSource() => showModalBottomSheet<_PicSource>(
+  Future<_PicSource?> _askSource() => showGlassSheet<_PicSource>(
     context: context,
     showDragHandle: true,
     builder: (ctx) => SafeArea(
@@ -793,7 +794,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
   }
 
   /// Asks whether a document comes from My Files or from the device.
-  Future<_DocSource?> _askDocSource() => showModalBottomSheet<_DocSource>(
+  Future<_DocSource?> _askDocSource() => showGlassSheet<_DocSource>(
     context: context,
     showDragHandle: true,
     builder: (ctx) => SafeArea(
@@ -835,7 +836,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       _msg(t('noDocs'));
       return null;
     }
-    final chosen = await showModalBottomSheet<ScanDoc>(
+    final chosen = await showGlassSheet<ScanDoc>(
       context: context,
       showDragHandle: true,
       builder: (ctx) => SafeArea(
@@ -1075,7 +1076,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       case 'pdf_to_images':
         final d = await _pickDocument();
         if (d == null || !mounted) return;
-        final chosenFmt = await showModalBottomSheet<ExportFormat>(
+        final chosenFmt = await showGlassSheet<ExportFormat>(
           context: context,
           showDragHandle: true,
           builder: (ctx) => SafeArea(
@@ -1202,7 +1203,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
 
   Future<void> _editQuickTools() async {
     final working = List<String>.of(_quickToolIds);
-    await showModalBottomSheet<void>(
+    await showGlassSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -1377,7 +1378,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
 
   void _openImportSheet() {
     _lastBackAt = null;
-    showModalBottomSheet<void>(
+    showGlassSheet<void>(
       context: context,
       showDragHandle: true,
       builder: (ctx) => SafeArea(
@@ -1400,9 +1401,9 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
                 Icons.photo_library_outlined,
                 color: AppTokens.of(ctx).primary,
               ),
-              title: Text(t('photosToPdf'), style: AppType.toolTitle(ctx)),
+              title: Text(t('photos'), style: AppType.toolTitle(ctx)),
               subtitle: Text(
-                t('toolSubImagesToPdf'),
+                t('toolSubImportPhotos'),
                 style: AppType.metadata(ctx),
               ),
               onTap: () {

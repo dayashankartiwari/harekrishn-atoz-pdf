@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'design/brand_mark.dart';
 import 'design/tokens.dart';
 import 'l10n.dart';
+import 'design/glass_surface.dart' show showGlassSheet;
 
 const langKey = 'lang';
 const welcomedKey = 'welcomed';
@@ -74,7 +75,7 @@ class Onboarding extends StatelessWidget {
   }
 
   void _pickLanguage(BuildContext context) {
-    showModalBottomSheet<void>(
+    showGlassSheet<void>(
       context: context,
       showDragHandle: true,
       builder: (ctx) => SafeArea(

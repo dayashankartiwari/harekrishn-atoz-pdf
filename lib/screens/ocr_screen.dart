@@ -103,7 +103,7 @@ class _OcrScreenState extends State<OcrScreen> {
       _msg(t('noDocs'));
       return;
     }
-    final chosen = await showModalBottomSheet<ScanDoc>(
+    final chosen = await showGlassSheet<ScanDoc>(
       context: context,
       showDragHandle: true,
       builder: (ctx) => SafeArea(

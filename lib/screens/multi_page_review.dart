@@ -16,6 +16,7 @@ import '../store.dart';
 import '../viewer_page.dart';
 import 'import_session.dart';
 import 'save_pdf_sheet.dart';
+import '../design/glass_surface.dart' show showGlassSheet;
 
 enum LastPageAction { addPage, cancel, discard }
 
@@ -187,7 +188,7 @@ class _MultiPageReviewScreenState extends State<MultiPageReviewScreen> {
     if (widget.onPickMore != null) {
       raw = await widget.onPickMore!(context);
     } else {
-      final choice = await showModalBottomSheet<String>(
+      final choice = await showGlassSheet<String>(
         context: context,
         showDragHandle: true,
         backgroundColor: _surface,
@@ -296,7 +297,7 @@ class _MultiPageReviewScreenState extends State<MultiPageReviewScreen> {
     setState(() => _saving = true);
     final status = ValueNotifier<String>(t('creatingPdf'));
     var cancelled = false;
-    showModalBottomSheet<void>(
+    showGlassSheet<void>(
       context: context,
       isDismissible: false,
       enableDrag: false,

@@ -1,7 +1,9 @@
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Shared illustrated SVG icon mapper keyed by stable tool ID.
+import '../design/tokens.dart';
+
+/// Icon of a tool: a frosted glass tile with a symbol that matches what the tool does.
+/// One table for the whole app, so a tool looks the same in search, the guide and the sheets.
 class ToolIcon extends StatelessWidget {
   const ToolIcon({
     super.key,
@@ -14,56 +16,87 @@ class ToolIcon extends StatelessWidget {
   final double size;
   final String? semanticLabel;
 
-  static const Map<String, String> assetById = {
-    'scan_doc': 'assets/icons/scan_doc.svg',
-    'take_photo': 'assets/icons/take_photo.svg',
-    'id_card': 'assets/icons/id_card.svg',
-    'import_photos': 'assets/icons/import_photos.svg',
-    'images_to_pdf': 'assets/icons/import_photos.svg',
-    'pdf_to_images': 'assets/icons/export_jpg.svg',
-    'open_file': 'assets/icons/open_file.svg',
-    'scan_qr': 'assets/icons/scan_qr.svg',
-    'merge_pdfs': 'assets/icons/merge_pdfs.svg',
-    'extract_pages': 'assets/icons/extract_pages.svg',
-    'reorder_pages': 'assets/icons/reorder_pages.svg',
-    'compress_pdf': 'assets/icons/compress_pdf.svg',
-    'edit_pages': 'assets/icons/edit_pages.svg',
-    'crop': 'assets/icons/crop.svg',
-    'rotate': 'assets/icons/rotate.svg',
-    'enhance': 'assets/icons/enhance.svg',
-    'add_text': 'assets/icons/add_text.svg',
-    'edit_text': 'assets/icons/edit_text.svg',
-    'highlight': 'assets/icons/highlight.svg',
-    'sign_pdf': 'assets/icons/sign_pdf.svg',
-    'watermark': 'assets/icons/watermark.svg',
-    'extract_text': 'assets/icons/extract_text.svg',
-    'translate': 'assets/icons/translate.svg',
-    'rebuild_doc': 'assets/icons/rebuild_doc.svg',
-    'write_hand': 'assets/icons/write_hand.svg',
-    'solve_math': 'assets/icons/solve_math.svg',
-    'export_jpg': 'assets/icons/export_jpg.svg',
-    'export_png': 'assets/icons/export_png.svg',
-    'save_text': 'assets/icons/save_text.svg',
-    'protect_pdf': 'assets/icons/protect_pdf.svg',
-    'unlock_pdf': 'assets/icons/unlock_pdf.svg',
-    'mask_details': 'assets/icons/mask_details.svg',
-    'unmask_pdf': 'assets/icons/unmask_pdf.svg',
-    'find_sensitive': 'assets/icons/find_sensitive.svg',
-    'open_safe': 'assets/icons/open_safe.svg',
-    'app_lock': 'assets/icons/app_lock.svg',
-    'print_pdf': 'assets/icons/print_pdf.svg',
-    'all_tools': 'assets/icons/all_tools.svg',
+  static const Map<String, IconData> iconById = {
+    // Get a document in
+    'scan_doc': Icons.document_scanner_outlined,
+    'take_photo': Icons.photo_camera_outlined,
+    'id_card': Icons.badge_outlined,
+    'import_photos': Icons.photo_library_outlined,
+    'images_to_pdf': Icons.photo_library_outlined,
+    'import_files': Icons.download_outlined,
+    'open_file': Icons.folder_open_outlined,
+    'qr_scan': Icons.qr_code_scanner_rounded,
+    'scan_qr': Icons.qr_code_scanner_rounded,
+    // Organise pages
+    'merge_pdfs': Icons.layers_outlined,
+    'split_pdf': Icons.content_cut_outlined,
+    'extract_pages': Icons.content_cut_outlined,
+    'reorder_pdf': Icons.swap_vert_rounded,
+    'reorder_pages': Icons.swap_vert_rounded,
+    'compress_pdf': Icons.compress_rounded,
+    'edit_pdf': Icons.edit_document,
+    'edit_pages': Icons.edit_document,
+    'crop': Icons.crop_rounded,
+    'rotate': Icons.rotate_right_rounded,
+    'enhance': Icons.auto_awesome_outlined,
+    // Change the page
+    'add_text': Icons.text_fields_rounded,
+    'edit_text': Icons.edit_note_rounded,
+    'highlight': Icons.highlight_outlined,
+    'doodle': Icons.gesture_rounded,
+    'sign_pdf': Icons.history_edu_outlined,
+    'write_hand': Icons.draw_outlined,
+    'add_watermark': Icons.branding_watermark_outlined,
+    'watermark': Icons.branding_watermark_outlined,
+    'remove_watermark': Icons.layers_clear_outlined,
+    // Text and maths
+    'extract_text': Icons.text_snippet_outlined,
+    'translate': Icons.translate_rounded,
+    'rebuild_doc': Icons.dashboard_customize_outlined,
+    'solve_math': Icons.calculate_outlined,
+    // Save as
+    'pdf_to_images': Icons.image_outlined,
+    'export_jpg': Icons.image_outlined,
+    'export_png': Icons.image_outlined,
+    'save_text': Icons.text_snippet_outlined,
+    'print_pdf': Icons.print_outlined,
+    // Privacy
+    'lock_pdf': Icons.lock_outline_rounded,
+    'protect_pdf': Icons.lock_outline_rounded,
+    'unlock_pdf': Icons.lock_open_outlined,
+    'mask_details': Icons.visibility_off_outlined,
+    'unmask_pdf': Icons.visibility_outlined,
+    'find_sensitive': Icons.manage_search_rounded,
+    'open_safe': Icons.shield_outlined,
+    'app_lock': Icons.fingerprint_rounded,
+    'all_tools': Icons.grid_view_outlined,
   };
 
   @override
   Widget build(BuildContext context) {
-    final path = assetById[toolId] ?? 'assets/icons/all_tools.svg';
-    return SvgPicture.asset(
-      path,
-      width: size,
-      height: size,
-      semanticsLabel: semanticLabel,
-      excludeFromSemantics: semanticLabel == null,
+    final tk = AppTokens.of(context);
+    final icon = iconById[toolId];
+    assert(icon != null, 'No icon for tool "$toolId"');
+    return Semantics(
+      label: semanticLabel,
+      excludeSemantics: semanticLabel == null,
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(size * 0.3),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              tk.primary.withValues(alpha: 0.28),
+              tk.primary.withValues(alpha: 0.07),
+            ],
+          ),
+          border: Border.all(color: tk.primary.withValues(alpha: 0.32)),
+        ),
+        child: Icon(icon ?? Icons.help_outline_rounded, size: size * 0.56, color: tk.primary),
+      ),
     );
   }
 }
