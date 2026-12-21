@@ -655,6 +655,98 @@ class _EditPageState extends State<EditPage> {
     fontFamily: _script == OcrScript.latin ? (_tSerif ? 'LibSerif' : 'LibSans') : null,
   );
 
+  /// Picks Bold and Serif for the line [i] by drawing its text in all four Liberation styles and
+  /// keeping the one that looks most like the dark and light pattern of the real line.
+  Future<void> _matchFont(int i) async {
+    if (_script != OcrScript.latin) return;
+    final p = _textPage ?? _cur;
+    final line = _lines[i];
+    final text = line.words.map((x) => x.text).join(' ');
+    if (text.trim().length < 3) return;
+    final box = line.words.map((x) => x.box).reduce((a, b) => a.union(b));
+    final (paper, ink) = await sampleLineColours(p.shown, box.left, box.top, box.right, box.bottom);
+    double lum(List<int> c) => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+    final pl = lum(paper), il = lum(ink);
+    if (pl - il < 40) return; // too faint to compare
+    final bw = box.width.round().clamp(16, 1600), bh = box.height.round().clamp(8, 300);
+    const gw = 80, gh = 12;
+
+    // Average darkness (0 paper, 1 ink) of the box in a small gw x gh grid.
+    List<double> grid(Uint8List rgba, int w, int h, int ox, int oy, double Function(int r, int g, int b) dark) {
+      final sum = List<double>.filled(gw * gh, 0), n = List<int>.filled(gw * gh, 0);
+      for (var y = 0; y < bh; y++) {
+        for (var x = 0; x < bw; x++) {
+          final px = ox + x, py = oy + y;
+          if (px < 0 || py < 0 || px >= w || py >= h) continue;
+          final k = (py * w + px) * 4;
+          final c = (y * gh ~/ bh) * gw + (x * gw ~/ bw);
+          sum[c] += dark(rgba[k], rgba[k + 1], rgba[k + 2]);
+          n[c]++;
+        }
+      }
+      return [for (var c = 0; c < sum.length; c++) n[c] == 0 ? 0 : sum[c] / n[c]];
+    }
+
+    final shown = await decodeImageFromList(p.shown);
+    final sd = await shown.toByteData(format: ui.ImageByteFormat.rawRgba);
+    final sw = shown.width, sh = shown.height;
+    shown.dispose();
+    if (sd == null) return;
+    final real = grid(
+      sd.buffer.asUint8List(),
+      sw,
+      sh,
+      box.left.round(),
+      box.top.round(),
+      (r, g, b) => ((pl - (0.299 * r + 0.587 * g + 0.114 * b)) / (pl - il)).clamp(0.0, 1.0),
+    );
+
+    var best = double.infinity;
+    var bestBold = false, bestSerif = false;
+    for (final bold in [false, true]) {
+      for (final serif in [false, true]) {
+        final tp = TextPainter(
+          text: TextSpan(
+            text: text,
+            style: TextStyle(
+              fontSize: bh * 0.8,
+              color: const Color(0xFF000000),
+              fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
+              fontFamily: serif ? 'LibSerif' : 'LibSans',
+            ),
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        if (tp.width < 1) continue;
+        final rec = ui.PictureRecorder();
+        final cv = ui.Canvas(rec);
+        cv.drawRect(Rect.fromLTWH(0, 0, bw.toDouble(), bh.toDouble()), Paint()..color = const Color(0xFFFFFFFF));
+        cv.scale(bw / tp.width, 1); // same width as the real line
+        tp.paint(cv, Offset(0, (bh - tp.height) / 2));
+        final pic = rec.endRecording();
+        final im = await pic.toImage(bw, bh);
+        final cd = await im.toByteData(format: ui.ImageByteFormat.rawRgba);
+        im.dispose();
+        if (cd == null) continue;
+        final cand = grid(cd.buffer.asUint8List(), bw, bh, 0, 0, (r, g, b) => 1 - (0.299 * r + 0.587 * g + 0.114 * b) / 255);
+        var diff = 0.0;
+        for (var c = 0; c < cand.length; c++) {
+          diff += (cand[c] - real[c]).abs();
+        }
+        if (diff < best) {
+          best = diff;
+          bestBold = bold;
+          bestSerif = serif;
+        }
+      }
+    }
+    if (!mounted || _lineEditing != i) return;
+    setState(() {
+      _tBold = bestBold;
+      _tSerif = bestSerif;
+    });
+  }
+
   /// Changes a line of text on the page: the old line is covered with the paper colour and the
   /// new text is drawn in the same place, size and ink colour. Works on printed text.
   Future<void> _editText() => _guard(() async {
@@ -767,6 +859,7 @@ class _EditPageState extends State<EditPage> {
                   _lineEdits[i] ?? _lines[i].words.map((x) => x.text).join(' ');
               setState(() => _lineEditing = i);
               _inlineFocus.requestFocus();
+              _matchFont(i);
             },
             child: DecoratedBox(
               decoration: BoxDecoration(

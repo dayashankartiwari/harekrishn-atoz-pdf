@@ -63,8 +63,14 @@ String _lineText(TextLineOfWords l) => l.words.map((w) => w.text).join(' ');
 
 /// Cleans, straightens and inspects one cropped page. Also turns it upright by reading its text,
 /// when it was photographed sideways or upside down.
-Future<(Uint8List, SmartInfo)> smartPrepare(Uint8List jpg, {bool fingers = true}) async {
+Future<(Uint8List, SmartInfo)> smartPrepare(
+  Uint8List jpg, {
+  bool fingers = true,
+  void Function(String step)? onStep,
+}) async {
+  onStep?.call('cleaning and straightening the page');
   final r = await compute(_prepare, (jpg, fingers));
+  onStep?.call('reading the text to turn the page upright');
   var bytes = r.$1;
   var firstLine = '';
   try {

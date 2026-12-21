@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../crop_page.dart';
 import '../doc_detect.dart';
@@ -314,6 +315,17 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
     }
   }
 
+  /// Notes the step being done. If the phone closes the app during it, the next start says where
+  /// it stopped (the same note the start-up check uses). Null when the work is finished.
+  Future<void> _crumb(String? step) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (step == null) {
+      await prefs.remove('boot_step');
+    } else {
+      await prefs.setString('boot_step', 'scanning, $step');
+    }
+  }
+
   Future<void> _handoffToFiltersOrReview({
     required int initialIndex,
     required bool goToReviewDirect,
@@ -343,11 +355,13 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
         if (freshLook.value) {
           // Smart scan: crop at full size, remove fingers, straighten, turn upright, inspect.
           var full = _rawImages[i] ?? await File(_paths[i]!).readAsBytes();
+          await _crumb('page ${i + 1} of $total: shrinking the photo');
           full = await normalizeForSmart(full);
           if (_turns[i] % 4 != 0) full = await rotateTurns(full, _turns[i] % 4);
           if (q != null && !q.isFull) full = await cropToQuad(full, q);
-          final (done, info) = await smartPrepare(full);
+          final (done, info) = await smartPrepare(full, onStep: (st) => _crumb('page ${i + 1} of $total: $st'));
           smartBase = done;
+          await _crumb('page ${i + 1} of $total: making the preview');
           preview = await makePreview(done);
           infos.add(info);
           smartDone.add(i);
@@ -402,6 +416,7 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
             ),
           );
       }
+      await _crumb(null);
       final suggested = infos.isNotEmpty ? suggestName(infos.first) : null;
       if (widget.returnPreparedOnly) {
         Navigator.pop(context, prepared);
@@ -461,6 +476,7 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
         Navigator.pop(context, res);
       }
     } catch (e) {
+      await _crumb(null);
       if (_disposed || !mounted) return;
       setState(() {
         _errorMsg = '$e';

@@ -240,12 +240,16 @@ img.Image flattenShading(img.Image im) {
     var rg = a[i + 1] / math.max(b[i + 1], floor[1]);
     var rb = a[i + 2] / math.max(b[i + 2], floor[2]);
     final l = (0.299 * rr + 0.587 * rg + 0.114 * rb).clamp(0.0, 1.0);
+    // Creases only make paper darker, they do not change its colour. A pixel whose colour
+    // differs from grey is ink (pale blue text, a stamp), so it is protected from the whitening.
+    final chroma = math.max((rr - l).abs(), math.max((rg - l).abs(), (rb - l).abs()));
+    final keep = ((chroma - 0.025) / 0.05).clamp(0.0, 1.0);
     // Light pixels lose their colour cast, so paper comes out white and not tinted.
-    final grey = ((l - 0.75) / 0.2).clamp(0.0, 1.0);
+    final grey = ((l - 0.75) / 0.2).clamp(0.0, 1.0) * (1 - keep);
     rr += (l - rr) * grey;
     rg += (l - rg) * grey;
     rb += (l - rb) * grey;
-    final gain = _gainLut[(l * 255).round()];
+    final gain = 1 + (_gainLut[(l * 255).round()] - 1) * (1 - keep);
     a[i] = (rr * gain * 255).round().clamp(0, 255);
     a[i + 1] = (rg * gain * 255).round().clamp(0, 255);
     a[i + 2] = (rb * gain * 255).round().clamp(0, 255);
