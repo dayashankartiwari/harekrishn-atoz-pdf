@@ -304,6 +304,85 @@ img.Image autoEnhance(img.Image src) {
   );
 }
 
+/// Cuts off a dark or uneven strip left along the page edge after straightening (desk, a corner
+/// of the table, the empty corners left by a turn). Looks at the brightness of each outer row and
+/// column against the page as a whole, and never takes more than 5 percent from a side.
+img.Image trimBorder(img.Image im) {
+  final k = 500 / math.max(im.width, im.height);
+  if (k >= 1) return _trimSmall(im, im);
+  final small = img.copyResize(
+    im,
+    width: math.max(16, (im.width * k).round()),
+    height: math.max(16, (im.height * k).round()),
+    interpolation: img.Interpolation.average,
+  );
+  return _trimSmall(im, small);
+}
+
+img.Image _trimSmall(img.Image full, img.Image small) {
+  final w = small.width, h = small.height;
+  final g = Float64List(w * h);
+  for (var y = 0; y < h; y++) {
+    for (var x = 0; x < w; x++) {
+      final p = small.getPixel(x, y);
+      g[y * w + x] = 0.299 * p.r + 0.587 * p.g + 0.114 * p.b;
+    }
+  }
+  final rows = List<double>.filled(h, 0), cols = List<double>.filled(w, 0);
+  final x0 = (w * 0.1).floor(), x1 = (w * 0.9).ceil(), y0 = (h * 0.1).floor(), y1 = (h * 0.9).ceil();
+  for (var y = 0; y < h; y++) {
+    var s = 0.0;
+    for (var x = x0; x < x1; x++) {
+      s += g[y * w + x];
+    }
+    rows[y] = s / (x1 - x0);
+  }
+  for (var x = 0; x < w; x++) {
+    var s = 0.0;
+    for (var y = y0; y < y1; y++) {
+      s += g[y * w + x];
+    }
+    cols[x] = s / (y1 - y0);
+  }
+  double median(List<double> v) {
+    final c = [...v]..sort();
+    return c[c.length ~/ 2];
+  }
+
+  final mr = median(rows), mc = median(cols);
+  int fromStart(List<double> v, double m) {
+    final limit = (v.length * 0.05).floor();
+    var i = 0;
+    while (i < limit && v[i] < m * 0.7) {
+      i++;
+    }
+    return i;
+  }
+
+  int fromEnd(List<double> v, double m) {
+    final limit = (v.length * 0.05).floor();
+    var i = 0;
+    while (i < limit && v[v.length - 1 - i] < m * 0.7) {
+      i++;
+    }
+    return i;
+  }
+
+  final t = fromStart(rows, mr), b = fromEnd(rows, mr), l = fromStart(cols, mc), r = fromEnd(cols, mc);
+  if (t + b + l + r == 0) return full;
+  final sx = full.width / w, sy = full.height / h;
+  // One extra pixel row and column on each cut side hides the soft edge.
+  final cl = l == 0 ? 0 : ((l + 1) * sx).round(), ct = t == 0 ? 0 : ((t + 1) * sy).round();
+  final cr = r == 0 ? 0 : ((r + 1) * sx).round(), cb = b == 0 ? 0 : ((b + 1) * sy).round();
+  return img.copyCrop(
+    full,
+    x: cl,
+    y: ct,
+    width: full.width - cl - cr,
+    height: full.height - ct - cb,
+  );
+}
+
 /// 64 bit fingerprint of how the page looks. Two scans of the same page differ in few bits.
 BigInt pageHash(img.Image im) {
   final g = img.grayscale(

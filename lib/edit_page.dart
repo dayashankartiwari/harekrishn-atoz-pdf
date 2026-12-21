@@ -26,6 +26,7 @@ import 'ocr.dart';
 import 'pdf_builder.dart';
 import 'pick_words_page.dart';
 import 'pickers.dart';
+import 'signatures.dart';
 import 'store.dart';
 
 class _Page {
@@ -120,7 +121,11 @@ class EditPage extends StatefulWidget {
     this.startTool = '',
     this.cleanLook = false,
     this.initialName,
+    this.revealScan = false,
   });
+
+  /// Shows a scan line sweeping down the first page, from the photo to the cleaned page.
+  final bool revealScan;
 
   /// Name suggested by the smart scanner for a new document.
   final String? initialName;
@@ -185,6 +190,28 @@ class _EditPageState extends State<EditPage> {
 
   int? _selOverlay;
 
+  // Words of each page, read in the background so tapping Edit text is instant.
+  final Map<String, (int, int, List<TextLineOfWords>)> _linesCache = {};
+  final Set<String> _linesBusy = {};
+  late bool _reveal = widget.revealScan;
+
+  String _linesKey(_Page p) => '${identityHashCode(p)}_${p.revision}';
+
+  Future<void> _prefetchLines() async {
+    for (final p in _pages.take(6)) {
+      final key = _linesKey(p);
+      if (_linesCache.containsKey(key) || !_linesBusy.add(key)) continue;
+      try {
+        _linesCache[key] = await recognizeWordLines(p.shown, _script);
+      } catch (e) {
+        debugPrint('Text prefetch failed: $e');
+      } finally {
+        _linesBusy.remove(key);
+      }
+      if (!mounted) return;
+    }
+  }
+
   // Type on the page: the lines found by OCR are tapped and edited in place.
   bool _textMode = false;
   _Page? _textPage;
@@ -204,6 +231,8 @@ class _EditPageState extends State<EditPage> {
   // Draw a signature straight on the page. Points are fractions of the page size.
   bool _signMode = false;
   final List<List<Offset>> _sigStrokes = [];
+  Color _penColor = Colors.black;
+  double _penFrac = 0.006; // pen width as a fraction of the page width
   bool _busy = false;
   bool _navigating = false;
   bool _deleting = false;
@@ -230,7 +259,11 @@ class _EditPageState extends State<EditPage> {
           widget.initialName ??
           'Scan ${DateTime.now().toString().substring(0, 16)}',
     );
-    loadOcrScript().then((v) => mounted ? setState(() => _script = v) : null);
+    loadOcrScript().then((v) {
+      if (!mounted) return;
+      setState(() => _script = v);
+      _prefetchLines();
+    });
     if (widget.preloaded.isNotEmpty) {
       for (final p in widget.preloaded) {
         final page = _Page(
@@ -276,6 +309,7 @@ class _EditPageState extends State<EditPage> {
           .then(_load)
           .then((_) {
             if (!mounted || _pages.isEmpty) return;
+            _prefetchLines();
             _runStartTool();
           });
     }
@@ -625,7 +659,8 @@ class _EditPageState extends State<EditPage> {
   /// new text is drawn in the same place, size and ink colour. Works on printed text.
   Future<void> _editText() => _guard(() async {
     final p = _cur;
-    final (w, h, lines) = await recognizeWordLines(p.shown, _script);
+    final (w, h, lines) =
+        _linesCache[_linesKey(p)] ?? await recognizeWordLines(p.shown, _script);
     if (lines.isEmpty) {
       _msg(t('noLines'));
       return;
@@ -810,7 +845,7 @@ class _EditPageState extends State<EditPage> {
       ),
     ),
     child: CustomPaint(
-      painter: _StrokesPainter(_sigStrokes, w, h),
+      painter: _StrokesPainter(_sigStrokes, w, h, _penColor, _penFrac),
       size: Size(w, h),
     ),
   );
@@ -842,20 +877,19 @@ class _EditPageState extends State<EditPage> {
     final rec = ui.PictureRecorder();
     final canvas = ui.Canvas(rec);
     final pen = Paint()
-      ..color = Colors.black
+      ..color = _penColor
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 5
+      ..strokeWidth = _penFrac * pw
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
     for (final st in strokes) {
-      final path = Path()
-        ..moveTo((st.first.dx - l) * pw, (st.first.dy - tp) * pw * p.aspect);
-      for (final o in st.skip(1)) {
-        path.lineTo((o.dx - l) * pw, (o.dy - tp) * pw * p.aspect);
-      }
-      canvas.drawPath(path, pen);
+      canvas.drawPath(
+        _smoothPath(st, (o) => Offset((o.dx - l) * pw, (o.dy - tp) * pw * p.aspect)),
+        pen,
+      );
     }
     final png = await _pngOf(rec.endRecording(), wpx, hpx);
+    SignatureLibrary.save(png);
     _pushUndo();
     p.overlays.add(PageOverlay(png, l, tp, r - l, hpx / wpx));
     _selOverlay = p.overlays.length - 1;
@@ -863,6 +897,170 @@ class _EditPageState extends State<EditPage> {
     p.revision++;
     setState(() {});
   });
+
+  static const _penColors = [
+    Colors.black,
+    Color(0xFF1B2A6B),
+    Color(0xFF1E6FD9),
+    Color(0xFFD32F2F),
+  ];
+
+  /// Puts a saved or imported signature picture on the page, low on the right, ready to move.
+  Future<void> _placeSignature(Uint8List png) async {
+    final im = await decodeImageFromList(png);
+    final aspect = im.height / im.width;
+    im.dispose();
+    final p = _cur;
+    const fw = 0.36;
+    final fy = (0.82 - fw * aspect * p.aspect).clamp(0.02, 0.9);
+    _pushUndo();
+    p.overlays.add(PageOverlay(png, 0.58, fy, fw, aspect));
+    _selOverlay = p.overlays.length - 1;
+    p.revision++;
+    setState(() {
+      _signMode = false;
+      _sigStrokes.clear();
+    });
+  }
+
+  Future<void> _pickSavedSignature() async {
+    final files = await SignatureLibrary.list();
+    if (!mounted) return;
+    if (files.isEmpty) {
+      _msg(t('sigNone'));
+      return;
+    }
+    final picked = await showModalBottomSheet<File>(
+      context: context,
+      backgroundColor: _surface,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => GridView.count(
+          crossAxisCount: 2,
+          padding: const EdgeInsets.all(14),
+          mainAxisSpacing: 10,
+          crossAxisSpacing: 10,
+          childAspectRatio: 2,
+          children: [
+            for (final f in files)
+              GestureDetector(
+                onTap: () => Navigator.pop(ctx, f),
+                onLongPress: () async {
+                  await SignatureLibrary.delete(f);
+                  files.remove(f);
+                  setSheet(() {});
+                  if (files.isEmpty && ctx.mounted) Navigator.pop(ctx);
+                },
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  padding: const EdgeInsets.all(6),
+                  child: Image.file(f, fit: BoxFit.contain),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    await _guard(() async => _placeSignature(await picked.readAsBytes()));
+  }
+
+  Future<void> _signatureFromPhoto() async {
+    final x = await ImagePicker().pickImage(source: ImageSource.gallery);
+    if (x == null || !mounted) return;
+    await _guard(() async {
+      final png = await signatureFromPhoto(
+        await x.readAsBytes(),
+        _penColor.toARGB32() & 0xFFFFFF,
+      );
+      if (png == null) {
+        _msg(t('sigNoInk'));
+        return;
+      }
+      await SignatureLibrary.save(png);
+      await _placeSignature(png);
+    });
+  }
+
+  /// Pen colour and thickness, saved signatures and a signature from a photo. Sits at the top of
+  /// the page because signatures are usually drawn low on it.
+  Widget _signPanel() => Positioned(
+    left: 8,
+    right: 8,
+    top: 4,
+    child: Material(
+      color: _surface,
+      borderRadius: BorderRadius.circular(14),
+      elevation: 6,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 6, 8, 6),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                for (final c in _penColors)
+                  GestureDetector(
+                    onTap: () => setState(() => _penColor = c),
+                    child: Container(
+                      width: 26,
+                      height: 26,
+                      margin: const EdgeInsets.only(right: 8),
+                      decoration: BoxDecoration(
+                        color: c,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: _penColor == c ? _accent : Colors.white38,
+                          width: _penColor == c ? 2.5 : 1,
+                        ),
+                      ),
+                    ),
+                  ),
+                Expanded(
+                  child: Slider(
+                    value: _penFrac,
+                    min: 0.003,
+                    max: 0.014,
+                    activeColor: _accent,
+                    onChanged: (v) => setState(() => _penFrac = v),
+                  ),
+                ),
+              ],
+            ),
+            Row(
+              children: [
+                IconButton(
+                  tooltip: t('sigSaved'),
+                  onPressed: _pickSavedSignature,
+                  icon: const Icon(Icons.history_edu_rounded, color: _fg),
+                ),
+                IconButton(
+                  tooltip: t('sigPhoto'),
+                  onPressed: _signatureFromPhoto,
+                  icon: const Icon(Icons.add_photo_alternate_rounded, color: _fg),
+                ),
+                const Spacer(),
+                TextButton(
+                  onPressed: () => setState(_sigStrokes.clear),
+                  child: Text(t('clear')),
+                ),
+                TextButton(
+                  onPressed: () => setState(() {
+                    _signMode = false;
+                    _sigStrokes.clear();
+                  }),
+                  child: Text(t('cancel')),
+                ),
+                FilledButton(onPressed: _finishSign, child: Text(t('add'))),
+              ],
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 
   /// Size, colour, bold, serif and alignment of the line being typed. Sits at the top of the page
   /// when the line is in the lower half, so it never covers the line.
@@ -2078,6 +2276,62 @@ class _EditPageState extends State<EditPage> {
                             gaplessPlayback: true,
                           ),
                         ),
+                        if (_reveal &&
+                            !reduceMotion &&
+                            _sel == widget.initialIndex &&
+                            p.filter != PageFilter.original)
+                          Positioned.fill(
+                            child: IgnorePointer(
+                              child: TweenAnimationBuilder<double>(
+                                tween: Tween(begin: 0, end: 1),
+                                duration: const Duration(milliseconds: 1800),
+                                curve: Curves.easeInOut,
+                                onEnd: () {
+                                  if (mounted) setState(() => _reveal = false);
+                                },
+                                builder: (_, v, _) => Stack(
+                                  children: [
+                                    // The photo as scanned stays below the line, the clean page is above it.
+                                    Positioned.fill(
+                                      child: ClipRect(
+                                        child: Align(
+                                          alignment: Alignment.bottomCenter,
+                                          heightFactor: 1 - v,
+                                          child: SizedBox(
+                                            width: w,
+                                            height: h,
+                                            child: Image.memory(
+                                              p.prev,
+                                              fit: BoxFit.fill,
+                                              gaplessPlayback: true,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    Positioned(
+                                      left: 0,
+                                      right: 0,
+                                      top: v * h - 1.5,
+                                      height: 3,
+                                      child: DecoratedBox(
+                                        decoration: BoxDecoration(
+                                          color: _accent,
+                                          boxShadow: [
+                                            BoxShadow(
+                                              color: _accent.withValues(alpha: 0.7),
+                                              blurRadius: 10,
+                                              spreadRadius: 1,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
                         if (!_comparingOriginal)
                           for (var i = 0; i < p.overlays.length; i++)
                             Positioned(
@@ -2202,21 +2456,7 @@ class _EditPageState extends State<EditPage> {
               child: Text(t('apply')),
             ),
           ]),
-        if (_signMode)
-          _modeBar(t('drawSignature'), [
-            TextButton(
-              onPressed: () => setState(_sigStrokes.clear),
-              child: Text(t('clear')),
-            ),
-            TextButton(
-              onPressed: () => setState(() {
-                _signMode = false;
-                _sigStrokes.clear();
-              }),
-              child: Text(t('cancel')),
-            ),
-            FilledButton(onPressed: _finishSign, child: Text(t('add'))),
-          ]),
+        if (_signMode) _signPanel(),
       ],
     );
   }
@@ -3060,27 +3300,45 @@ class _AddTextDialogState extends State<_AddTextDialog> {
   }
 }
 
+/// A smooth line through the points: each point is a control point and the line passes through
+/// the middle of each pair, so a shaky finger stroke comes out as a clean curve.
+Path _smoothPath(List<Offset> pts, Offset Function(Offset) at) {
+  final path = Path();
+  final first = at(pts.first);
+  path.moveTo(first.dx, first.dy);
+  if (pts.length == 2) {
+    final l = at(pts.last);
+    path.lineTo(l.dx, l.dy);
+    return path;
+  }
+  for (var i = 1; i < pts.length - 1; i++) {
+    final c = at(pts[i]), n = at(pts[i + 1]);
+    path.quadraticBezierTo(c.dx, c.dy, (c.dx + n.dx) / 2, (c.dy + n.dy) / 2);
+  }
+  final l = at(pts.last);
+  path.lineTo(l.dx, l.dy);
+  return path;
+}
+
 class _StrokesPainter extends CustomPainter {
-  _StrokesPainter(this.strokes, this.w, this.h);
+  _StrokesPainter(this.strokes, this.w, this.h, this.color, this.frac);
 
   final List<List<Offset>> strokes;
   final double w, h;
+  final Color color;
+  final double frac;
 
   @override
   void paint(Canvas canvas, Size size) {
     final pen = Paint()
-      ..color = Colors.black
+      ..color = color
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.6
+      ..strokeWidth = frac * w
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
     for (final st in strokes) {
       if (st.length < 2) continue;
-      final path = Path()..moveTo(st.first.dx * w, st.first.dy * h);
-      for (final o in st.skip(1)) {
-        path.lineTo(o.dx * w, o.dy * h);
-      }
-      canvas.drawPath(path, pen);
+      canvas.drawPath(_smoothPath(st, (o) => Offset(o.dx * w, o.dy * h)), pen);
     }
   }
 

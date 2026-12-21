@@ -439,6 +439,7 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
             folder: widget.folder,
             cleanLook: false,
             initialName: suggested,
+            revealScan: smartDone.isNotEmpty,
             filtersLanding: true,
             returnToCropOnBack: !widget.skipCrop,
             proceedToReviewOnDone: prepared.length > 1 || widget.openReview,

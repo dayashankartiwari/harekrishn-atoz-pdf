@@ -41,6 +41,7 @@ const duplicateBits = 5;
   if (a.$2 && kind != DocKind.idCard) im = removeFingers(im);
   final skew = skewAngle(im);
   if (skew != 0) im = rotateSmall(im, skew);
+  if (kind == DocKind.page || kind == DocKind.receipt) im = trimBorder(im);
   final hash = pageHash(im);
   return (img.encodeJpg(im, quality: 95), skew == 0 ? 0 : 1, kind, blurry, hash);
 }
