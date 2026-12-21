@@ -55,8 +55,8 @@ String t(String key) {
 // One line per text, languages in the order of _order, separated by |
 const _s = <String, String>{
   'photos_a': 'Gallery|गैलरी|गॅलरी|ગેલેરી|গ্যালারি|கேலரி|గ్యాలరీ|Galería|Galerie|Galerie|Galeria|المعرض|Galeri|Галерея|相册|ギャラリー',
-  'fromGallery_a': 'From Gallery|गैलरी से|गॅलरीतून|ગેલેરીમાંથી|গ্যালারি থেকে|கேலரியிலிருந்து|గ్యాలరీ నుండి|Desde la galería|Depuis la galerie|Aus der Galerie|Da galeria|من المعرض|Dari galeri|Из галереи|从相册|ギャラリーから',
-  'readGallery_a': 'Read from Gallery|गैलरी से पढ़ें|गॅलरीतून वाचा|ગેલેરીમાંથી વાંચો|গ্যালারি থেকে পড়ুন|கேலரியிலிருந்து படி|గ్యాలరీ నుండి చదవండి|Leer desde la galería|Lire depuis la galerie|Aus Galerie lesen|Ler da galeria|القراءة من المعرض|Baca dari galeri|Считать из галереи|从相册读取|ギャラリーから読み取り',
+  'fromGallery_a': 'Gallery|गैलरी|गॅलरी|ગેલેરી|গ্যালারি|கேலரி|గ్యాలరీ|Galería|Galerie|Galerie|Galeria|المعرض|Galeri|Галерея|相册|ギャラリー',
+  'readGallery_a': 'Gallery|गैलरी|गॅलरी|ગેલેરી|গ্যালারি|கேலரி|గ్యాలరీ|Galería|Galerie|Galerie|Galeria|المعرض|Galeri|Галерея|相册|ギャラリー',
   'toolSubImportPhotos_a': 'Turn gallery images into a PDF.|गैलरी चित्रों को PDF बनाएँ।|गॅलरीतील चित्रे PDF बनवा.|ગેલેરીના ફોટા PDF બનાવો.|গ্যালারির ছবি PDF করুন।|கேலரி படங்களை PDF ஆக்கு.|గ్యాలరీ చిత్రాలను PDF చేయండి.|Convierte fotos en PDF.|Convertissez vos photos en PDF.|Galeriebilder in PDF umwandeln.|Transforme fotos em PDF.|حوّل صور المعرض إلى PDF.|Ubah foto galeri menjadi PDF.|Превратите фото в PDF.|将相册图片转为 PDF。|ギャラリー画像をPDFに。',
   'home': 'Home|होम|मुख्यपृष्ठ|હોમ|হোম|முகப்பு|హోమ్|Inicio|Accueil|Start|Início|الرئيسية|Beranda|Главная|首页|ホーム',
   'myFiles': 'My Files|मेरी फ़ाइलें|माझ्या फाइल्स|મારી ફાઇલો|আমার ফাইল|என் கோப்புகள்|నా ఫైళ్లు|Mis archivos|Mes fichiers|Meine Dateien|Meus arquivos|ملفاتي|File Saya|Мои файлы|我的文件|マイファイル',
@@ -149,7 +149,7 @@ const _s = <String, String>{
   'textLanguage': 'Text language|पाठ की भाषा|मजकुराची भाषा|લખાણની ભાષા|লেখার ভাষা|உரை மொழி|వచన భాష|Idioma del texto|Langue du texte|Textsprache|Idioma do texto|لغة النص|Bahasa teks|Язык текста|文字语言|文字の言語',
   'addPages': 'Add pages|पृष्ठ जोड़ें|पाने जोडा|પાનાં ઉમેરો|পৃষ্ঠা যোগ করুন|பக்கங்களைச் சேர்|పేజీలు జోడించు|Añadir páginas|Ajouter des pages|Seiten hinzufügen|Adicionar páginas|إضافة صفحات|Tambah halaman|Добавить страницы|添加页面|ページを追加',
   'scanCamera': "Scan with camera|कैमरे से स्कैन करें|कॅमेऱ्याने स्कॅन करा|કેમેરાથી સ્કેન કરો|ক্যামেরায় স্ক্যান করুন|கேமராவால் ஸ்கேன் செய்|కెమెరాతో స్కాన్ చేయండి|Escanear con la cámara|Numériser avec l'appareil photo|Mit Kamera scannen|Digitalizar com a câmera|مسح بالكاميرا|Pindai dengan kamera|Сканировать камерой|用相机扫描|カメラでスキャン",
-  'fromGallery': 'From Photos|फ़ोटो से|फोटोतून|ફોટામાંથી|ছবি থেকে|புகைப்படங்களிலிருந்து|ఫోటోల నుండి|Desde Fotos|Depuis Photos|Aus Fotos|De Fotos|من الصور|Dari Foto|Из Фото|从照片|写真から',
+  'fromGallery': 'Photos|फ़ोटो|फोटो|ફોટા|ছবি|புகைப்படங்கள்|ఫోటోలు|Fotos|Photos|Fotos|Fotos|الصور|Foto|Фото|照片|写真',
   'fromDrive': 'From Drive / Files|ड्राइव / फ़ाइलों से|ड्राइव्ह / फाइल्समधून|ડ્રાઇવ / ફાઇલોમાંથી|ড্রাইভ / ফাইল থেকে|டிரைவ் / கோப்புகளிலிருந்து|డ్రైవ్ / ఫైళ్ల నుండి|Desde Drive / Archivos|Depuis Drive / Fichiers|Aus Drive / Dateien|Do Drive / Arquivos|من Drive / الملفات|Dari Drive / File|Из Drive / файлов|从云端硬盘 / 文件|ドライブ / ファイルから',
   'noPages': 'No pages|कोई पृष्ठ नहीं|पाने नाहीत|કોઈ પાનાં નથી|কোনো পৃষ্ঠা নেই|பக்கங்கள் இல்லை|పేజీలు లేవు|Sin páginas|Aucune page|Keine Seiten|Sem páginas|لا صفحات|Tidak ada halaman|Нет страниц|没有页面|ページなし',
   'maskFields': 'Mask these fields|ये फ़ील्ड मास्क करें|हे फील्ड मास्क करा|આ ફીલ્ડ માસ્ક કરો|এই ফিল্ডগুলো মাস্ক করুন|இந்தப் புலங்களை மாஸ்க் செய்|ఈ ఫీల్డ్‌లను మాస్క్ చేయండి|Enmascarar estos campos|Masquer ces champs|Diese Felder maskieren|Mascarar estes campos|تعتيم هذه الحقول|Masker kolom ini|Скрыть эти поля|遮盖这些字段|これらの項目をマスク',
@@ -186,7 +186,7 @@ const _s = <String, String>{
   'copy': 'Copy|कॉपी|कॉपी|કૉપી|কপি|நகலெடு|కాపీ|Copiar|Copier|Kopieren|Copiar|نسخ|Salin|Копировать|复制|コピー',
   'openLink': 'Open link|लिंक खोलें|लिंक उघडा|લિંક ખોલો|লিংক খুলুন|இணைப்பைத் திற|లింక్ తెరవండి|Abrir enlace|Ouvrir le lien|Link öffnen|Abrir link|فتح الرابط|Buka tautan|Открыть ссылку|打开链接|リンクを開く',
   'torch': 'Torch|टॉर्च|टॉर्च|ટોર્ચ|টর্চ|டார்ச்|టార్చ్|Linterna|Lampe torche|Taschenlampe|Lanterna|المصباح|Senter|Фонарик|手电筒|ライト',
-  'readGallery': 'Read from Photos|फ़ोटो से पढ़ें|फोटोतून वाचा|ફોટામાંથી વાંચો|ছবি থেকে পড়ুন|புகைப்படங்களிலிருந்து படி|ఫోటోల నుండి చదవండి|Leer desde Fotos|Lire depuis Photos|Aus Fotos lesen|Ler de Fotos|القراءة من الصور|Baca dari Foto|Считать из Фото|从照片读取|写真から読み取り',
+  'readGallery': 'Photos|फ़ोटो|फोटो|ફોટા|ছবি|புகைப்படங்கள்|ఫోటోలు|Fotos|Photos|Fotos|Fotos|الصور|Foto|Фото|照片|写真',
   'undo': 'Undo|पूर्ववत|पूर्ववत करा|પૂર્વવત્|পূর্বাবস্থায়|செயல்தவிர்|రద్దు చేయి|Deshacer|Annuler|Rückgängig|Desfazer|تراجع|Urungkan|Отменить|撤销|元に戻す',
   'read': 'Read|पढ़ें|वाचा|વાંચો|পড়ুন|படி|చదవండి|Leer|Lire|Lesen|Ler|قراءة|Baca|Считать|识别|読み取り',
   'write': 'Write|लिखें|लिहा|લખો|লিখুন|எழுது|రాయండి|Escribir|Écrire|Schreiben|Escrever|اكتب|Tulis|Писать|书写|書く',
