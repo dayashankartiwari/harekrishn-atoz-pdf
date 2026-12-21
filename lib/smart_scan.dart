@@ -146,19 +146,84 @@ img.Image rotateSmall(img.Image im, double degrees) {
   return (rs[rs.length ~/ 2], gs[gs.length ~/ 2], bs[bs.length ~/ 2]);
 }
 
-/// Removes soft shadows and creases (crumpled paper): each pixel is divided by the local paper
-/// brightness, found by blurring a small copy of the page, so uneven light becomes even.
+/// Slides a window of +-[r] pixels along rows then columns and keeps the brightest value.
+/// Thin ink strokes are narrower than the window, so they vanish and only the paper is left.
+Uint8List _maxWindow(Uint8List src, int w, int h, int r) {
+  final tmp = Uint8List(src.length), out = Uint8List(src.length);
+  for (var y = 0; y < h; y++) {
+    for (var x = 0; x < w; x++) {
+      final x0 = math.max(0, x - r), x1 = math.min(w - 1, x + r);
+      for (var c = 0; c < 3; c++) {
+        var m = 0;
+        for (var i = x0; i <= x1; i++) {
+          final v = src[(y * w + i) * 3 + c];
+          if (v > m) m = v;
+        }
+        tmp[(y * w + x) * 3 + c] = m;
+      }
+    }
+  }
+  for (var y = 0; y < h; y++) {
+    final y0 = math.max(0, y - r), y1 = math.min(h - 1, y + r);
+    for (var x = 0; x < w; x++) {
+      for (var c = 0; c < 3; c++) {
+        var m = 0;
+        for (var j = y0; j <= y1; j++) {
+          final v = tmp[(j * w + x) * 3 + c];
+          if (v > m) m = v;
+        }
+        out[(y * w + x) * 3 + c] = m;
+      }
+    }
+  }
+  return out;
+}
+
+/// Brightness curve. [r] is how bright a pixel is compared with the paper beside it (0..1).
+/// Above 0.92 the pixel becomes paper white, which wipes out creases and soft shadows. Below 0.62
+/// it is kept, so ink stays dark. In between it fades smoothly. Returns the new brightness.
+double _paperCurve(double r) {
+  if (r >= 0.92) return 1;
+  if (r <= 0.62) return r;
+  final t = (r - 0.62) / 0.30;
+  return r + (1 - r) * (t * t * (3 - 2 * t));
+}
+
+/// Gain to multiply a pixel by, indexed by its brightness ratio times 255.
+final Float32List _gainLut = () {
+  final lut = Float32List(256);
+  for (var i = 0; i < 256; i++) {
+    final r = i / 255;
+    lut[i] = r < 0.01 ? 1 : _paperCurve(r) / r;
+  }
+  return lut;
+}();
+
+/// Removes shadows, creases and wrinkles from a photographed page. The paper colour under each
+/// pixel is found on a small copy (brightest value nearby, so ink does not count). Every pixel is
+/// divided by it and the paper is pushed to white while ink and colour are kept.
 img.Image flattenShading(img.Image im) {
   final w = im.width, h = im.height;
-  final sw = math.max(8, w ~/ 12), sh = math.max(8, h ~/ 12);
+  final k = math.max(w, h) / 420.0;
+  final sw = math.max(8, (w / k).round()), sh = math.max(8, (h / k).round());
+  final rgb = im.numChannels == 3 ? im : im.convert(numChannels: 3);
+  final small = img.copyResize(
+    rgb,
+    width: sw,
+    height: sh,
+    interpolation: img.Interpolation.average,
+  );
+  final paper = _maxWindow(small.getBytes(order: img.ChannelOrder.rgb), sw, sh, 6);
+  // Paper brightness of the whole page, per channel. A big block of colour (a logo) is never
+  // treated as paper: the paper colour beside a pixel may not be darker than 60 percent of this.
+  final floor = List<int>.filled(3, 40);
+  for (var c = 0; c < 3; c++) {
+    final v = <int>[for (var i = c; i < paper.length; i += 3) paper[i]]..sort();
+    floor[c] = math.max(40, (v[(v.length * 0.92).floor()] * 0.6).round());
+  }
   final bg = img.gaussianBlur(
-    img.copyResize(
-      im,
-      width: sw,
-      height: sh,
-      interpolation: img.Interpolation.average,
-    ),
-    radius: 3,
+    img.Image.fromBytes(width: sw, height: sh, bytes: paper.buffer, numChannels: 3),
+    radius: 4,
   );
   final big = img.copyResize(
     bg,
@@ -166,13 +231,24 @@ img.Image flattenShading(img.Image im) {
     height: h,
     interpolation: img.Interpolation.linear,
   );
-  final a = im.getBytes(order: img.ChannelOrder.rgb);
+  final a = rgb.getBytes(order: img.ChannelOrder.rgb);
   final b = big.numChannels == 3
       ? big.getBytes(order: img.ChannelOrder.rgb)
       : big.convert(numChannels: 3).getBytes(order: img.ChannelOrder.rgb);
-  for (var k = 0; k < a.length; k++) {
-    final d = math.max(b[k], 40);
-    a[k] = (a[k] * 235 / d).round().clamp(0, 255);
+  for (var i = 0; i + 2 < a.length; i += 3) {
+    var rr = a[i] / math.max(b[i], floor[0]);
+    var rg = a[i + 1] / math.max(b[i + 1], floor[1]);
+    var rb = a[i + 2] / math.max(b[i + 2], floor[2]);
+    final l = (0.299 * rr + 0.587 * rg + 0.114 * rb).clamp(0.0, 1.0);
+    // Light pixels lose their colour cast, so paper comes out white and not tinted.
+    final grey = ((l - 0.75) / 0.2).clamp(0.0, 1.0);
+    rr += (l - rr) * grey;
+    rg += (l - rg) * grey;
+    rb += (l - rb) * grey;
+    final gain = _gainLut[(l * 255).round()];
+    a[i] = (rr * gain * 255).round().clamp(0, 255);
+    a[i + 1] = (rg * gain * 255).round().clamp(0, 255);
+    a[i + 2] = (rb * gain * 255).round().clamp(0, 255);
   }
   return img.Image.fromBytes(
     width: w,

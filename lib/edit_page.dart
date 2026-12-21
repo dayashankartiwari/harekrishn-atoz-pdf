@@ -192,6 +192,12 @@ class _EditPageState extends State<EditPage> {
   int _linesW = 1, _linesH = 1;
   int? _lineEditing;
   final Map<int, String> _lineEdits = {};
+  // Look of the typed text: size (1 = size of the old line), colour (null = colour of the old
+  // text), bold, serif and alignment (0 left, 1 centre, 2 right).
+  double _tSize = 1.0;
+  Color? _tColor;
+  bool _tBold = false, _tSerif = false;
+  int _tAlign = 0;
   final TextEditingController _inlineCtrl = TextEditingController();
   final FocusNode _inlineFocus = FocusNode();
 
@@ -608,6 +614,13 @@ class _EditPageState extends State<EditPage> {
     }
   }
 
+  TextStyle _lineStyle(double fontSize, Color color) => TextStyle(
+    fontSize: fontSize,
+    color: color,
+    fontWeight: _tBold ? FontWeight.w700 : FontWeight.w400,
+    fontFamily: _script == OcrScript.latin ? (_tSerif ? 'LibSerif' : 'LibSans') : null,
+  );
+
   /// Changes a line of text on the page: the old line is covered with the paper colour and the
   /// new text is drawn in the same place, size and ink colour. Works on printed text.
   Future<void> _editText() => _guard(() async {
@@ -628,6 +641,11 @@ class _EditPageState extends State<EditPage> {
       _lineEditing = null;
       _lineEdits.clear();
       _selOverlay = null;
+      _tSize = 1.0;
+      _tColor = null;
+      _tBold = false;
+      _tSerif = false;
+      _tAlign = 0;
     });
     _msg(t('tapLine'));
   });
@@ -661,30 +679,30 @@ class _EditPageState extends State<EditPage> {
         ch / cw,
       ),
     );
-    final fontSize = box.height * 0.8;
+    final fontSize = box.height * 0.8 * _tSize;
     final tp = TextPainter(
       text: TextSpan(
         text: replacement,
-        style: TextStyle(
-          fontSize: fontSize,
-          color: Color.fromARGB(255, ink[0], ink[1], ink[2]),
+        style: _lineStyle(
+          fontSize,
+          _tColor ?? Color.fromARGB(255, ink[0], ink[1], ink[2]),
         ),
       ),
       textDirection: TextDirection.ltr,
     )..layout();
-    final tw = tp.width.ceil(), th = (box.height).ceil();
+    final tw = math.max(1, tp.width.ceil()), th = math.max(1, math.max(box.height, tp.height).ceil());
     final rec = ui.PictureRecorder();
     tp.paint(ui.Canvas(rec), Offset(0, (th - tp.height) / 2));
-    final png = await _pngOf(
-      rec.endRecording(),
-      tw < 1 ? 1 : tw,
-      th < 1 ? 1 : th,
-    );
-    final maxW = (w - box.left).clamp(10.0, w.toDouble());
+    final png = await _pngOf(rec.endRecording(), tw, th);
+    final left = switch (_tAlign) {
+      1 => box.left + (box.width - tw) / 2,
+      2 => box.right - tw,
+      _ => box.left,
+    }.clamp(0.0, w - 10.0);
+    final top = box.top - (th - box.height) / 2;
+    final maxW = w - left;
     final fw = (tw > maxW ? maxW : tw.toDouble()) / w;
-    p.overlays.add(
-      PageOverlay(png, box.left / w, box.top / h, fw, th / (tw < 1 ? 1 : tw)),
-    );
+    p.overlays.add(PageOverlay(png, left / w, math.max(0.0, top) / h, fw, th / tw));
     p.revision++;
     setState(() {});
   });
@@ -745,9 +763,14 @@ class _EditPageState extends State<EditPage> {
               controller: _inlineCtrl,
               focusNode: _inlineFocus,
               autofocus: true,
-              style: TextStyle(
-                fontSize: (r.height * 0.8).clamp(10.0, 40.0),
-                color: Colors.black,
+              textAlign: switch (_tAlign) {
+                1 => TextAlign.center,
+                2 => TextAlign.right,
+                _ => TextAlign.left,
+              },
+              style: _lineStyle(
+                (r.height * 0.8 * _tSize).clamp(10.0, 60.0),
+                _tColor ?? Colors.black,
               ),
               decoration: InputDecoration(
                 isDense: true,
@@ -840,6 +863,113 @@ class _EditPageState extends State<EditPage> {
     p.revision++;
     setState(() {});
   });
+
+  /// Size, colour, bold, serif and alignment of the line being typed. Sits at the top of the page
+  /// when the line is in the lower half, so it never covers the line.
+  Widget _textPanel(int line) {
+    final box = _lines[line].words.map((x) => x.box).reduce((a, b) => a.union(b));
+    final lowerHalf = (((box.top + box.bottom) / 2) / _linesH) > 0.5;
+    const dots = [
+      Color(0xFF111111),
+      Color(0xFF1B2A6B),
+      Color(0xFF1E6FD9),
+      Color(0xFFD32F2F),
+      Color(0xFF2E7D32),
+      Color(0xFF616161),
+    ];
+    Widget dot(Color? c) => GestureDetector(
+      onTap: () => setState(() => _tColor = c),
+      child: Container(
+        width: 26,
+        height: 26,
+        margin: const EdgeInsets.only(right: 8),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: c ?? _surface,
+          shape: BoxShape.circle,
+          border: Border.all(
+            color: _tColor == c ? _accent : Colors.white38,
+            width: _tColor == c ? 2.5 : 1,
+          ),
+        ),
+        child: c == null
+            ? const Text('A', style: TextStyle(color: _fg, fontSize: 12, fontWeight: FontWeight.w700))
+            : null,
+      ),
+    );
+    Widget align(int v, IconData icon) => IconButton(
+      visualDensity: VisualDensity.compact,
+      onPressed: () => setState(() => _tAlign = v),
+      icon: Icon(icon, size: 20, color: _tAlign == v ? _accent : _fg),
+    );
+    return Positioned(
+      left: 8,
+      right: 8,
+      top: lowerHalf ? 4 : null,
+      bottom: lowerHalf ? null : 4,
+      child: Material(
+        color: _surface,
+        borderRadius: BorderRadius.circular(14),
+        elevation: 6,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Text(t('textSize'), style: const TextStyle(color: _fg, fontSize: 12.5)),
+                  Expanded(
+                    child: Slider(
+                      value: _tSize,
+                      min: 0.6,
+                      max: 2.0,
+                      activeColor: _accent,
+                      onChanged: (v) => setState(() => _tSize = v),
+                    ),
+                  ),
+                  FilledButton(
+                    onPressed: () {
+                      final e = _lineEditing;
+                      if (e == null) return;
+                      setState(() => _lineEditing = null);
+                      _applyLineEdit(e, _inlineCtrl.text);
+                    },
+                    child: Text(t('apply')),
+                  ),
+                ],
+              ),
+              Row(
+                children: [
+                  dot(null),
+                  for (final c in dots) dot(c),
+                ],
+              ),
+              Row(
+                children: [
+                  FilterChip(
+                    label: Text(t('textBold')),
+                    selected: _tBold,
+                    onSelected: (v) => setState(() => _tBold = v),
+                  ),
+                  const SizedBox(width: 8),
+                  FilterChip(
+                    label: Text(t('textSerif')),
+                    selected: _tSerif,
+                    onSelected: (v) => setState(() => _tSerif = v),
+                  ),
+                  const Spacer(),
+                  align(0, Icons.format_align_left_rounded),
+                  align(1, Icons.format_align_center_rounded),
+                  align(2, Icons.format_align_right_rounded),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _modeBar(String hint, List<Widget> actions) => Positioned(
     left: 12,
@@ -2060,7 +2190,9 @@ class _EditPageState extends State<EditPage> {
     return Stack(
       children: [
         Positioned.fill(child: page),
-        if (_textMode && identical(_textPage, p))
+        if (_textMode && identical(_textPage, p) && _lineEditing != null)
+          _textPanel(_lineEditing!),
+        if (_textMode && identical(_textPage, p) && _lineEditing == null)
           _modeBar(t('tapLine'), [
             FilledButton(
               onPressed: () => setState(() {
