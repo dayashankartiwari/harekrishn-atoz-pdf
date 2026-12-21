@@ -665,6 +665,18 @@ class Store {
     ];
   }
 
+  /// Stores text read in the background. Skips a document that got text or was removed meanwhile.
+  static Future<void> saveIndexedText(ScanDoc d, List<OcrPage> pages) async {
+    final meta = File('${d.dir.path}/meta.json');
+    if (!meta.existsSync()) return;
+    final m = jsonDecode(await meta.readAsString()) as Map<String, dynamic>;
+    final ocrFile = File('${d.dir.path}/ocr.json');
+    if ((m['text'] as String).trim().isNotEmpty || ocrFile.existsSync()) return;
+    await ocrFile.writeAsString(jsonEncode([for (final o in pages) o.toJson()]));
+    m['text'] = pages.map((p) => p.text).join('\n\n');
+    await meta.writeAsString(jsonEncode(m));
+  }
+
   static Future<void> delete(ScanDoc d) async {
     await d.dir.delete(recursive: true);
     revision.value++;

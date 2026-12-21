@@ -343,7 +343,7 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
         if (freshLook.value) {
           // Smart scan: crop at full size, remove fingers, straighten, turn upright, inspect.
           var full = _rawImages[i] ?? await File(_paths[i]!).readAsBytes();
-          full = await normalizeImage(full);
+          full = await normalizeForSmart(full);
           if (_turns[i] % 4 != 0) full = await rotateTurns(full, _turns[i] % 4);
           if (q != null && !q.isFull) full = await cropToQuad(full, q);
           final (done, info) = await smartPrepare(full);

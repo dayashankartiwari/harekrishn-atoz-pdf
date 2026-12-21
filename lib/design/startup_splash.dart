@@ -8,6 +8,7 @@ import '../main.dart' show HarekrishnApp;
 import '../onboarding.dart'
     show appTheme, freshLook, langKey, lookKey, themeKey;
 import '../pdf_builder.dart' show loadPdfDefaults;
+import '../search_index.dart';
 import '../store.dart';
 import 'printer_splash.dart';
 import 'tokens.dart';
@@ -57,6 +58,8 @@ class _StartupHostState extends State<StartupHost> {
         if (!isTestEnv && !reduceMotion)
           Future<void>.delayed(const Duration(milliseconds: 3000)),
       ]);
+
+      SearchIndex.start();
 
       final savedLang = prefs.getString(langKey);
       if (savedLang != null && langs.containsKey(savedLang)) {

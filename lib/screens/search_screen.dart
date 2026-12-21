@@ -7,6 +7,7 @@ import '../design/empty_state.dart';
 import '../design/glass_surface.dart';
 import '../design/tokens.dart';
 import '../l10n.dart';
+import '../search_index.dart';
 import '../store.dart';
 import '../tools/tool_icon.dart';
 import '../tools/tool_registry.dart';
@@ -38,7 +39,19 @@ class _SearchScreenState extends State<SearchScreen> {
   List<({ScanDoc doc, String excerpt, int pageIndex})> _docHits = [];
 
   @override
+  void initState() {
+    super.initState();
+    SearchIndex.progress.addListener(_onIndexProgress);
+  }
+
+  // A document just got its text read: show it in the results of the current search.
+  void _onIndexProgress() {
+    if (mounted && _query.isNotEmpty) _runSearch(_query);
+  }
+
+  @override
   void dispose() {
+    SearchIndex.progress.removeListener(_onIndexProgress);
     _debounce?.cancel();
     _ctrl.dispose();
     super.dispose();
@@ -71,32 +84,36 @@ class _SearchScreenState extends State<SearchScreen> {
     }).toList();
 
     // Store.all() already excludes Safe; also skip locked docs so nothing private leaks.
+    // Every word typed must be in the name or the text, in any order.
+    final words = lower.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
     final docs = <({ScanDoc doc, String excerpt, int pageIndex})>[];
     for (final d in Store.all()) {
       if (d.locked) continue;
-      final nameMatch = d.name.toLowerCase().contains(lower);
+      final nameLower = d.name.toLowerCase();
       final textLower = d.text.toLowerCase();
-      final idx = textLower.indexOf(lower);
-      if (!nameMatch && idx < 0) continue;
+      final nameMatch = words.every(nameLower.contains);
+      final textMatch = words.every(textLower.contains);
+      if (!nameMatch && !textMatch) continue;
 
       var excerpt = '';
       var pageIndex = 0;
-      if (idx >= 0) {
+      if (textMatch) {
+        final idx = textLower.indexOf(words.first);
         final start = (idx - 28).clamp(0, d.text.length);
-        final end = (idx + lower.length + 48).clamp(0, d.text.length);
+        final end = (idx + words.first.length + 48).clamp(0, d.text.length);
         excerpt = d.text.substring(start, end).replaceAll('\n', ' ').trim();
         if (start > 0) excerpt = '...$excerpt';
         if (end < d.text.length) excerpt = '$excerpt...';
 
-        // Resolve page index if OCR json exists.
+        // Page with all the words, else the first page with the first word.
         final ocr = Store.loadOcr(d);
         if (ocr != null) {
-          for (var i = 0; i < ocr.length; i++) {
-            if (ocr[i].text.toLowerCase().contains(lower)) {
-              pageIndex = i;
-              break;
-            }
-          }
+          var found = ocr.indexWhere((p) {
+            final pt = p.text.toLowerCase();
+            return words.every(pt.contains);
+          });
+          if (found < 0) found = ocr.indexWhere((p) => p.text.toLowerCase().contains(words.first));
+          if (found >= 0) pageIndex = found;
         }
       }
       docs.add((doc: d, excerpt: excerpt, pageIndex: pageIndex));
@@ -146,6 +163,18 @@ class _SearchScreenState extends State<SearchScreen> {
               setState(() {});
               _onQueryChanged(v);
             },
+          ),
+          ValueListenableBuilder<({int done, int total})>(
+            valueListenable: SearchIndex.progress,
+            builder: (_, p, _) => p.total == 0
+                ? const SizedBox.shrink()
+                : Padding(
+                    padding: const EdgeInsets.only(top: AppSpace.s8),
+                    child: Text(
+                      '${t('indexingDocs')}: ${p.done} / ${p.total}',
+                      style: AppType.metadata(context),
+                    ),
+                  ),
           ),
           const SizedBox(height: AppSpace.s20),
           if (_query.isEmpty)

@@ -35,6 +35,8 @@ class MarkImages {
 }
 
 const markGreen = Color(0xFF22C55E);
+const _markBlue = Color(0xFF06B6D4);
+const _markRed = Color(0xFFEF4444);
 
 /// Ink colour of the logo for a theme brightness.
 Color markInk(Brightness b) =>
@@ -108,11 +110,14 @@ class MarkPainter extends CustomPainter {
     canvas.drawImageRect(images.text, src, full, tint);
     canvas.restore();
 
-    // Green light: blinks while the logo builds, then stays on.
+    // Light: blinks green, blue, red while the logo builds, then stays green.
     final u = ((t - 0.05) / 0.8).clamp(0.0, 1.0);
     final on = u >= 1 || math.sin(u * 2 * math.pi * 7) > 0;
     if (t > 0.05 && on) {
-      canvas.drawCircle(const Offset(288, 520), 15, Paint()..color = markGreen);
+      // Each blink changes colour: green, blue, red, then green again and stays.
+      final blink = (u * 7).floor() % 3;
+      final dot = u >= 1 ? markGreen : const [markGreen, _markBlue, _markRed][blink];
+      canvas.drawCircle(const Offset(288, 520), 15, Paint()..color = dot);
     }
     canvas.restore();
   }

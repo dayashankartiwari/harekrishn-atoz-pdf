@@ -22,6 +22,14 @@ Uint8List _normalize(Uint8List bytes) {
   return img.encodeJpg(img.bakeOrientation(im), quality: 100);
 }
 
+/// Upright copy for smart scan. A photo longer than [maxSide] is shrunk by the phone's own
+/// decoder first, so a 48 MP iPhone photo is never decoded whole in Dart (that ran out of memory).
+Future<Uint8List> normalizeForSmart(Uint8List bytes, {int maxSide = 3200}) async {
+  final (w, h) = await readImageDimensions(bytes);
+  if (w > maxSide || h > maxSide) return makeFastPreview(bytes, maxSide);
+  return normalizeImage(bytes);
+}
+
 Future<Uint8List> rotate90(Uint8List bytes) => compute(_rotate, bytes);
 
 Uint8List _rotate(Uint8List bytes) => img.encodeJpg(
