@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'l10n.dart';
 import 'design/glass_surface.dart' show showGlassSheet;
+import 'design/platform_icons.dart';
 
 /// Reads QR codes and barcodes with the camera or from a picture in the gallery.
 class QrPage extends StatefulWidget {
@@ -117,7 +118,7 @@ class _QrPageState extends State<QrPage> {
               tooltip: t('torch'), icon: const Icon(Icons.flashlight_on), onPressed: _controller.toggleTorch),
           IconButton(
               tooltip: t('readGallery'),
-              icon: const Icon(Icons.photo_library),
+              icon: Icon(photosIcon),
               onPressed: _fromGallery),
         ]),
         body: MobileScanner(

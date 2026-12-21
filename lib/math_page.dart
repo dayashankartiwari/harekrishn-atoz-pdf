@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'ink_page.dart';
 import 'math_solve.dart';
 import 'l10n.dart';
+import 'design/platform_icons.dart';
 
 /// Type, write or photograph a sum or an equation and get the answer.
 /// Always check the text box: reading handwriting and print is not perfect.
@@ -77,7 +78,7 @@ class _MathPageState extends State<MathPage> {
                 label: Text(t('camera'))),
             OutlinedButton.icon(
                 onPressed: () => _photo(ImageSource.gallery),
-                icon: const Icon(Icons.photo_library),
+                icon: Icon(photosIcon),
                 label: Text(t('photos'))),
           ]),
           const SizedBox(height: 12),

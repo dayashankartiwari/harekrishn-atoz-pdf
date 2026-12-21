@@ -240,7 +240,7 @@ class _V2ToolTileState extends State<_V2ToolTile> {
         mainAxisSize: MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(widget.tool.icon, size: 24, color: tk.primary),
+          Icon(widget.tool.displayIcon, size: 24, color: tk.primary),
           const SizedBox(height: 8),
           Text(
             label,

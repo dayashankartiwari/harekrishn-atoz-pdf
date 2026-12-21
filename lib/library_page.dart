@@ -40,6 +40,7 @@ import 'tools/tool_registry.dart';
 import 'translate_page.dart';
 import 'viewer_page.dart';
 import 'design/glass_surface.dart' show showGlassSheet;
+import 'design/platform_icons.dart';
 
 const appTitle = 'ScanFam';
 
@@ -739,7 +740,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
           ),
           ListTile(
             leading: Icon(
-              Icons.photo_library_outlined,
+              photosIcon,
               color: AppTokens.of(ctx).primary,
             ),
             title: Text(t('fromGallery'), style: AppType.toolTitle(ctx)),
@@ -747,7 +748,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
           ),
           ListTile(
             leading: Icon(
-              Icons.folder_open_outlined,
+              filesIcon,
               color: AppTokens.of(ctx).primary,
             ),
             title: Text(t('openFileTitle'), style: AppType.toolTitle(ctx)),
@@ -911,7 +912,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       toolId: tool.id,
       fallbackTitle: t(tool.titleKey),
       fallbackSummary: t(tool.subtitleKey),
-      icon: tool.icon,
+      icon: tool.displayIcon,
       accentColor: tool.resolveColor(tk),
     );
     if (!ok || !mounted) return;
@@ -1253,7 +1254,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
                             overflow: TextOverflow.ellipsis,
                           ),
                           secondary: Icon(
-                            tool.icon,
+                            tool.displayIcon,
                             color: tool.resolveColor(AppTokens.of(ctx)),
                           ),
                           onChanged: (v) {
@@ -1366,7 +1367,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
               toolId: tool.id,
               fallbackTitle: t(tool.titleKey),
               fallbackSummary: t(tool.subtitleKey),
-              icon: tool.icon,
+              icon: tool.displayIcon,
               accentColor: tool.resolveColor(tk),
               force: true,
             );
@@ -1398,7 +1399,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
             ),
             ListTile(
               leading: Icon(
-                Icons.photo_library_outlined,
+                photosIcon,
                 color: AppTokens.of(ctx).primary,
               ),
               title: Text(t('photos'), style: AppType.toolTitle(ctx)),
@@ -1413,7 +1414,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
             ),
             ListTile(
               leading: Icon(
-                Icons.folder_open_outlined,
+                filesIcon,
                 color: AppTokens.of(ctx).primary,
               ),
               title: Text(t('openFileTitle'), style: AppType.toolTitle(ctx)),
@@ -1507,7 +1508,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
             toolId: tool.id,
             fallbackTitle: t(tool.titleKey),
             fallbackSummary: t(tool.subtitleKey),
-            icon: tool.icon,
+            icon: tool.displayIcon,
             accentColor: tool.resolveColor(tk),
             force: true,
           );

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../design/tokens.dart';
+import '../design/platform_icons.dart';
 
 enum ToolCategory {
   organise,
@@ -51,6 +52,9 @@ class ToolSpec {
   final String subtitleKey;
   final ToolCategory category;
   final IconData icon;
+
+  /// The icon to draw. Where the tool reads from Photos or Gallery, it follows the phone.
+  IconData get displayIcon => id == 'import_photos' ? photosIcon : icon;
   final ToolRoleColor roleColor;
   final ToolSourceType sourceType;
   final bool requiresAuth;

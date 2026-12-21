@@ -43,7 +43,8 @@ const _order = [
 final ValueNotifier<String> appLang = ValueNotifier('en');
 
 String t(String key) {
-  final row = _s[key];
+  // A key with an "_a" twin has different wording on Android (Gallery) than on iPhone (Photos).
+  final row = (defaultTargetPlatform != TargetPlatform.iOS ? _s['${key}_a'] : null) ?? _s[key];
   if (row == null) return key;
   final parts = row.split('|');
   final i = _order.indexOf(appLang.value);
@@ -53,6 +54,10 @@ String t(String key) {
 
 // One line per text, languages in the order of _order, separated by |
 const _s = <String, String>{
+  'photos_a': 'Gallery|गैलरी|गॅलरी|ગેલેરી|গ্যালারি|கேலரி|గ్యాలరీ|Galería|Galerie|Galerie|Galeria|المعرض|Galeri|Галерея|相册|ギャラリー',
+  'fromGallery_a': 'From Gallery|गैलरी से|गॅलरीतून|ગેલેરીમાંથી|গ্যালারি থেকে|கேலரியிலிருந்து|గ్యాలరీ నుండి|Desde la galería|Depuis la galerie|Aus der Galerie|Da galeria|من المعرض|Dari galeri|Из галереи|从相册|ギャラリーから',
+  'readGallery_a': 'Read from Gallery|गैलरी से पढ़ें|गॅलरीतून वाचा|ગેલેરીમાંથી વાંચો|গ্যালারি থেকে পড়ুন|கேலரியிலிருந்து படி|గ్యాలరీ నుండి చదవండి|Leer desde la galería|Lire depuis la galerie|Aus Galerie lesen|Ler da galeria|القراءة من المعرض|Baca dari galeri|Считать из галереи|从相册读取|ギャラリーから読み取り',
+  'toolSubImportPhotos_a': 'Turn gallery images into a PDF.|गैलरी चित्रों को PDF बनाएँ।|गॅलरीतील चित्रे PDF बनवा.|ગેલેરીના ફોટા PDF બનાવો.|গ্যালারির ছবি PDF করুন।|கேலரி படங்களை PDF ஆக்கு.|గ్యాలరీ చిత్రాలను PDF చేయండి.|Convierte fotos en PDF.|Convertissez vos photos en PDF.|Galeriebilder in PDF umwandeln.|Transforme fotos em PDF.|حوّل صور المعرض إلى PDF.|Ubah foto galeri menjadi PDF.|Превратите фото в PDF.|将相册图片转为 PDF。|ギャラリー画像をPDFに。',
   'home': 'Home|होम|मुख्यपृष्ठ|હોમ|হোম|முகப்பு|హోమ్|Inicio|Accueil|Start|Início|الرئيسية|Beranda|Главная|首页|ホーム',
   'myFiles': 'My Files|मेरी फ़ाइलें|माझ्या फाइल्स|મારી ફાઇલો|আমার ফাইল|என் கோப்புகள்|నా ఫైళ్లు|Mis archivos|Mes fichiers|Meine Dateien|Meus arquivos|ملفاتي|File Saya|Мои файлы|我的文件|マイファイル',
   'actions': 'Actions|क्रियाएँ|क्रिया|ક્રિયાઓ|কাজ|செயல்கள்|చర్యలు|Acciones|Actions|Aktionen|Ações|الإجراءات|Aksi|Действия|操作|アクション',

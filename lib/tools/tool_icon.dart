@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../design/platform_icons.dart';
 import '../design/tokens.dart';
 
 /// Icon of a tool: a frosted glass tile with a symbol that matches what the tool does.
@@ -16,15 +17,15 @@ class ToolIcon extends StatelessWidget {
   final double size;
   final String? semanticLabel;
 
-  static const Map<String, IconData> iconById = {
+  static Map<String, IconData> get iconById => {
     // Get a document in
     'scan_doc': Icons.document_scanner_outlined,
     'take_photo': Icons.photo_camera_outlined,
     'id_card': Icons.badge_outlined,
-    'import_photos': Icons.photo_library_outlined,
-    'images_to_pdf': Icons.photo_library_outlined,
+    'import_photos': photosIcon,
+    'images_to_pdf': photosIcon,
     'import_files': Icons.download_outlined,
-    'open_file': Icons.folder_open_outlined,
+    'open_file': filesIcon,
     'qr_scan': Icons.qr_code_scanner_rounded,
     'scan_qr': Icons.qr_code_scanner_rounded,
     // Organise pages
