@@ -1,0 +1,392 @@
+import 'dart:io';
+import 'dart:isolate';
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show compute;
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:image/image.dart' as img;
+import 'package:image_picker/image_picker.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:pdfrx/pdfrx.dart';
+
+import '../design/glass_surface.dart' show showGlassSheet;
+import '../design/progress_sheet.dart';
+import '../export_dialog.dart' show deliverFile, deliverFiles;
+import '../imaging.dart' show jpgToPng;
+import '../pdf_builder.dart' show OcrPage;
+import '../l10n.dart';
+import '../ocr.dart';
+import '../pdf_ops/pdf_save_helper.dart' show savePdfCopyToStore;
+import '../screens/pdf_success_screen.dart';
+import '../store.dart';
+import 'doc_model.dart';
+import 'docx_reader.dart';
+import 'docx_to_pdf.dart';
+import 'docx_writer.dart';
+import 'raster_text.dart';
+import 'page_layout.dart';
+import 'text_blocks.dart';
+
+/// The four offline converters: Image to Docs, PDF to Docs, Docs to PDF, Docs to Image.
+/// Heavy work (reading Word files, laying out pages, zipping) runs in a background isolate,
+/// pages are handled one at a time, and nothing is kept in memory longer than it must be.
+
+class _Job {
+  bool cancelled = false;
+  final status = ValueNotifier<String>('');
+  void check() {
+    if (cancelled) throw const _Cancelled();
+  }
+}
+
+class _Cancelled implements Exception {
+  const _Cancelled();
+}
+
+/// Shows the progress sheet, runs [work], closes the sheet and reports a failure in plain words.
+Future<T?> _withProgress<T>(
+  BuildContext context,
+  String title,
+  Future<T> Function(_Job job) work,
+) async {
+  final job = _Job()..status.value = '…';
+  var open = true;
+  showGlassSheet<void>(
+    context: context,
+    isDismissible: false,
+    enableDrag: false,
+    backgroundColor: Colors.transparent,
+    builder: (_) => ValueListenableBuilder<String>(
+      valueListenable: job.status,
+      builder: (_, v, _) => ProgressSheet(
+        title: title,
+        status: v,
+        cancelLabel: t('cancel'),
+        onCancel: () {
+          job.cancelled = true;
+        },
+      ),
+    ),
+  ).whenComplete(() => open = false);
+  void close() {
+    if (open && context.mounted) Navigator.of(context, rootNavigator: true).pop();
+    open = false;
+  }
+
+  try {
+    final r = await work(job);
+    close();
+    return r;
+  } on _Cancelled {
+    close();
+    return null;
+  } catch (e) {
+    close();
+    if (context.mounted) {
+      final msg = e is FormatException ? e.message : e is StateError ? e.message : '$e';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${t('convFailed')}: $msg')));
+    }
+    return null;
+  } finally {
+    job.status.dispose();
+  }
+}
+
+PdfFontBytes? _fontCache;
+
+Future<PdfFontBytes> _fonts() async {
+  if (_fontCache != null) return _fontCache!;
+  Future<Uint8List> f(String n) async => (await rootBundle.load('assets/fonts/$n')).buffer.asUint8List();
+  Future<List<Uint8List>> fam(String n) async => [
+        for (final st in ['Regular', 'Bold', 'Italic', 'BoldItalic']) await f('$n-$st.ttf'),
+      ];
+  return _fontCache = PdfFontBytes({
+    'calibri': await fam('Carlito'),
+    'cambria': await fam('Caladea'),
+    'sans': await fam('LiberationSans'),
+    'serif': await fam('LiberationSerif'),
+    'mono': await fam('LiberationMono'),
+  });
+}
+
+String _baseName(String path) {
+  final n = path.split(Platform.pathSeparator).last;
+  final i = n.lastIndexOf('.');
+  return (i > 0 ? n.substring(0, i) : n).trim();
+}
+
+String _safe(String s) => s.replaceAll(RegExp(r'[^A-Za-z0-9 _.-]'), '_');
+
+/// Reads a .docx and lays it out as a PDF. Returns the PDF bytes.
+Future<Uint8List> _docxToPdfBytes(String path, _Job job) async {
+  job.status.value = t('convReading');
+  final fonts = await _fonts();
+  final doc = await Isolate.run(() => readDocx(File(path).readAsBytesSync()));
+  job.check();
+  final needRaster = rasterParas(doc);
+  final rasters = <RasterPara>[];
+  for (var i = 0; i < needRaster.length; i++) {
+    job.check();
+    job.status.value = '${t('convText')} ${i + 1} / ${needRaster.length}';
+    final r = await rasterizePara(needRaster[i], doc, doc.contentWidth);
+    rasters.add(r ?? RasterPara(Uint8List(0), 1, 1));
+  }
+  job.check();
+  job.status.value = t('convBuilding');
+  return Isolate.run(() => buildPdfFromDoc(doc, fonts, rasters));
+}
+
+Future<String?> _pickDocx() async {
+  final r = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['docx']);
+  if (r.isEmpty) return null;
+  return r.first.path;
+}
+
+/// Docs to PDF: a Word file becomes a PDF in My Files.
+Future<bool> convertDocxToPdf(BuildContext context, {required String folder}) async {
+  final path = await _pickDocx();
+  if (path == null || !context.mounted) return false;
+  final saved = await _withProgress<ScanDoc>(context, t('docsToPdfTitle'), (job) async {
+    final bytes = await _docxToPdfBytes(path, job);
+    job.check();
+    job.status.value = t('convSaving');
+    return savePdfCopyToStore(name: _baseName(path), folder: folder, pdfBytes: bytes);
+  });
+  if (saved == null || !context.mounted) return false;
+  await Navigator.push(context, MaterialPageRoute(builder: (_) => PdfSuccessScreen(doc: saved)));
+  return true;
+}
+
+Uint8List _bgraToJpg((Uint8List, int, int) a) {
+  final im = img.Image.fromBytes(width: a.$2, height: a.$3, bytes: a.$1.buffer, order: img.ChannelOrder.bgra, numChannels: 4);
+  return img.encodeJpg(im, quality: 88);
+}
+
+/// Renders page [i] of [doc] as a JPEG. The native buffer is released straight away.
+Future<Uint8List> _renderPageJpg(PdfDocument doc, int i, int maxSide) async {
+  final page = doc.pages[i];
+  final k = maxSide / (page.width > page.height ? page.width : page.height);
+  final w = (page.width * k).round().clamp(1, maxSide), h = (page.height * k).round().clamp(1, maxSide);
+  final r = await page.render(fullWidth: w.toDouble(), fullHeight: h.toDouble(), backgroundColor: 0xFFFFFFFF);
+  if (r == null) throw StateError('Could not draw page ${i + 1}');
+  final px = Uint8List.fromList(r.pixels);
+  final rw = r.width, rh = r.height;
+  r.dispose();
+  return compute(_bgraToJpg, (px, rw, rh));
+}
+
+/// Pictures on a text page: the page is drawn once with the text painted white, the areas that
+/// still hold ink are the pictures, and each is cut out as a JPEG.
+Future<List<PicRegion>> _pagePictures(PdfPage page, List<LineBox> pieces) async {
+  const side = 1100;
+  final k = side / (page.width > page.height ? page.width : page.height);
+  final w = (page.width * k).round().clamp(1, side), h = (page.height * k).round().clamp(1, side);
+  final r = await page.render(fullWidth: w.toDouble(), fullHeight: h.toDouble(), backgroundColor: 0xFFFFFFFF);
+  if (r == null) return const [];
+  final px = Uint8List.fromList(r.pixels);
+  final rw = r.width, rh = r.height;
+  r.dispose();
+  final sx = rw / page.width, sy = rh / page.height;
+  final text = [
+    for (final p in pieces) [(p.left * sx - 3).floor(), (p.top * sy - 3).floor(), (p.right * sx + 3).ceil(), (p.bottom * sy + 3).ceil()],
+  ];
+  final crops = await compute(_cutPictures, (px, rw, rh, text));
+  return [
+    for (final c in crops) PicRegion(c.$1 / sx, c.$2 / sy, c.$3 / sx, c.$4 / sy, c.$5),
+  ];
+}
+
+List<(int, int, int, int, Uint8List)> _cutPictures((Uint8List, int, int, List<List<int>>) a) {
+  final (px, w, h, text) = a;
+  final clean = Uint8List.fromList(px);
+  for (final t in text) {
+    final x0 = t[0].clamp(0, w), y0 = t[1].clamp(0, h), x1 = t[2].clamp(0, w), y1 = t[3].clamp(0, h);
+    for (var y = y0; y < y1; y++) {
+      clean.fillRange((y * w + x0) * 4, (y * w + x1) * 4, 255);
+    }
+  }
+  final boxes = findPictureBoxes(clean, w, h);
+  if (boxes.isEmpty) return const [];
+  final full = img.Image.fromBytes(width: w, height: h, bytes: px.buffer, order: img.ChannelOrder.bgra, numChannels: 4);
+  final out = <(int, int, int, int, Uint8List)>[];
+  for (final b in boxes) {
+    final crop = img.copyCrop(full, x: b[0], y: b[1], width: b[2] - b[0], height: b[3] - b[1]);
+    out.add((b[0], b[1], b[2], b[3], Uint8List.fromList(img.encodeJpg(crop, quality: 85))));
+  }
+  return out;
+}
+
+/// Docs to Image: a Word file becomes one picture per page.
+Future<void> convertDocxToImages(BuildContext context) async {
+  final path = await _pickDocx();
+  if (path == null || !context.mounted) return;
+  final png = await showGlassSheet<bool>(
+    context: context,
+    showDragHandle: true,
+    builder: (ctx) => SafeArea(
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(leading: const Icon(Icons.image_outlined), title: Text(t('toJpg')), onTap: () => Navigator.pop(ctx, false)),
+        ListTile(leading: const Icon(Icons.broken_image_outlined), title: Text(t('toPng')), onTap: () => Navigator.pop(ctx, true)),
+      ]),
+    ),
+  );
+  if (png == null || !context.mounted) return;
+  final files = await _withProgress<List<File>>(context, t('docsToImagesTitle'), (job) async {
+    final pdf = await _docxToPdfBytes(path, job);
+    await pdfrxFlutterInitialize();
+    final doc = await PdfDocument.openData(pdf);
+    final dir = await getTemporaryDirectory();
+    final base = _safe(_baseName(path));
+    final out = <File>[];
+    try {
+      for (var i = 0; i < doc.pages.length; i++) {
+        job.check();
+        job.status.value = '${t('convPage')} ${i + 1} / ${doc.pages.length}';
+        var bytes = await _renderPageJpg(doc, i, 1800);
+        if (png) bytes = await jpgToPng(bytes);
+        final f = File('${dir.path}/$base page ${i + 1}.${png ? 'png' : 'jpg'}');
+        await f.writeAsBytes(bytes, flush: false);
+        out.add(f);
+      }
+    } finally {
+      await doc.dispose();
+    }
+    return out;
+  });
+  if (files == null || files.isEmpty || !context.mounted) return;
+  await deliverFiles(context, files);
+}
+
+List<DBlock> _ocrToBlocks(OcrPage p, bool pageBreak) => linesToBlocks(
+      [for (final (text, r) in p.lines) LineBox(text, r.left, r.top, r.right, r.bottom)],
+      p.width.toDouble(),
+      firstBreak: pageBreak,
+    );
+
+Future<File> _writeDocx(List<DBlock> blocks, String name) async {
+  final bytes = await Isolate.run(() => buildDocx(blocks));
+  final dir = await getTemporaryDirectory();
+  final f = File('${dir.path}/${_safe(name)}.docx');
+  await f.writeAsBytes(bytes, flush: false);
+  return f;
+}
+
+/// PDF to Docs. Pages that hold real text are read directly (fast, exact words).
+/// Scanned pages are drawn once and read by the on-device text reader.
+Future<void> convertPdfToDocx(
+  BuildContext context,
+  Future<(Uint8List bytes, String name, String folder)?> Function() pickPdf,
+) async {
+  final src = await pickPdf();
+  if (src == null || !context.mounted) return;
+  final file = await _withProgress<File>(context, t('pdfToDocsTitle'), (job) async {
+    await pdfrxFlutterInitialize();
+    final doc = await PdfDocument.openData(src.$1);
+    final blocks = <DBlock>[];
+    OcrScript? script;
+    try {
+      final total = doc.pages.length;
+      for (var i = 0; i < total; i++) {
+        job.check();
+        job.status.value = '${t('convPage')} ${i + 1} / $total';
+        final page = doc.pages[i];
+        final pt = await page.loadStructuredText();
+        if (pt.fullText.trim().length >= 12) {
+          final h = page.height;
+          final pieces = [
+            for (final f in pt.fragments)
+              if (f.text.trim().isNotEmpty) LineBox(f.text, f.bounds.left, h - f.bounds.top, f.bounds.right, h - f.bounds.bottom),
+          ];
+          final pics = await _pagePictures(page, pieces);
+          blocks.addAll(layoutPage(pieces, page.width, pics, firstBreak: i > 0));
+        } else {
+          job.status.value = '${t('convReadingPage')} ${i + 1} / $total';
+          final jpg = await _renderPageJpg(doc, i, 2000);
+          script ??= await loadOcrScript();
+          final ocr = await recognizePages([jpg], script, caller: 'pdfToDocx');
+          if (ocr.isNotEmpty) blocks.addAll(_ocrToBlocks(ocr.first, i > 0));
+        }
+      }
+    } finally {
+      await doc.dispose();
+    }
+    if (blocks.isEmpty) throw StateError(t('convNoText'));
+    job.check();
+    job.status.value = t('convBuilding');
+    return _writeDocx(blocks, src.$2);
+  });
+  if (file == null || !context.mounted) return;
+  await deliverFile(context, file);
+}
+
+/// Image to Docs: pictures (or a scanned document) become a Word file with the words as text.
+Future<void> convertImageToDocx(
+  BuildContext context,
+  Future<ScanDoc?> Function() pickAppDocument,
+) async {
+  final source = await showGlassSheet<String>(
+    context: context,
+    showDragHandle: true,
+    builder: (ctx) => SafeArea(
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(leading: const Icon(Icons.photo_library_outlined), title: Text(t('photos')), onTap: () => Navigator.pop(ctx, 'gallery')),
+        ListTile(leading: const Icon(Icons.folder_open_outlined), title: Text(t('filesWord')), onTap: () => Navigator.pop(ctx, 'files')),
+        ListTile(leading: const Icon(Icons.description_outlined), title: Text(t('myFiles')), onTap: () => Navigator.pop(ctx, 'app')),
+      ]),
+    ),
+  );
+  if (source == null || !context.mounted) return;
+
+  List<String> paths = [];
+  ScanDoc? appDoc;
+  if (source == 'gallery') {
+    final picked = await ImagePicker().pickMultiImage(requestFullMetadata: false);
+    paths = [for (final x in picked) x.path];
+  } else if (source == 'files') {
+    final r = await FilePicker.pickFiles(type: FileType.image);
+    paths = [for (final f in r) if (f.path != null) f.path!];
+  } else {
+    appDoc = await pickAppDocument();
+    if (appDoc == null) return;
+  }
+  if ((appDoc == null && paths.isEmpty) || !context.mounted) return;
+  final name = appDoc?.name ?? _baseName(paths.first);
+
+  final file = await _withProgress<File>(context, t('imageToDocsTitle'), (job) async {
+    final blocks = <DBlock>[];
+    final script = await loadOcrScript();
+    if (appDoc != null) {
+      final cached = Store.loadOcr(appDoc);
+      var pages = cached;
+      if (pages == null || pages.isEmpty) {
+        final saves = Store.loadPages(appDoc);
+        pages = [];
+        for (var i = 0; i < saves.length; i++) {
+          job.check();
+          job.status.value = '${t('convReadingPage')} ${i + 1} / ${saves.length}';
+          final bytes = await Store.renderPage(saves[i], masked: true);
+          pages.addAll(await recognizePages([bytes], script, caller: 'imageToDocx'));
+        }
+      }
+      for (var i = 0; i < pages.length; i++) {
+        blocks.addAll(_ocrToBlocks(pages[i], i > 0));
+      }
+    } else {
+      for (var i = 0; i < paths.length; i++) {
+        job.check();
+        job.status.value = '${t('convReadingPage')} ${i + 1} / ${paths.length}';
+        final bytes = await File(paths[i]).readAsBytes();
+        final ocr = await recognizePages([bytes], script, caller: 'imageToDocx');
+        if (ocr.isNotEmpty) blocks.addAll(_ocrToBlocks(ocr.first, i > 0));
+      }
+    }
+    if (blocks.isEmpty) throw StateError(t('convNoText'));
+    job.check();
+    job.status.value = t('convBuilding');
+    return _writeDocx(blocks, name);
+  });
+  if (file == null || !context.mounted) return;
+  await deliverFile(context, file);
+}

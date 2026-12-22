@@ -755,7 +755,9 @@ Future<bool> _save(List<File> files) async {
     bytes = await files.first.readAsBytes();
     mime = name.endsWith('.pdf')
         ? 'application/pdf'
-        : (name.endsWith('.txt') ? 'text/plain' : 'image/*');
+        : name.endsWith('.docx')
+            ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+            : (name.endsWith('.txt') ? 'text/plain' : 'image/*');
   } else {
     final zip = Archive();
     for (final f in files) {
@@ -778,7 +780,10 @@ Future<bool> _save(List<File> files) async {
 }
 
 /// Asks whether to save a ready file on the phone or share it, then does it.
-Future<void> deliverFile(BuildContext context, File f) async {
+Future<void> deliverFile(BuildContext context, File f) => deliverFiles(context, [f]);
+
+/// Same as [deliverFile] for several files. Several files are saved together in one ZIP.
+Future<void> deliverFiles(BuildContext context, List<File> files) async {
   final action = await showDialog<_Action>(
     context: context,
     builder: (ctx) => AlertDialog(
@@ -803,8 +808,8 @@ Future<void> deliverFile(BuildContext context, File f) async {
   );
   if (action == null || !context.mounted) return;
   if (action == _Action.share) {
-    await SharePlus.instance.share(ShareParams(files: [XFile(f.path)]));
-  } else if (await _save([f]) && context.mounted) {
+    await SharePlus.instance.share(ShareParams(files: [for (final f in files) XFile(f.path)]));
+  } else if (await _save(files) && context.mounted) {
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(t('savedMsg'))));
   }

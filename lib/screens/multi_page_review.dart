@@ -102,7 +102,7 @@ class _MultiPageReviewScreenState extends State<MultiPageReviewScreen> {
   static const _surface = Color(0xFF14204A);
   static const _fg = Color(0xFFF5F1E6);
   static const _fgMuted = Color(0xFFA6B1C4);
-  static const _accent = Color(0xFFE6C887);
+  static const _accent = Color(0xFF9DB2FF);
 
   late final List<PreparedEditorPage> _pages = [
     for (final p in widget.initialPages) p.copy(),
@@ -720,7 +720,7 @@ class _MultiPageReviewScreenState extends State<MultiPageReviewScreen> {
             child: FilledButton.icon(
               onPressed: _saving || _pages.isEmpty ? null : _savePdfFlow,
               style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFFE6C887),
+                backgroundColor: const Color(0xFF9DB2FF),
                 foregroundColor: const Color(0xFF0A1330),
                 minimumSize: const Size(double.infinity, 50),
               ),

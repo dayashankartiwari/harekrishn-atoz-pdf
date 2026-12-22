@@ -40,7 +40,7 @@ const _markRed = Color(0xFFEF4444);
 
 /// Ink colour of the logo for a theme brightness.
 Color markInk(Brightness b) =>
-    b == Brightness.dark ? const Color(0xFFE6C887) : const Color(0xFF0A1330);
+    b == Brightness.dark ? const Color(0xFFB8C8FF) : const Color(0xFF3B3FD0);
 
 /// Paints the logo. [t] runs 0 to 1: the printer pops in, the page slides out of the slot, the
 /// word rolls up into the label and the light blinks. At 1 the logo is complete.

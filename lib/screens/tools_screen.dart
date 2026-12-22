@@ -35,23 +35,18 @@ class ToolsScreen extends StatefulWidget {
 
 class _ToolsScreenState extends State<ToolsScreen> {
   String _sectionLabel(ToolCategory cat) => switch (cat) {
-        ToolCategory.organise => '${t('catOrganise')} & ${t('pdfTools')}',
-        ToolCategory.pdfTools => t('pdfTools'),
-        ToolCategory.watermarks => t('catWatermarks'),
+        ToolCategory.scanAndRead => t('catScanRead'),
         ToolCategory.convert => t('catConvert'),
-        ToolCategory.markup || ToolCategory.edit => t('catMarkup'),
+        ToolCategory.pdfTools => t('pdfTools'),
+        ToolCategory.markup => t('catMarkup'),
         ToolCategory.protect => t('catProtect'),
-        ToolCategory.popular => t('catPopular'),
+        ToolCategory.output => t('catOutput'),
       };
 
   List<ToolSpec> _toolsFor(ToolCategory cat) =>
       allTools
           .where(
-            (tool) =>
-                tool.inToolsGrid &&
-                (tool.category == cat ||
-                    (cat == ToolCategory.organise &&
-                        tool.category == ToolCategory.pdfTools)),
+            (tool) => tool.inToolsGrid && tool.category == cat,
           )
           .toList();
 
@@ -96,14 +91,7 @@ class _ToolsScreenState extends State<ToolsScreen> {
     final textScale = MediaQuery.textScalerOf(context).scale(1.0);
     final cols = w < 340 || textScale >= 1.8 ? 2 : 3;
 
-    const sections = [
-      ToolCategory.organise,
-      ToolCategory.watermarks,
-      ToolCategory.convert,
-      ToolCategory.markup,
-      ToolCategory.protect,
-      ToolCategory.popular,
-    ];
+    const sections = ToolCategory.values;
 
     final content = ListView(
       padding: EdgeInsets.fromLTRB(margin, widget.embedded ? 4 : 12, margin, widget.bottomClearance),

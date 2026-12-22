@@ -17,7 +17,7 @@ class CropDecision {
 }
 
 const editorGraphiteCanvas = Color(0xFF0A1330);
-const _editorAccent = Color(0xFFE6C887);
+const _editorAccent = Color(0xFF9DB2FF);
 
 /// Reusable opaque graphite crop view used inside [ImportSessionPage] and [CropPage].
 class CropView extends StatefulWidget {
@@ -429,8 +429,8 @@ class _CropViewState extends State<CropView> {
                       label: t('done'),
                       child: Material(
                         color: disabled
-                            ? const Color(0xFFE6C887).withValues(alpha: 0.45)
-                            : const Color(0xFFE6C887),
+                            ? const Color(0xFF9DB2FF).withValues(alpha: 0.45)
+                            : const Color(0xFF9DB2FF),
                         shape: const CircleBorder(),
                         child: InkWell(
                           customBorder: const CircleBorder(),
