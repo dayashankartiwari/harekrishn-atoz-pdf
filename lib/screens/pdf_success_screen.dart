@@ -149,7 +149,7 @@ class _PdfSuccessScreenState extends State<PdfSuccessScreen>
                         child: Column(
                           children: [
                             ClipRRect(
-                              borderRadius: BorderRadius.circular(12),
+                              borderRadius: BorderRadius.circular(16),
                               child: Container(
                                 width: 124,
                                 height: 164,

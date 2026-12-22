@@ -48,9 +48,9 @@ abstract final class AppSpace {
 }
 
 abstract final class AppRadius {
-  static const double iconTile = 12;
-  static const double card = 18;
-  static const double sheet = 24;
+  static const double iconTile = 15;
+  static const double card = 22;
+  static const double sheet = 30;
 }
 
 /// Semantic colour & surface tokens for dark ink and light paper themes.

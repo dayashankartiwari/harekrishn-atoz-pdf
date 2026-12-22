@@ -217,7 +217,7 @@ class _CropViewState extends State<CropView> {
       backgroundColor: editorGraphiteCanvas,
       appBar: AppBar(
         backgroundColor: editorGraphiteCanvas,
-        foregroundColor: const Color(0xFFF5F1E6),
+        foregroundColor: const Color(0xFFF3F5FF),
         centerTitle: true,
         leading: IconButton(
           tooltip: t('cancel'),
@@ -229,7 +229,7 @@ class _CropViewState extends State<CropView> {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(
-            color: Color(0xFFF5F1E6),
+            color: Color(0xFFF3F5FF),
             fontSize: 17,
             fontWeight: FontWeight.w600,
           ),
@@ -501,7 +501,7 @@ class _CropActionBtn extends StatelessWidget {
   Widget build(BuildContext context) {
     final color = onTap == null
         ? const Color(0xFF6B78A8)
-        : const Color(0xFFF5F1E6);
+        : const Color(0xFFF3F5FF);
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),

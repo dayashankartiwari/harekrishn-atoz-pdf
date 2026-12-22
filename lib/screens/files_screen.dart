@@ -299,7 +299,7 @@ class _FilesScreenState extends State<FilesScreen> {
                             children: [
                               Expanded(
                                 child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(10),
+                                  borderRadius: BorderRadius.circular(16),
                                   child: Container(
                                     width: double.infinity,
                                     color: tk.raised,

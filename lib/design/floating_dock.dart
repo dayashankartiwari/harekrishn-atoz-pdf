@@ -38,7 +38,9 @@ class FloatingDock extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: tk.panel,
-        border: Border(top: BorderSide(color: tk.divider)),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
+        border: Border(top: BorderSide(color: tk.glassBorder)),
+        boxShadow: [BoxShadow(color: tk.primary.withValues(alpha: 0.10), blurRadius: 22, offset: const Offset(0, -6))],
       ),
       padding: EdgeInsets.only(bottom: bottomPad),
       child: SizedBox(
@@ -171,8 +173,18 @@ class _NavTab extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(icon, size: 23, color: fg),
-                  const SizedBox(height: 3),
+                  AnimatedContainer(
+                    duration: reduceMotion ? Duration.zero : const Duration(milliseconds: 220),
+                    curve: Curves.easeOutCubic,
+                    width: active ? 52 : 34,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      color: active ? tk.primary.withValues(alpha: 0.18) : Colors.transparent,
+                      borderRadius: BorderRadius.circular(15),
+                    ),
+                    child: Icon(icon, size: 23, color: fg),
+                  ),
+                  const SizedBox(height: 2),
                   Text(
                     label,
                     maxLines: 1,

@@ -1985,7 +1985,7 @@ class _EditPageState extends State<EditPage> {
 
   static const _surface = Color(0xFF14204A);
   static const _accent = Color(0xFF9DB2FF);
-  static const _fg = Color(0xFFF5F1E6);
+  static const _fg = Color(0xFFF3F5FF);
   static const _fgMuted = Color(0xFFB6C0CE);
 
   @override

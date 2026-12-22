@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../design/platform_icons.dart';
 import '../design/tokens.dart';
+import 'tool_registry.dart';
 
 /// Icon of a tool: a frosted glass tile with a symbol that matches what the tool does.
 /// One table for the whole app, so a tool looks the same in search, the guide and the sheets.
@@ -81,6 +82,7 @@ class ToolIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     final tk = AppTokens.of(context);
     final icon = iconById[toolId];
+    final tint = groupTint(findToolById(toolId)?.category, Theme.of(context).brightness == Brightness.dark, tk.primary);
     assert(icon != null, 'No icon for tool "$toolId"');
     return Semantics(
       label: semanticLabel,
@@ -94,14 +96,25 @@ class ToolIcon extends StatelessWidget {
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
             colors: [
-              tk.primary.withValues(alpha: 0.28),
-              tk.primary.withValues(alpha: 0.07),
+              tint.withValues(alpha: 0.28),
+              tint.withValues(alpha: 0.07),
             ],
           ),
-          border: Border.all(color: tk.primary.withValues(alpha: 0.32)),
+          border: Border.all(color: tint.withValues(alpha: 0.32)),
         ),
-        child: Icon(icon ?? Icons.help_outline_rounded, size: size * 0.56, color: tk.primary),
+        child: Icon(icon ?? Icons.help_outline_rounded, size: size * 0.56, color: tint),
       ),
     );
   }
 }
+
+/// One soft colour per tool group, so a group reads at a glance (style N pastel tiles).
+Color groupTint(ToolCategory? c, bool dark, Color fallback) => switch (c) {
+      ToolCategory.scanAndRead => dark ? const Color(0xFF8EB4FF) : const Color(0xFF3F6BF0),
+      ToolCategory.convert => dark ? const Color(0xFFB59CFF) : const Color(0xFF7A56F0),
+      ToolCategory.pdfTools => dark ? const Color(0xFF6FD8E8) : const Color(0xFF0E8FA8),
+      ToolCategory.markup => dark ? const Color(0xFFFF9CC4) : const Color(0xFFD6347F),
+      ToolCategory.protect => dark ? const Color(0xFF7CE0A8) : const Color(0xFF168A55),
+      ToolCategory.output => dark ? const Color(0xFFFFC27A) : const Color(0xFFC46A0A),
+      _ => fallback,
+    };
