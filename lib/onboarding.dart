@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'design/brand_mark.dart';
+import 'design/n_widgets.dart';
+import 'design/sf_icons.dart';
 import 'design/tokens.dart';
 import 'l10n.dart';
 import 'design/glass_surface.dart' show showGlassSheet;
@@ -9,10 +11,10 @@ import 'design/platform_icons.dart';
 
 const langKey = 'lang';
 const welcomedKey = 'welcomed';
-const themeKey = 'theme';
+const themeKey = 'theme_n';
 
-/// Dark is the default.
-final ValueNotifier<ThemeMode> appTheme = ValueNotifier(ThemeMode.dark);
+/// Light is the default.
+final ValueNotifier<ThemeMode> appTheme = ValueNotifier(ThemeMode.light);
 
 Future<void> setTheme(ThemeMode m) async {
   appTheme.value = m;
@@ -45,17 +47,25 @@ class LanguageList extends StatelessWidget {
     final tk = AppTokens.of(context);
     return ListView(
       shrinkWrap: true,
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
       children: [
         for (final e in langs.entries)
-          ListTile(
-            title: Text(e.value, style: AppType.body(context)),
-            trailing: appLang.value == e.key
-                ? Icon(Icons.check_circle_rounded, color: tk.primary)
-                : null,
-            onTap: () async {
-              await setLanguage(e.key);
-              onPicked?.call();
-            },
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: NGlass(
+              radius: 20,
+              height: 54,
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              fill: appLang.value == e.key ? tk.primary.withValues(alpha: 0.14) : null,
+              onTap: () async {
+                await setLanguage(e.key);
+                onPicked?.call();
+              },
+              child: Row(children: [
+                Expanded(child: Text(e.value, style: AppType.body(context))),
+                if (appLang.value == e.key) SfIcon('check', size: 22, color: tk.primary),
+              ]),
+            ),
           ),
       ],
     );
@@ -103,6 +113,7 @@ class Onboarding extends StatelessWidget {
   Widget build(BuildContext context) {
     final tk = AppTokens.of(context);
     return Scaffold(
+      backgroundColor: Colors.transparent,
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -117,7 +128,7 @@ class Onboarding extends StatelessWidget {
                     alignment: AlignmentDirectional.centerEnd,
                     child: OutlinedButton.icon(
                       onPressed: () => _pickLanguage(context),
-                      icon: const Icon(Icons.translate_rounded, size: 18),
+                      icon: SfIcon('globe', size: 18, color: AppTokens.of(context).primary),
                       label: Text(langs[appLang.value] ?? 'English'),
                     ),
                   ),
@@ -136,10 +147,11 @@ class Onboarding extends StatelessWidget {
                     style: AppType.body(context).copyWith(color: tk.textSupporting),
                   ),
                   const SizedBox(height: AppSpace.s32),
-                  FilledButton.icon(
-                    onPressed: () => _complete('scan'),
-                    icon: const Icon(Icons.document_scanner_rounded),
-                    label: Text(t('scanDocCta')),
+                  NCtaCard(
+                    title: t('scanDocCta'),
+                    subtitle: t('w1s'),
+                    icon: Icons.document_scanner_rounded,
+                    onTap: () => _complete('scan'),
                   ),
                   const SizedBox(height: AppSpace.s12),
                   OutlinedButton.icon(

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../design/sf_icons.dart';
 import '../design/tokens.dart';
 import '../l10n.dart';
 import '../pdf_ops/pdf_engine.dart';
@@ -232,9 +233,9 @@ class _AddWatermarkScreenState extends State<AddWatermarkScreen> {
     final tk = AppTokens.of(context);
     final thumb = _previewPage < _thumbs.length ? _thumbs[_previewPage] : null;
     return Scaffold(
-      backgroundColor: tk.canvas,
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
-        backgroundColor: tk.canvas,
+        backgroundColor: Colors.transparent,
         title: Text(t('addWatermarkTitle')),
       ),
       body: _loading
@@ -305,7 +306,7 @@ class _AddWatermarkScreenState extends State<AddWatermarkScreen> {
                     const SizedBox(width: 8),
                     OutlinedButton.icon(
                       onPressed: _pickLogo,
-                      icon: const Icon(Icons.image_outlined, size: 18),
+                      icon: const SfIcon('gallery', size: 18),
                       label: const Text('Logo'),
                     ),
                   ],
@@ -327,11 +328,7 @@ class _AddWatermarkScreenState extends State<AddWatermarkScreen> {
                             radius: 14,
                             backgroundColor: c,
                             child: _color == c
-                                ? const Icon(
-                                    Icons.check,
-                                    size: 15,
-                                    color: Colors.white,
-                                  )
+                                ? const SfIcon('check', size: 15, color: Colors.white)
                                 : null,
                           ),
                         ),
@@ -578,9 +575,9 @@ class _RemoveWatermarkScreenState extends State<RemoveWatermarkScreen> {
     final tk = AppTokens.of(context);
     final wms = _info?.watermarks ?? const <DetectedWatermark>[];
     return Scaffold(
-      backgroundColor: tk.canvas,
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
-        backgroundColor: tk.canvas,
+        backgroundColor: Colors.transparent,
         title: Text(t('removeWatermarkTitle')),
       ),
       body: _loading

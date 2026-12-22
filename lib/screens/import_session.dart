@@ -16,6 +16,7 @@ import '../pickers.dart' show PickedImportBatch;
 import '../smart_prepare.dart';
 import '../smart_scan.dart';
 import '../store.dart';
+import '../design/tokens.dart';
 import 'multi_page_review.dart';
 
 int _nextDraftPageId = 0;
@@ -38,8 +39,8 @@ class PreparedEditorPage {
     this.turns = 0,
     this.revision = 0,
     List<PageOverlay>? overlays,
-  })  : id = id ?? 'draft_${++_nextDraftPageId}',
-        overlays = overlays != null ? [...overlays] : <PageOverlay>[];
+  }) : id = id ?? 'draft_${++_nextDraftPageId}',
+       overlays = overlays != null ? [...overlays] : <PageOverlay>[];
 
   final String id;
   final String? title;
@@ -63,24 +64,32 @@ class PreparedEditorPage {
   }
 
   PreparedEditorPage copy() => PreparedEditorPage(
-        id: id,
-        title: title,
-        sourcePath: sourcePath,
-        base: base,
-        preview: preview,
-        shown: shown,
-        aspect: aspect,
-        filter: filter,
-        cropQuad: cropQuad,
-        brightness: brightness,
-        contrast: contrast,
-        turns: turns,
-        revision: revision,
-        overlays: [
-          for (final o in overlays)
-            PageOverlay(o.png, o.fx, o.fy, o.fw, o.aspect, mask: o.mask, watermark: o.watermark),
-        ],
-      );
+    id: id,
+    title: title,
+    sourcePath: sourcePath,
+    base: base,
+    preview: preview,
+    shown: shown,
+    aspect: aspect,
+    filter: filter,
+    cropQuad: cropQuad,
+    brightness: brightness,
+    contrast: contrast,
+    turns: turns,
+    revision: revision,
+    overlays: [
+      for (final o in overlays)
+        PageOverlay(
+          o.png,
+          o.fx,
+          o.fy,
+          o.fw,
+          o.aspect,
+          mask: o.mask,
+          watermark: o.watermark,
+        ),
+    ],
+  );
 }
 
 enum _SessionPhase { picking, cropping, processing, error }
@@ -103,7 +112,8 @@ class ImportSessionPage extends StatefulWidget {
 
   final Future<List<Uint8List>> Function()? loadImages;
   final Future<List<String>> Function()? loadPaths;
-  final Future<PickedImportBatch> Function(BuildContext context)? loadBatchWithContext;
+  final Future<PickedImportBatch> Function(BuildContext context)?
+  loadBatchWithContext;
   final String folder;
   final bool cleanLook;
   final bool skipCrop;
@@ -178,7 +188,10 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
             for (var i = 0; i < n; i++)
               batch.isPdfPage[i]
                   ? '${t('page')} ${i + 1}'
-                  : batch.paths[i].split('/').last.replaceFirst(RegExp(r'\.[^.]+$'), ''),
+                  : batch.paths[i]
+                        .split('/')
+                        .last
+                        .replaceFirst(RegExp(r'\.[^.]+$'), ''),
           ]);
         _rawImages
           ..clear()
@@ -214,7 +227,10 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
         }
         _ids
           ..clear()
-          ..addAll([for (var i = 0; i < paths.length; i++) 'draft_${++_nextDraftPageId}']);
+          ..addAll([
+            for (var i = 0; i < paths.length; i++)
+              'draft_${++_nextDraftPageId}',
+          ]);
         _paths
           ..clear()
           ..addAll(paths);
@@ -263,7 +279,9 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
         }
         _ids
           ..clear()
-          ..addAll([for (var i = 0; i < imgs.length; i++) 'draft_${++_nextDraftPageId}']);
+          ..addAll([
+            for (var i = 0; i < imgs.length; i++) 'draft_${++_nextDraftPageId}',
+          ]);
         _paths
           ..clear()
           ..addAll(List<String?>.filled(imgs.length, null));
@@ -272,7 +290,9 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
           ..addAll(List<bool>.filled(imgs.length, false));
         _titles
           ..clear()
-          ..addAll([for (var i = 0; i < imgs.length; i++) '${t('page')} ${i + 1}']);
+          ..addAll([
+            for (var i = 0; i < imgs.length; i++) '${t('page')} ${i + 1}',
+          ]);
         _rawImages
           ..clear()
           ..addAll(imgs);
@@ -304,7 +324,10 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
       }
 
       if (widget.skipCrop) {
-        await _handoffToFiltersOrReview(initialIndex: 0, goToReviewDirect: true);
+        await _handoffToFiltersOrReview(
+          initialIndex: 0,
+          goToReviewDirect: true,
+        );
       } else {
         setState(() {
           _cropIndex = 0;
@@ -367,14 +390,18 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
       for (var i = 0; i < _chosenQuads.length; i++) {
         _chosenQuads[i] ??= Quad.full;
       }
-      await _handoffToFiltersOrReview(initialIndex: _cropIndex, goToReviewDirect: false);
+      await _handoffToFiltersOrReview(
+        initialIndex: _cropIndex,
+        goToReviewDirect: false,
+      );
     } finally {
       _busyAction = false;
     }
   }
 
   Future<void> _switchCropPage(int target) async {
-    if (_busyAction || _disposed || target < 0 || target >= _previews.length) return;
+    if (_busyAction || _disposed || target < 0 || target >= _previews.length)
+      return;
     await _ensurePreview(target);
     if (_disposed || !mounted) return;
     setState(() => _cropIndex = target);
@@ -408,40 +435,38 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
     });
 
     try {
-      final prepared = <PreparedEditorPage>[];
-      final infos = <SmartInfo>[];
+      final preparedAt = List<PreparedEditorPage?>.filled(total, null);
+      final infoAt = List<SmartInfo?>.filled(total, null);
       final smartDone = <int>{};
+      var finished = 0;
 
-      for (var i = 0; i < total; i++) {
+      Future<void> prepOne(int i) async {
         if (_disposed || !mounted) return;
         final ocrBefore = OcrTelemetry.invocationCount;
         final pageSw = Stopwatch()..start();
-        setState(() => _prepCurrent = i);
         await _ensurePreview(i);
         var preview = _previews[i]!;
         final q = _chosenQuads[i];
         Uint8List? smartBase;
+        double? smartAspect;
         var f = _filters[i];
         final isPdf = i < _isPdfPage.length && _isPdfPage[i];
         if (freshLook.value && !isPdf) {
           try {
-            // Smart scan: crop at full size, remove fingers, straighten, inspect (ZERO blocking OCR).
-            var full = _rawImages[i] ?? await File(_paths[i]!).readAsBytes();
-            await _crumb('page ${i + 1} of $total: shrinking the photo');
-            full = await normalizeForSmart(full);
-            if (_turns[i] % 4 != 0) full = await rotateTurns(full, _turns[i] % 4);
-            if (q != null && !q.isFull) full = await cropToQuad(full, q);
-            final (done, info) = await smartPrepare(
-              full,
-              onStep: (st) => _crumb('page ${i + 1} of $total: $st'),
-            );
-            smartBase = done;
-            await _crumb('page ${i + 1} of $total: making the preview');
-            preview = await makePreview(done);
-            infos.add(info);
+            // Smart scan: turn, crop, remove fingers, straighten, inspect and preview in one pass.
+            final photo = _rawImages[i] ?? await File(_paths[i]!).readAsBytes();
+            await _crumb('page ${i + 1} of $total: cleaning and straightening the page');
+            final page = await smartPage(photo, turns: _turns[i] % 4, quad: q);
+            smartBase = page.base;
+            preview = page.preview;
+            smartAspect = page.previewHeight / page.previewWidth;
+            final info = page.info;
+            infoAt[i] = info;
             smartDone.add(i);
             if (f == PageFilter.original) {
-              f = info.kind == DocKind.idCard ? PageFilter.smart : PageFilter.clean;
+              f = info.kind == DocKind.idCard
+                  ? PageFilter.smart
+                  : PageFilter.clean;
             }
           } catch (_) {
             // Safe fallback: never block a valid original document from reaching the editor.
@@ -454,19 +479,34 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
         }
         final b = _brightness[i];
         final c = _contrast[i];
-        final shown = await applyFilterAndAdjust(preview, f, brightness: b, contrast: c);
-        final im = await decodeImageFromList(shown);
-        final double aspect;
-        try {
-          aspect = im.height / im.width;
-        } finally {
-          im.dispose();
+        final shown = await applyFilterAndAdjust(
+          preview,
+          f,
+          brightness: b,
+          contrast: c,
+        );
+        double aspect;
+        if (smartAspect != null) {
+          // The filter keeps the size, so the preview's own shape is the answer.
+          aspect = smartAspect;
+        } else {
+          final im = await decodeImageFromList(shown);
+          try {
+            aspect = im.height / im.width;
+          } finally {
+            im.dispose();
+          }
         }
-        final baseBytes = smartBase ?? _rawImages[i] ?? (_paths[i] != null ? await File(_paths[i]!).readAsBytes() : Uint8List(0));
+        final baseBytes =
+            smartBase ??
+            _rawImages[i] ??
+            (_paths[i] != null
+                ? await File(_paths[i]!).readAsBytes()
+                : Uint8List(0));
         // Release session copy once handed off so large multi-page PDFs do not double memory usage.
         if (isPdf) _rawImages[i] = null;
 
-        prepared.add(PreparedEditorPage(
+        preparedAt[i] = PreparedEditorPage(
           id: _ids[i],
           title: _titles[i],
           sourcePath: _paths[i],
@@ -479,12 +519,28 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
           brightness: b,
           contrast: c,
           turns: smartBase != null ? 0 : _turns[i],
-        ));
+        );
         pageSw.stop();
         final ocrDelta = OcrTelemetry.invocationCount - ocrBefore;
-        if (mounted) setState(() => _prepCurrent = i + 1);
-        debugPrint('[V5.1.1] prep page ${i + 1}/$total (pdf=$isPdf, ocrDelta=$ocrDelta): ${pageSw.elapsedMilliseconds}ms');
+        finished++;
+        if (mounted) setState(() => _prepCurrent = finished);
+        debugPrint(
+          '[V5.1.1] prep page ${i + 1}/$total (pdf=$isPdf, ocrDelta=$ocrDelta): ${pageSw.elapsedMilliseconds}ms',
+        );
       }
+
+      // Two pages at a time: each page's heavy work already runs in its own isolate.
+      var next = 0;
+      Future<void> worker() async {
+        while (next < total) {
+          final i = next++;
+          await prepOne(i);
+        }
+      }
+
+      await Future.wait([for (var w = 0; w < 2 && w < total; w++) worker()]);
+      final prepared = [for (final p in preparedAt) if (p != null) p];
+      final infos = [for (final x in infoAt) if (x != null) x];
 
       if (_disposed || !mounted) return;
 
@@ -516,7 +572,8 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
         return;
       }
 
-      final useReviewDirect = goToReviewDirect && widget.openReview && prepared.length > 1;
+      final useReviewDirect =
+          goToReviewDirect && widget.openReview && prepared.length > 1;
       if (useReviewDirect) {
         await Navigator.pushReplacement(
           context,
@@ -529,7 +586,8 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
               folder: widget.folder,
               initialName: suggested,
             ),
-            transitionsBuilder: (_, anim, _, child) => FadeTransition(opacity: anim, child: child),
+            transitionsBuilder: (_, anim, _, child) =>
+                FadeTransition(opacity: anim, child: child),
           ),
         );
         return;
@@ -545,14 +603,15 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
             preloaded: prepared,
             initialIndex: initialIndex,
             folder: widget.folder,
-            cleanLook: false,
+            cleanLook: widget.cleanLook,
             initialName: suggested,
             revealScan: smartDone.isNotEmpty,
             filtersLanding: true,
             returnToCropOnBack: !widget.skipCrop,
             proceedToReviewOnDone: prepared.length > 1 || widget.openReview,
           ),
-          transitionsBuilder: (_, anim, _, child) => FadeTransition(opacity: anim, child: child),
+          transitionsBuilder: (_, anim, _, child) =>
+              FadeTransition(opacity: anim, child: child),
         ),
       );
       if (_disposed || !mounted) return;
@@ -588,113 +647,124 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
           Navigator.pop(context);
         }
       },
-      child: ColoredBox(
-        color: editorGraphiteCanvas,
-        child: switch (_phase) {
-          _SessionPhase.picking => const Scaffold(
-              backgroundColor: editorGraphiteCanvas,
-              body: Center(
-                child: CircularProgressIndicator(color: Color(0xFF9DB2FF)),
+      child: Builder(
+        builder: (context) {
+          final tk = AppTokens.of(context);
+          return ColoredBox(
+            color: Colors.transparent,
+            child: switch (_phase) {
+              _SessionPhase.picking => Scaffold(
+                backgroundColor: Colors.transparent,
+                body: Center(
+                  child: CircularProgressIndicator(color: tk.primary),
+                ),
               ),
-            ),
-          _SessionPhase.cropping => CropView(
-              image: _previews[_cropIndex]!,
-              title: _titles[_cropIndex],
-              index: _cropIndex + 1,
-              total: _previews.length,
-              initialQuad: _chosenQuads[_cropIndex],
-              busy: _busyAction,
-              onBack: () => Navigator.pop(context),
-              onConfirm: _onConfirmCrop,
-              onSkipAll: _previews.length > 1 ? _onSkipAllCrop : null,
-              onQuadChanged: (q) => _chosenQuads[_cropIndex] = q,
-              onPageChanged: _switchCropPage,
-              onRename: (name) => setState(() => _titles[_cropIndex] = name),
-              onRotateImage: (current, turns) async {
-                final rotated = await rotateTurns(current, turns);
-                _previews[_cropIndex] = rotated;
-                _turns[_cropIndex] = (_turns[_cropIndex] + turns) % 4;
-                _chosenQuads[_cropIndex] = null;
-                return rotated;
-              },
-            ),
-          _SessionPhase.processing => Scaffold(
-              backgroundColor: editorGraphiteCanvas,
-              body: Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(32),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 320),
+              _SessionPhase.cropping => CropView(
+                image: _previews[_cropIndex]!,
+                title: _titles[_cropIndex],
+                index: _cropIndex + 1,
+                total: _previews.length,
+                initialQuad: _chosenQuads[_cropIndex],
+                busy: _busyAction,
+                onBack: () => Navigator.pop(context),
+                onConfirm: _onConfirmCrop,
+                onSkipAll: _previews.length > 1 ? _onSkipAllCrop : null,
+                onQuadChanged: (q) => _chosenQuads[_cropIndex] = q,
+                onPageChanged: _switchCropPage,
+                onRename: (name) => setState(() => _titles[_cropIndex] = name),
+                onRotateImage: (current, turns) async {
+                  final rotated = await rotateTurns(current, turns);
+                  _previews[_cropIndex] = rotated;
+                  _turns[_cropIndex] = (_turns[_cropIndex] + turns) % 4;
+                  _chosenQuads[_cropIndex] = null;
+                  return rotated;
+                },
+              ),
+              _SessionPhase.processing => Scaffold(
+                backgroundColor: Colors.transparent,
+                body: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(32),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 320),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            t('preparingPage')
+                                .replaceAll('{current}', '$_prepCurrent')
+                                .replaceAll('{total}', '$_prepTotal'),
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: tk.textPrimary,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(4),
+                            child: LinearProgressIndicator(
+                              value: _prepTotal > 0
+                                  ? _prepCurrent / _prepTotal
+                                  : null,
+                              minHeight: 5,
+                              backgroundColor: tk.glassBorder,
+                              valueColor: AlwaysStoppedAnimation(tk.primary),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              _SessionPhase.error => Scaffold(
+                backgroundColor: Colors.transparent,
+                body: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(
-                          t('preparingPage')
-                              .replaceAll('{current}', '$_prepCurrent')
-                              .replaceAll('{total}', '$_prepTotal'),
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: Color(0xFFF3F5FF),
-                            fontSize: 16,
-                            fontWeight: FontWeight.w500,
-                          ),
+                        Icon(
+                          Icons.error_outline_rounded,
+                          size: 44,
+                          color: tk.destructive,
                         ),
-                        const SizedBox(height: 16),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(4),
-                          child: LinearProgressIndicator(
-                            value: _prepTotal > 0 ? _prepCurrent / _prepTotal : null,
-                            minHeight: 5,
-                            backgroundColor: const Color(0xFF1B2A5E),
-                            valueColor: const AlwaysStoppedAnimation(Color(0xFF9DB2FF)),
-                          ),
+                        const SizedBox(height: 12),
+                        Text(
+                          _errorMsg ?? t('couldNotFinish'),
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: tk.textPrimary, fontSize: 15),
+                        ),
+                        const SizedBox(height: 20),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(context),
+                              child: Text(t('cancel')),
+                            ),
+                            const SizedBox(width: 12),
+                            FilledButton(
+                              onPressed: _previews.isNotEmpty
+                                  ? () => _handoffToFiltersOrReview(
+                                      initialIndex: _cropIndex,
+                                      goToReviewDirect: false,
+                                    )
+                                  : _startPicking,
+                              child: Text(t('retry')),
+                            ),
+                          ],
                         ),
                       ],
                     ),
                   ),
                 ),
               ),
-            ),
-          _SessionPhase.error => Scaffold(
-              backgroundColor: editorGraphiteCanvas,
-              body: Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.error_outline_rounded, size: 44, color: Color(0xFFFF9299)),
-                      const SizedBox(height: 12),
-                      Text(
-                        _errorMsg ?? t('couldNotFinish'),
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(color: Color(0xFFF3F5FF), fontSize: 15),
-                      ),
-                      const SizedBox(height: 20),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(context),
-                            child: Text(t('cancel')),
-                          ),
-                          const SizedBox(width: 12),
-                          FilledButton(
-                            onPressed: _previews.isNotEmpty
-                                ? () => _handoffToFiltersOrReview(
-                                      initialIndex: _cropIndex,
-                                      goToReviewDirect: false,
-                                    )
-                                : _startPicking,
-                            child: Text(t('retry')),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
+            },
+          );
         },
       ),
     );

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'glass_surface.dart';
+import 'sf_icons.dart';
 import 'tokens.dart';
 
 /// Quick-action tile used in Home's 2x2 grid (min height 76, 44px tinted icon tile).
@@ -8,6 +9,7 @@ class ActionTile extends StatelessWidget {
   const ActionTile({
     super.key,
     required this.icon,
+    this.iconName,
     required this.title,
     required this.roleColor,
     required this.onTap,
@@ -15,6 +17,9 @@ class ActionTile extends StatelessWidget {
   });
 
   final IconData icon;
+
+  /// Canvas icon name; drawn instead of [icon] when set.
+  final String? iconName;
   final String title;
   final Color roleColor;
   final VoidCallback onTap;
@@ -38,7 +43,9 @@ class ActionTile extends StatelessWidget {
                 color: roleColor.withValues(alpha: 0.16),
                 borderRadius: BorderRadius.circular(AppRadius.iconTile),
               ),
-              child: Icon(icon, size: 24, color: roleColor),
+              child: iconName != null
+                    ? SfIcon(iconName!, size: 24, color: roleColor)
+                    : Icon(icon, size: 24, color: roleColor),
             ),
             const SizedBox(width: AppSpace.s12),
             Expanded(

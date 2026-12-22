@@ -4,13 +4,30 @@ import 'package:material_ui/material_ui.dart';
 
 import '../design/document_row.dart';
 import '../design/empty_state.dart';
-import '../design/glass_surface.dart';
+import '../design/n_widgets.dart';
 import '../design/tokens.dart';
 import '../l10n.dart';
 import '../search_index.dart';
 import '../store.dart';
 import '../tools/tool_icon.dart';
 import '../tools/tool_registry.dart';
+
+/// Convert tools are shown as 'To Word · From photos' etc. Other tools keep their own title.
+const _convertTitle = <String, (String, String)>{
+  'import_photos': ('toPdf', 'fromPhotos'),
+  'docx_to_pdf': ('toPdf', 'fromWord'),
+  'image_to_docx': ('toWord', 'fromPhotos'),
+  'pdf_to_docx': ('toWord', 'fromPdf'),
+  'pdf_to_images': ('toImage', 'fromPdf'),
+  'docx_to_images': ('toImage', 'fromWord'),
+  'extract_text': ('toText', 'fromPdf'),
+};
+
+String _toolTitle(ToolSpec tool) {
+  final c = _convertTitle[tool.id];
+  if (c == null) return t(tool.titleKey);
+  return '${t(c.$1)} · ${t(c.$2)}';
+}
 
 class SearchScreen extends StatefulWidget {
   const SearchScreen({
@@ -79,6 +96,7 @@ class _SearchScreenState extends State<SearchScreen> {
     final lower = q.toLowerCase();
     final tools = allTools.where((tool) {
       return t(tool.titleKey).toLowerCase().contains(lower) ||
+          _toolTitle(tool).toLowerCase().contains(lower) ||
           t(tool.subtitleKey).toLowerCase().contains(lower) ||
           tool.aliases.any((a) => a.toLowerCase().contains(lower));
     }).toList();
@@ -141,28 +159,43 @@ class _SearchScreenState extends State<SearchScreen> {
           widget.bottomClearance,
         ),
         children: [
-          TextField(
-            controller: _ctrl,
-            focusNode: widget.focusNode,
-            textInputAction: TextInputAction.search,
-            decoration: InputDecoration(
-              prefixIcon: const Icon(Icons.search_rounded),
-              hintText: t('searchHintHome'),
-              suffixIcon: _ctrl.text.isNotEmpty
-                  ? IconButton(
-                      tooltip: t('clear'),
-                      icon: const Icon(Icons.close_rounded),
-                      onPressed: () {
-                        _ctrl.clear();
-                        _runSearch('');
-                      },
-                    )
-                  : null,
-            ),
-            onChanged: (v) {
-              setState(() {});
-              _onQueryChanged(v);
-            },
+          NHeader(label: appBrandWorkingName, title: t('searchHintHome')),
+          const SizedBox(height: 16),
+          NGlass(
+            radius: 26,
+            height: 52,
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Row(children: [
+              Icon(Icons.search_rounded, size: 20, color: tk.textSupporting),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextField(
+                  controller: _ctrl,
+                  focusNode: widget.focusNode,
+                  textInputAction: TextInputAction.search,
+                  decoration: InputDecoration(
+                    hintText: t('searchHintHome'),
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    filled: false,
+                    isDense: true,
+                  ),
+                  onChanged: (v) {
+                    setState(() {});
+                    _onQueryChanged(v);
+                  },
+                ),
+              ),
+              if (_ctrl.text.isNotEmpty)
+                GestureDetector(
+                  onTap: () {
+                    _ctrl.clear();
+                    _runSearch('');
+                  },
+                  child: Icon(Icons.close_rounded, size: 20, color: tk.textSupporting),
+                ),
+            ]),
           ),
           ValueListenableBuilder<({int done, int total})>(
             valueListenable: SearchIndex.progress,
@@ -191,16 +224,17 @@ class _SearchScreenState extends State<SearchScreen> {
             )
           else ...[
             if (_toolHits.isNotEmpty) ...[
-              Text(t('toolsTab'), style: AppType.section(context)),
-              const SizedBox(height: AppSpace.s8),
-              GlassSurface(
+              Text(t('toolsTab'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800).copyWith(color: tk.textPrimary)),
+              const SizedBox(height: 10),
+              NGlass(
+                radius: 26,
                 child: Column(
                   children: [
                     for (var i = 0; i < _toolHits.length; i++) ...[
                       ListTile(
-                        leading: ToolIcon(toolId: _toolHits[i].id, size: 40),
+                        leading: ToolIcon(toolId: _toolHits[i].id, size: 38),
                         title: Text(
-                          t(_toolHits[i].titleKey),
+                          _toolTitle(_toolHits[i]),
                           style: AppType.toolTitle(context),
                         ),
                         subtitle: Text(
@@ -217,12 +251,12 @@ class _SearchScreenState extends State<SearchScreen> {
                       if (i + 1 < _toolHits.length)
                         Padding(
                           padding: const EdgeInsetsDirectional.only(
-                            start: 62,
+                            start: 66,
                             end: 14,
                           ),
                           child: Divider(
                             height: 1,
-                            color: tk.divider.withValues(alpha: 0.55),
+                            color: const Color(0x2E788CBE),
                           ),
                         ),
                     ],
@@ -232,8 +266,8 @@ class _SearchScreenState extends State<SearchScreen> {
               const SizedBox(height: AppSpace.s20),
             ],
             if (_docHits.isNotEmpty) ...[
-              Text(t('myFiles'), style: AppType.section(context)),
-              const SizedBox(height: AppSpace.s8),
+              Text(t('myFiles'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800).copyWith(color: tk.textPrimary)),
+              const SizedBox(height: 10),
               for (var i = 0; i < _docHits.length; i++) ...[
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,

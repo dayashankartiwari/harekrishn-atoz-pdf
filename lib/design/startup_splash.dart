@@ -56,7 +56,7 @@ class _StartupHostState extends State<StartupHost> {
       await Future.wait([
         initFuture,
         if (!isTestEnv && !reduceMotion)
-          Future<void>.delayed(const Duration(milliseconds: 3000)),
+          Future<void>.delayed(const Duration(milliseconds: 4800)),
       ]);
 
       SearchIndex.start();
@@ -73,7 +73,7 @@ class _StartupHostState extends State<StartupHost> {
       loadPdfDefaults(prefs);
       appTheme.value =
           ThemeMode.values.asNameMap()[prefs.getString(themeKey)] ??
-          ThemeMode.dark;
+          ThemeMode.light;
       await prefs.setString(_bootKey, 'drawing first screen');
 
       if (!mounted) return;
@@ -97,9 +97,9 @@ class _StartupHostState extends State<StartupHost> {
       return MaterialApp(
         debugShowCheckedModeBanner: false,
         home: Scaffold(
-          backgroundColor: const Color(0xFF101319),
+          backgroundColor: const Color(0xFF0A1226),
           appBar: AppBar(
-            backgroundColor: const Color(0xFF101319),
+            backgroundColor: const Color(0xFF0A1226),
             foregroundColor: const Color(0xFFF4F6FC),
             title: const Text('Could not start'),
           ),

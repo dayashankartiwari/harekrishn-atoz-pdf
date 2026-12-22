@@ -1,13 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'glass_surface.dart';
+import 'sf_icons.dart';
 import 'tokens.dart';
 
 /// Calm empty-state card with an action-oriented prompt.
 class EmptyState extends StatelessWidget {
   const EmptyState({
     super.key,
-    required this.icon,
+    this.icon,
+    this.sf,
     required this.title,
     required this.subtitle,
     this.primaryLabel,
@@ -16,7 +18,8 @@ class EmptyState extends StatelessWidget {
     this.onSecondary,
   });
 
-  final IconData icon;
+  final IconData? icon;
+  final String? sf;
   final String title;
   final String subtitle;
   final String? primaryLabel;
@@ -39,7 +42,7 @@ class EmptyState extends StatelessWidget {
               color: tk.primary.withValues(alpha: 0.14),
               borderRadius: BorderRadius.circular(16),
             ),
-            child: Icon(icon, size: 28, color: tk.primary),
+            child: sf != null ? SfIcon(sf!, size: 28, color: tk.primary) : Icon(icon, size: 28, color: tk.primary),
           ),
           const SizedBox(height: AppSpace.s16),
           Text(title, style: AppType.section(context), textAlign: TextAlign.center),

@@ -1,8 +1,9 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../design/tokens.dart';
 import '../l10n.dart';
+import '../design/n_sheet.dart';
+import '../design/n_widgets.dart';
 import '../tools/tool_icon.dart';
 import '../design/glass_surface.dart' show showGlassSheet;
 
@@ -19,22 +20,13 @@ Future<void> showCreateSheet({
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    backgroundColor: AppTokens.of(context).panel,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.sheet)),
-    ),
     builder: (ctx) => SafeArea(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(AppSpace.s16, 0, AppSpace.s16, AppSpace.s16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-              child: Text(t('createNew'), style: AppType.section(ctx)),
-            ),
-            const SizedBox(height: 8),
+            NSheetTitle(t('createNew')),
             _CreateActionTile(
               toolId: 'scan_doc',
               title: t('scanDocument'),
@@ -92,24 +84,14 @@ class _CreateActionTile extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
-    final tk = AppTokens.of(context);
-    return ListTile(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      leading: ToolIcon(toolId: toolId, size: 44),
-      title: Text(title, style: AppType.toolTitle(context)),
-      subtitle: Text(
-        subtitle,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: AppType.metadata(context),
-      ),
-      trailing: Icon(Icons.chevron_right_rounded, color: tk.textSupporting),
-      onTap: () {
-        HapticFeedback.selectionClick();
-        onTap();
-      },
-    );
-  }
+  Widget build(BuildContext context) => NSheetRow(
+        icon: ToolIcon.iconById[toolId] ?? Icons.help_outline_rounded,
+        hue: hueOfTool(toolId),
+        title: title,
+        subtitle: subtitle,
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+      );
 }

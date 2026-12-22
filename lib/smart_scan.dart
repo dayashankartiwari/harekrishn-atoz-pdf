@@ -109,18 +109,39 @@ double skewAngle(img.Image im) {
 img.Image rotateSmall(img.Image im, double degrees) {
   if (degrees == 0) return im;
   final paper = _paperColour(im);
-  final rgba = im.numChannels == 4 ? im : im.convert(numChannels: 4);
-  final turned = img.copyRotate(
-    rgba,
-    angle: degrees,
-    interpolation: img.Interpolation.linear,
-  );
-  final canvas = img.Image(width: turned.width, height: turned.height);
-  img.fill(canvas, color: img.ColorRgb8(paper.$1, paper.$2, paper.$3));
-  img.compositeImage(canvas, turned);
-  final x = ((turned.width - im.width) / 2).round();
-  final y = ((turned.height - im.height) / 2).round();
-  return img.copyCrop(canvas, x: x, y: y, width: im.width, height: im.height);
+  final w = im.width, h = im.height;
+  final src = im.getBytes(order: img.ChannelOrder.rgb);
+  final out = Uint8List(w * h * 3);
+  // Clockwise turn about the centre. Each output pixel looks up where it came from (bilinear).
+  final rad = degrees * math.pi / 180;
+  final cs = math.cos(rad), sn = math.sin(rad);
+  final cx = (w - 1) / 2, cy = (h - 1) / 2;
+  var o = 0;
+  for (var y = 0; y < h; y++) {
+    final dy = y - cy;
+    for (var x = 0; x < w; x++) {
+      final dx = x - cx;
+      final sx = dx * cs + dy * sn + cx;
+      final sy = -dx * sn + dy * cs + cy;
+      if (sx < 0 || sy < 0 || sx > w - 1 || sy > h - 1) {
+        out[o++] = paper.$1;
+        out[o++] = paper.$2;
+        out[o++] = paper.$3;
+        continue;
+      }
+      final x0 = sx.floor(), y0 = sy.floor();
+      final x1 = x0 + 1 < w ? x0 + 1 : x0, y1 = y0 + 1 < h ? y0 + 1 : y0;
+      final fx = sx - x0, fy = sy - y0;
+      final i00 = (y0 * w + x0) * 3, i10 = (y0 * w + x1) * 3;
+      final i01 = (y1 * w + x0) * 3, i11 = (y1 * w + x1) * 3;
+      for (var c = 0; c < 3; c++) {
+        final top = src[i00 + c] * (1 - fx) + src[i10 + c] * fx;
+        final bot = src[i01 + c] * (1 - fx) + src[i11 + c] * fx;
+        out[o++] = (top * (1 - fy) + bot * fy).round();
+      }
+    }
+  }
+  return img.Image.fromBytes(width: w, height: h, bytes: out.buffer, numChannels: 3);
 }
 
 /// Median colour of the bright pixels, which is the paper.

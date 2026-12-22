@@ -1,8 +1,9 @@
+import 'convert/convert_tools.dart' show docxToTempPdf;
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
 import 'package:pdfrx/pdfrx.dart';
@@ -204,11 +205,19 @@ Future<PickedImportBatch> pickFilesAsTempPaths(
   BuildContext context, {
   void Function(int done, int total)? onProgress,
 }) async {
-  final files = await FilePicker.pickFiles(
-    type: FileType.custom,
-    allowedExtensions: ['jpg', 'jpeg', 'png', 'pdf'],
-  );
+  // Any file can be chosen: Android greys out .docx files whose type it does not know,
+  // so the name is checked after picking.
+  final picked = await FilePicker.pickFiles(type: FileType.any);
+  final files = [
+    for (final f in picked)
+      if (RegExp(r'\.(jpg|jpeg|png|pdf|docx)$', caseSensitive: false).hasMatch(f.name)) f,
+  ];
   if (files.isEmpty) {
+    if (picked.isNotEmpty && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Pick a PDF, Word or picture file')),
+      );
+    }
     return const PickedImportBatch(paths: [], isPdfPage: []);
   }
   final tmp = await (await getTemporaryDirectory()).createTemp('scanfam_import_');
@@ -220,9 +229,15 @@ Future<PickedImportBatch> pickFilesAsTempPaths(
       if (rawPath == null || rawPath.isEmpty) {
         throw StateError('Could not read ${f.name}');
       }
-      final copiedPath = await _copyToControlledTemp(rawPath, tmp, f.name);
+      var copiedPath = await _copyToControlledTemp(rawPath, tmp, f.name);
       final lower = f.name.toLowerCase();
-      if (lower.endsWith('.pdf') || rawPath.toLowerCase().endsWith('.pdf')) {
+      if (lower.endsWith('.docx')) {
+        if (!context.mounted) throw StateError('Screen closed while importing');
+        final pdfPath = await docxToTempPdf(context, copiedPath);
+        if (pdfPath == null) continue;
+        copiedPath = pdfPath;
+      }
+      if (lower.endsWith('.pdf') || lower.endsWith('.docx') || rawPath.toLowerCase().endsWith('.pdf')) {
         if (!context.mounted) throw StateError('Screen closed while importing');
         final pagePaths = await pdfToPageFiles(
           context,

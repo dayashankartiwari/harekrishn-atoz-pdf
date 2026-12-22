@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'sf_icons.dart';
 import 'tokens.dart';
 
 /// Standard tool row: 14px H / 12px V padding, 44px icon tile, 12px gap,
@@ -8,6 +9,7 @@ class ToolRow extends StatelessWidget {
   const ToolRow({
     super.key,
     required this.icon,
+    this.iconName,
     required this.title,
     required this.subtitle,
     required this.roleColor,
@@ -17,6 +19,9 @@ class ToolRow extends StatelessWidget {
   });
 
   final IconData icon;
+
+  /// Canvas icon name; drawn instead of [icon] when set.
+  final String? iconName;
   final String title;
   final String subtitle;
   final Color roleColor;
@@ -41,17 +46,11 @@ class ToolRow extends StatelessWidget {
                 height: 44,
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(AppRadius.iconTile),
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      roleColor.withValues(alpha: 0.28),
-                      roleColor.withValues(alpha: 0.07),
-                    ],
-                  ),
-                  border: Border.all(color: roleColor.withValues(alpha: 0.32)),
+                  color: roleColor.withValues(alpha: 0.16),
                 ),
-                child: Icon(icon, size: 24, color: roleColor),
+                child: iconName != null
+                    ? SfIcon(iconName!, size: 24, color: roleColor)
+                    : Icon(icon, size: 24, color: roleColor),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -66,7 +65,7 @@ class ToolRow extends StatelessWidget {
                         ),
                         if (pinned) ...[
                           const SizedBox(width: 6),
-                          Icon(Icons.star_rounded, size: 16, color: tk.protect),
+                          SfIcon('star', size: 16, color: tk.protect),
                         ],
                       ],
                     ),

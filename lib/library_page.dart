@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:ui' show ImageFilter;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
@@ -9,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'camera_page.dart';
+import 'design/sf_icons.dart';
 import 'design/floating_dock.dart';
 import 'design/tokens.dart';
 import 'edit_page.dart';
@@ -39,15 +39,17 @@ import 'tools/tool_guide.dart';
 import 'tools/tool_registry.dart';
 import 'translate_page.dart';
 import 'viewer_page.dart';
+import 'design/add_sheet.dart';
+import 'design/n_sheet.dart';
+import 'design/n_widgets.dart';
 import 'convert/convert_tools.dart';
 import 'design/glass_surface.dart' show showGlassSheet;
-import 'design/platform_icons.dart';
 
 const appTitle = 'ScanFam';
 
 enum _PicSource { camera, gallery, files }
 
-enum _DocSource { myFiles, device }
+enum _DocSource { camera, gallery, device, myFiles }
 
 class LibraryPage extends StatefulWidget {
   const LibraryPage({super.key, this.initialAction});
@@ -209,7 +211,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
               },
               docMenuBuilder: _docMenuBuilder,
               onScan: _scan,
-              onImportFiles: _fromFiles,
+              onImportFiles: _openImportSheet,
               onOpenSearch: _openSearch,
               onOpenSettings: _openSettings,
             ),
@@ -232,6 +234,15 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     String tool = '',
     bool clean = false,
   }) async {
+    int marks(ScanDoc d) => d.pageMeta.fold<int>(
+      0,
+      (n, m) =>
+          n +
+          ((m as Map)['overlays'] as List)
+              .where((o) => (o as Map)['mask'] != true && o['wm'] != true)
+              .length,
+    );
+    final before = (tool == 'sign' && doc != null) ? marks(doc) : null;
     await Navigator.push(
       context,
       MaterialPageRoute(
@@ -244,6 +255,14 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
         ),
       ),
     );
+    if (before != null && doc != null) {
+      // A signature was added: tag the document so the Signed filter in My Files finds it.
+      final id = doc.id;
+      final now = Store.all().where((d) => d.id == id).firstOrNull;
+      if (now != null && marks(now) > before && !now.tags.any((t) => t.toLowerCase() == 'signed')) {
+        await Store.setTags(now, [...now.tags, 'signed']);
+      }
+    }
     if (mounted) _refresh();
   }
 
@@ -252,6 +271,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     Future<List<String>> Function()? loadPaths,
     Future<PickedImportBatch> Function(BuildContext context)? loadBatchWithContext,
     bool skipCrop = false,
+    bool cleanLook = false,
   }) async {
     await Navigator.push(
       context,
@@ -264,7 +284,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
           loadPaths: loadPaths,
           loadBatchWithContext: loadBatchWithContext,
           folder: _folder,
-          cleanLook: false,
+          cleanLook: cleanLook,
           skipCrop: skipCrop,
         ),
         transitionsBuilder: (_, anim, _, child) =>
@@ -276,83 +296,6 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
 
   Future<void> _scan() => _takePhoto();
 
-  /// The plus button: a blurred overlay with Camera, Photos and Import Files.
-  void _openAddMenu() {
-    _lastBackAt = null;
-    showGeneralDialog<void>(
-      context: context,
-      barrierDismissible: true,
-      barrierLabel: t('cancel'),
-      barrierColor: Colors.black.withValues(alpha: 0.35),
-      transitionDuration: const Duration(milliseconds: 160),
-      transitionBuilder: (_, anim, _, child) =>
-          FadeTransition(opacity: anim, child: child),
-      pageBuilder: (ctx, _, _) => BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-        child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                Container(
-                  padding: const EdgeInsets.fromLTRB(12, 22, 12, 18),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(32),
-                  ),
-                  child: Row(
-                    children: [
-                      _AddOption(
-                        icon: Icons.photo_camera_outlined,
-                        label: t('camera'),
-                        onTap: () {
-                          Navigator.pop(ctx);
-                          _takePhoto();
-                        },
-                      ),
-                      _AddOption(
-                        icon: Icons.image_outlined,
-                        label: t('photos'),
-                        onTap: () {
-                          Navigator.pop(ctx);
-                          _fromGallery();
-                        },
-                      ),
-                      _AddOption(
-                        icon: Icons.upload_file_outlined,
-                        label: t('importFilesBtn'),
-                        onTap: () {
-                          Navigator.pop(ctx);
-                          _fromFiles();
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 22),
-                Material(
-                  color: Colors.white,
-                  shape: const CircleBorder(),
-                  child: InkWell(
-                    customBorder: const CircleBorder(),
-                    onTap: () => Navigator.pop(ctx),
-                    child: const SizedBox(
-                      width: 60,
-                      height: 60,
-                      child: Icon(Icons.close_rounded, color: Colors.black, size: 30),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 24),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   Future<Uint8List?> _scanOne() async {
     final paths = await Navigator.push<List<String>>(
       context,
@@ -362,12 +305,15 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     return normalizeImage(await XFile(paths.first).readAsBytes());
   }
 
-  Future<void> _scanIdCard() async {
+  /// [firstPath] is a front picture already taken by the camera. [passport] makes a one-sided page.
+  Future<void> _scanIdCard({String? firstPath, bool passport = false}) async {
     try {
-      _msg('Scan the front of the card');
-      final front = await _pickOnePicture();
+      if (firstPath == null) _msg('Scan the front of the card');
+      final front = firstPath != null
+          ? await normalizeImage(await XFile(firstPath).readAsBytes())
+          : await _pickOnePicture();
       if (front == null || !mounted) return;
-      final both = await showDialog<bool>(
+      final both = passport ? false : await showDialog<bool>(
         context: context,
         builder: (_) => AlertDialog(
           title: Text(t('backSide')),
@@ -393,12 +339,18 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
   }
 
   Future<void> _takePhoto() async {
+    var mode = CameraMode.document;
     final paths = await Navigator.push<List<String>>(
       context,
-      MaterialPageRoute(builder: (_) => const CameraPage()),
+      MaterialPageRoute(builder: (_) => CameraPage(showModes: true, onMode: (m) => mode = m)),
     );
     if (paths == null || paths.isEmpty || !mounted) return;
-    await _openImportSession(loadPaths: () async => paths);
+    if (mode == CameraMode.idCard || mode == CameraMode.passport) {
+      await _scanIdCard(firstPath: paths.first, passport: mode == CameraMode.passport);
+      return;
+    }
+    // A receipt is taken with the clean paper look, so the print is crisp.
+    await _openImportSession(loadPaths: () async => paths, cleanLook: mode == CameraMode.receipt);
   }
 
   Future<void> _fromGallery() => _openImportSession(
@@ -625,16 +577,21 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
   /// Lets the user pick one PDF or picture from the device and saves it in My Files,
   /// so every tool can work on it like on a document the app made itself.
   Future<ScanDoc?> _importDeviceDoc() async {
-    final files = await FilePicker.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png'],
-    );
+    final files = await FilePicker.pickFiles(type: FileType.any);
     if (files.isEmpty || !mounted) return null;
     final f = files.first;
-    final path = f.path;
+    var path = f.path;
     if (path == null) {
       _msg('Could not read ${f.name}');
       return null;
+    }
+    if (!RegExp(r'\.(pdf|docx|jpg|jpeg|png)$', caseSensitive: false).hasMatch(path)) {
+      _msg('Pick a PDF, Word or picture file');
+      return null;
+    }
+    if (path.toLowerCase().endsWith('.docx')) {
+      path = await docxToTempPdf(context, path);
+      if (path == null || !mounted) return null;
     }
     try {
       final pageBytes = path.toLowerCase().endsWith('.pdf')
@@ -654,21 +611,26 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
 
   /// Merges PDFs picked from the device into one new document.
   Future<void> _mergeFromDevice() async {
-    final files = await FilePicker.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['pdf'],
-    );
+    final picked = await FilePicker.pickFiles(type: FileType.any);
+    final files = [
+      for (final f in picked)
+        if (RegExp(r'\.(pdf|docx)$', caseSensitive: false).hasMatch(f.name)) f,
+    ];
     if (files.isEmpty || !mounted) return;
     if (files.length < 2) {
-      _msg('Pick two or more PDFs to merge');
+      _msg('Pick two or more PDF or Word files to merge');
       return;
     }
     try {
       final pages = <PageSave>[];
       for (final f in files) {
-        final path = f.path;
+        var path = f.path;
         if (path == null) throw StateError('Could not read ${f.name}');
         if (!mounted) return;
+        if (path.toLowerCase().endsWith('.docx')) {
+          path = await docxToTempPdf(context, path);
+          if (path == null || !mounted) return;
+        }
         for (final b in await pdfToPages(context, path)) {
           pages.add(PageSave(b));
         }
@@ -680,49 +642,29 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       );
       if (mounted) {
         _refresh();
-        _msg('Merged ${files.length} PDFs into My Files');
+        _msg('Merged ${files.length} files into My Files');
       }
     } catch (e) {
       if (mounted) _msg('Could not merge: $e');
     }
   }
 
-  void _openMergeSourceSheet() {
-    showGlassSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: Icon(
-                Icons.folder_outlined,
-                color: AppTokens.of(ctx).primary,
-              ),
-              title: Text(t('myFiles'), style: AppType.toolTitle(ctx)),
-              onTap: () async {
-                Navigator.pop(ctx);
-                await _openFolderPage('');
-                if (mounted) _msg(t('mergeHint'));
-              },
-            ),
-            ListTile(
-              leading: Icon(
-                Icons.smartphone_outlined,
-                color: AppTokens.of(ctx).primary,
-              ),
-              title: Text(t('chooseFromDevice'), style: AppType.toolTitle(ctx)),
-              onTap: () {
-                Navigator.pop(ctx);
-                _mergeFromDevice();
-              },
-            ),
-            const SizedBox(height: AppSpace.s8),
-          ],
-        ),
-      ),
-    );
+  Future<void> _openMergeSourceSheet() async {
+    final src = await _askDocSource();
+    if (src == null || !mounted) return;
+    switch (src) {
+      case _DocSource.camera:
+      case _DocSource.gallery:
+        final fresh = await _docFromSource(src);
+        if (fresh == null || !mounted) return;
+        await _openFolderPage('');
+        if (mounted) _msg(t('mergeHint'));
+      case _DocSource.device:
+        await _mergeFromDevice();
+      case _DocSource.myFiles:
+        await _openFolderPage('');
+        if (mounted) _msg(t('mergeHint'));
+    }
   }
 
   /// Asks where pictures should come from: camera, gallery or the device files.
@@ -732,33 +674,30 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     builder: (ctx) => SafeArea(
       child: Column(
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ListTile(
-            leading: Icon(
-              Icons.camera_alt_outlined,
-              color: AppTokens.of(ctx).primary,
-            ),
-            title: Text(t('camera'), style: AppType.toolTitle(ctx)),
+          NSheetTitle(t('addPagesTitle')),
+          NSheetRow(
+            sf: 'camera',
+            hue: NHue.blue,
+            title: t('camera'),
+            subtitle: t('addCamSub'),
             onTap: () => Navigator.pop(ctx, _PicSource.camera),
           ),
-          ListTile(
-            leading: Icon(
-              photosIcon,
-              color: AppTokens.of(ctx).primary,
-            ),
-            title: Text(t('fromGallery'), style: AppType.toolTitle(ctx)),
+          NSheetRow(
+            sf: 'gallery',
+            hue: NHue.pink,
+            title: Platform.isIOS ? t('photos') : t('galleryWord'),
+            subtitle: Platform.isIOS ? t('addPhotosSub') : t('addGallerySub'),
             onTap: () => Navigator.pop(ctx, _PicSource.gallery),
           ),
-          ListTile(
-            leading: Icon(
-              filesIcon,
-              color: AppTokens.of(ctx).primary,
-            ),
-            title: Text(t('openFileTitle'), style: AppType.toolTitle(ctx)),
-            subtitle: Text(t('importFileSub'), style: AppType.metadata(ctx)),
+          NSheetRow(
+            sf: 'files',
+            hue: NHue.green,
+            title: t('filesWord'),
+            subtitle: t('addFilesSub'),
             onTap: () => Navigator.pop(ctx, _PicSource.files),
           ),
-          const SizedBox(height: AppSpace.s8),
         ],
       ),
     ),
@@ -797,41 +736,78 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     }
   }
 
-  /// Asks whether a document comes from My Files or from the device.
-  Future<_DocSource?> _askDocSource() => showGlassSheet<_DocSource>(
+  /// One sheet for every PDF tool: Camera, Gallery (Photos on iPhone), Files and My Files.
+  /// [lockedOnly] shows only Files and My Files, for Unlock and Unmask.
+  Future<_DocSource?> _askDocSource({bool lockedOnly = false}) => showGlassSheet<_DocSource>(
     context: context,
     showDragHandle: true,
     builder: (ctx) => SafeArea(
       child: Column(
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ListTile(
-            leading: Icon(
-              Icons.folder_outlined,
-              color: AppTokens.of(ctx).primary,
+          NSheetTitle(t('chooseDoc')),
+          if (!lockedOnly) ...[
+            NSheetRow(
+              sf: 'camera',
+              hue: NHue.blue,
+              title: t('camera'),
+              subtitle: t('addCamSub'),
+              onTap: () => Navigator.pop(ctx, _DocSource.camera),
             ),
-            title: Text(t('myFiles'), style: AppType.toolTitle(ctx)),
-            onTap: () => Navigator.pop(ctx, _DocSource.myFiles),
-          ),
-          ListTile(
-            leading: Icon(
-              Icons.smartphone_outlined,
-              color: AppTokens.of(ctx).primary,
+            NSheetRow(
+              sf: 'gallery',
+              hue: NHue.pink,
+              title: Platform.isIOS ? t('photos') : t('galleryWord'),
+              subtitle: Platform.isIOS ? t('addPhotosSub') : t('addGallerySub'),
+              onTap: () => Navigator.pop(ctx, _DocSource.gallery),
             ),
-            title: Text(t('chooseFromDevice'), style: AppType.toolTitle(ctx)),
+          ],
+          NSheetRow(
+            sf: 'files',
+            hue: NHue.green,
+            title: t('filesWord'),
+            subtitle: lockedOnly ? t('docLockedFilesSub') : t('addFilesSub'),
             onTap: () => Navigator.pop(ctx, _DocSource.device),
           ),
-          const SizedBox(height: AppSpace.s8),
+          NSheetRow(
+            sf: 'imp',
+            hue: NHue.violet,
+            title: t('myFiles'),
+            subtitle: lockedOnly ? t('docLockedMySub') : t('docMyFilesSub'),
+            onTap: () => Navigator.pop(ctx, _DocSource.myFiles),
+          ),
         ],
       ),
     ),
   );
 
-  Future<ScanDoc?> _pickDocument() async {
-    final src = await _askDocSource();
+  /// Runs the camera or gallery import and returns the document it saved, or null if none.
+  Future<ScanDoc?> _newDocFrom(Future<void> Function() run) async {
+    final before = {for (final d in Store.all()) d.dir.path};
+    await run();
+    if (!mounted) return null;
+    final fresh = Store.all().where((d) => !before.contains(d.dir.path)).toList();
+    return fresh.isEmpty ? null : fresh.first;
+  }
+
+  Future<ScanDoc?> _docFromSource(_DocSource src) {
+    switch (src) {
+      case _DocSource.camera:
+        return _newDocFrom(_takePhoto);
+      case _DocSource.gallery:
+        return _newDocFrom(_fromGallery);
+      case _DocSource.device:
+        return _importDeviceDoc();
+      case _DocSource.myFiles:
+        return _pickAppDocument();
+    }
+  }
+
+  Future<ScanDoc?> _pickDocument({bool lockedOnly = false}) async {
+    final src = await _askDocSource(lockedOnly: lockedOnly);
     if (src == null || !mounted) return null;
-    if (src == _DocSource.device) return _importDeviceDoc();
-    return _pickAppDocument();
+    return _docFromSource(src);
   }
 
   Future<ScanDoc?> _pickAppDocument() async {
@@ -853,11 +829,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
             ),
             for (final d in pool)
               ListTile(
-                leading: Icon(
-                  d.locked
-                      ? Icons.lock_outline_rounded
-                      : Icons.description_outlined,
-                ),
+                leading: SfIcon(d.locked ? 'lock' : 'doc'),
                 title: Text(
                   d.name,
                   maxLines: 1,
@@ -888,17 +860,27 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     }
     final src = await _askDocSource();
     if (src == null || !mounted) return null;
+    if (src == _DocSource.camera || src == _DocSource.gallery) {
+      final fresh = await _docFromSource(src);
+      if (fresh == null) return null;
+      return (await fresh.pdf.readAsBytes(), fresh.name, fresh.folder);
+    }
     if (src == _DocSource.device) {
-      final files = await FilePicker.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['pdf'],
-      );
-      if (files.isEmpty) return null;
+      final files = await FilePicker.pickFiles(type: FileType.any);
+      if (files.isEmpty || !mounted) return null;
       final f = files.first;
-      final bytes = f.path != null ? await File(f.path!).readAsBytes() : null;
-      if (bytes == null) return null;
+      var path = f.path;
+      if (path == null || !RegExp(r'\.(pdf|docx)$', caseSensitive: false).hasMatch(path)) {
+        _msg('Pick a PDF or Word file');
+        return null;
+      }
+      if (path.toLowerCase().endsWith('.docx')) {
+        path = await docxToTempPdf(context, path);
+        if (path == null || !mounted) return null;
+      }
+      final bytes = await File(path).readAsBytes();
       final cleanName = f.name.replaceFirst(
-        RegExp(r'\.pdf$', caseSensitive: false),
+        RegExp(r'\.(pdf|docx)$', caseSensitive: false),
         '',
       );
       return (bytes, cleanName, '');
@@ -1086,6 +1068,15 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
         if (mounted) _refresh();
       case 'docx_to_images':
         await convertDocxToImages(context);
+      case 'text_to_pdf':
+        await convertTextToPdf(context, folder: _folder);
+        if (mounted) _refresh();
+      case 'text_to_docx':
+        await convertTextToDocx(context);
+      case 'text_to_images':
+        await convertTextToImages(context);
+      case 'docx_to_text':
+        await convertDocxToText(context);
       case 'pdf_to_images':
         final d = await _pickDocument();
         if (d == null || !mounted) return;
@@ -1097,12 +1088,12 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
               mainAxisSize: MainAxisSize.min,
               children: [
                 ListTile(
-                  leading: const Icon(Icons.image_outlined),
+                  leading: SfIcon('gallery', color: AppTokens.of(ctx).primary),
                   title: Text(t('toJpg')),
                   onTap: () => Navigator.pop(ctx, ExportFormat.jpg),
                 ),
                 ListTile(
-                  leading: const Icon(Icons.broken_image_outlined),
+                  leading: SfIcon('d2img', color: AppTokens.of(ctx).primary),
                   title: Text(t('toPng')),
                   onTap: () => Navigator.pop(ctx, ExportFormat.png),
                 ),
@@ -1137,7 +1128,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
           if (mounted) _msg('Could not export: $e');
         }
       case 'unmask_pdf':
-        final d = await _pickDocument();
+        final d = await _pickDocument(lockedOnly: true);
         if (d == null || !mounted) return;
         if (!d.hasMask) {
           _msg('This document has no draft mask boxes.');
@@ -1145,7 +1136,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
         }
         await exportDialog(context, d, format: ExportFormat.pdf);
       case 'unlock_pdf':
-        final unlockSrc = await _askDocSource();
+        final unlockSrc = await _askDocSource(lockedOnly: true);
         if (unlockSrc == null || !mounted) return;
         if (unlockSrc == _DocSource.device) {
           await _fromFiles();
@@ -1265,8 +1256,8 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
-                          secondary: Icon(
-                            tool.displayIcon,
+                          secondary: SfIcon(
+                            tool.iconName,
                             color: tool.resolveColor(AppTokens.of(ctx)),
                           ),
                           onChanged: (v) {
@@ -1391,55 +1382,11 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
 
   void _openImportSheet() {
     _lastBackAt = null;
-    showGlassSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: Icon(
-                Icons.camera_alt_outlined,
-                color: AppTokens.of(ctx).primary,
-              ),
-              title: Text(t('camera'), style: AppType.toolTitle(ctx)),
-              onTap: () {
-                Navigator.pop(ctx);
-                _takePhoto();
-              },
-            ),
-            ListTile(
-              leading: Icon(
-                photosIcon,
-                color: AppTokens.of(ctx).primary,
-              ),
-              title: Text(t('photos'), style: AppType.toolTitle(ctx)),
-              subtitle: Text(
-                t('toolSubImportPhotos'),
-                style: AppType.metadata(ctx),
-              ),
-              onTap: () {
-                Navigator.pop(ctx);
-                _fromGallery();
-              },
-            ),
-            ListTile(
-              leading: Icon(
-                filesIcon,
-                color: AppTokens.of(ctx).primary,
-              ),
-              title: Text(t('openFileTitle'), style: AppType.toolTitle(ctx)),
-              subtitle: Text(t('importFileSub'), style: AppType.metadata(ctx)),
-              onTap: () {
-                Navigator.pop(ctx);
-                _fromFiles();
-              },
-            ),
-            const SizedBox(height: AppSpace.s8),
-          ],
-        ),
-      ),
+    showAddSheet(
+      context,
+      onCamera: _takePhoto,
+      onGallery: _fromGallery,
+      onFiles: _fromFiles,
     );
   }
 
@@ -1448,7 +1395,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     final width = MediaQuery.sizeOf(context).width;
     final isTablet = width >= 760;
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
-    final clearance = isTablet ? AppSpace.s24 : floatingDockClearance(context);
+    final clearance = isTablet ? AppSpace.s24 : floatingDockClearance(context) + 12;
     final allDocs = Store.all();
     final tabIndex = _tab.clamp(0, 3);
 
@@ -1464,7 +1411,9 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
           final prefs = await SharedPreferences.getInstance();
           await prefs.setBool('home_grid_view', next);
         },
-        onImport: _openImportSheet,
+        onCamera: _takePhoto,
+        onGallery: _fromGallery,
+        onFiles: _fromFiles,
         onOpenSearch: _openSearch,
         onOpenTools: () => _selectTab(2),
         onOpenFolder: _openFolderPage,
@@ -1564,7 +1513,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
           );
       },
       child: Scaffold(
-        backgroundColor: AppTokens.of(context).canvas,
+        backgroundColor: Colors.transparent,
         body: isTablet
             ? Row(
                 children: [
@@ -1576,31 +1525,23 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
                       padding: const EdgeInsets.only(bottom: AppSpace.s12),
                       child: FloatingActionButton(
                         heroTag: 'rail_create',
-                        onPressed: _openAddMenu,
-                        child: const Icon(Icons.add_rounded),
+                        onPressed: _scan,
+                        tooltip: t('scan'),
+                        child: const SfIcon('scan', size: 26, color: Colors.white),
                       ),
                     ),
                     destinations: [
-                      NavigationRailDestination(
-                        icon: const Icon(Icons.home_outlined),
-                        selectedIcon: const Icon(Icons.home_rounded),
-                        label: Text(t('home')),
-                      ),
-                      NavigationRailDestination(
-                        icon: const Icon(Icons.folder_outlined),
-                        selectedIcon: const Icon(Icons.folder_rounded),
-                        label: Text(t('myFiles')),
-                      ),
-                      NavigationRailDestination(
-                        icon: const Icon(Icons.grid_view_outlined),
-                        selectedIcon: const Icon(Icons.grid_view_rounded),
-                        label: Text(t('tools')),
-                      ),
-                      NavigationRailDestination(
-                        icon: const Icon(Icons.settings_outlined),
-                        selectedIcon: const Icon(Icons.settings_rounded),
-                        label: Text(t('settings')),
-                      ),
+                      for (final (tab, label) in [
+                        (DockTab.home, t('home')),
+                        (DockTab.files, t('myFiles')),
+                        (DockTab.tools, t('tools')),
+                        (DockTab.settings, t('settings')),
+                      ])
+                        NavigationRailDestination(
+                          icon: DockTabIcon(tab, color: AppTokens.of(context).textSupporting),
+                          selectedIcon: DockTabIcon(tab, color: const Color(0xFF2F5BD8), filled: true),
+                          label: Text(label),
+                        ),
                     ],
                   ),
                   Expanded(
@@ -1624,12 +1565,12 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
                       child: FloatingDock(
                         currentIndex: tabIndex,
                         onSelect: _selectTab,
-                        onCreate: _openAddMenu,
                         homeLabel: t('home'),
                         filesLabel: t('myFiles'),
                         toolsLabel: t('tools'),
-                        cameraLabel: t('add'),
                         settingsLabel: t('settings'),
+                        addLabel: t('addPhotosOrFiles'),
+                        onAdd: _openImportSheet,
                       ),
                     ),
                 ],
@@ -1639,51 +1580,3 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
   }
 }
 
-class _AddOption extends StatelessWidget {
-  const _AddOption({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Expanded(
-    child: InkWell(
-      borderRadius: BorderRadius.circular(20),
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 66,
-              height: 66,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(color: Colors.black, width: 2),
-              ),
-              child: Icon(icon, color: Colors.black, size: 30),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              label,
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: Colors.black,
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
-}

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../design/document_row.dart' show formatPagesCount;
 import '../design/tokens.dart';
+import '../design/sf_icons.dart';
 import '../l10n.dart';
 import '../pdf_builder.dart';
 import '../design/glass_surface.dart' show showGlassSheet;
@@ -265,7 +266,7 @@ Future<SavePdfOptions?> showSavePdfSheet(
                         const SizedBox(height: AppSpace.s8),
                         SwitchListTile(
                           contentPadding: EdgeInsets.zero,
-                          secondary: Icon(Icons.lock_outline_rounded, color: tk.protect),
+                          secondary: SfIcon('lock', color: tk.protect),
                           title: Text(t('protectWithPassword'), style: AppType.body(ctx)),
                           value: protect,
                           onChanged: (v) {
@@ -286,7 +287,7 @@ Future<SavePdfOptions?> showSavePdfSheet(
                         ],
                         SwitchListTile(
                           contentPadding: EdgeInsets.zero,
-                          secondary: Icon(Icons.text_snippet_outlined, color: tk.ocr),
+                          secondary: SfIcon('p2doc', color: tk.ocr),
                           title: Text(t('makeSearchableTitle'), style: AppType.body(ctx)),
                           subtitle: Text(t('makeSearchableSub'), style: AppType.metadata(ctx)),
                           value: runOcr,

@@ -2,7 +2,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'design/tokens.dart' show appBrandWorkingName;
+import 'design/n_widgets.dart';
+import 'design/sf_icons.dart';
+import 'design/tokens.dart';
 
 const _key = 'app_lock';
 final _auth = LocalAuthentication();
@@ -69,34 +71,54 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     if (!_locked) return widget.child;
+    final tk = AppTokens.of(context);
     return Scaffold(
-      backgroundColor: const Color(0xFF0A1330),
+      backgroundColor: Colors.transparent,
       body: Center(
         child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(20),
-                child: Image.asset('assets/icon.png', width: 72, height: 72),
-              ),
-              const SizedBox(height: 16),
-              const Icon(
-                Icons.lock_outline_rounded,
-                size: 28,
-                color: Color(0xFF9DB2FF),
-              ),
-              const SizedBox(height: 12),
-              if (_error != null)
-                Text(
-                  'Could not unlock: $_error',
-                  style: const TextStyle(color: Color(0xFFB4BED1)),
-                  textAlign: TextAlign.center,
+          padding: const EdgeInsets.all(28),
+          child: NGlass(
+            radius: 32,
+            padding: const EdgeInsets.fromLTRB(28, 32, 28, 28),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(24),
+                  child: Image.asset('assets/icon.png', width: 84, height: 84),
                 ),
-              const SizedBox(height: 16),
-              FilledButton(onPressed: _unlock, child: const Text('Unlock')),
-            ],
+                const SizedBox(height: 16),
+                Text(appBrandWorkingName, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: tk.textPrimary)),
+                const SizedBox(height: 14),
+                NIconTile(sf: 'lock', hue: NHue.violet, size: 52),
+                if (_error != null) ...[
+                  const SizedBox(height: 14),
+                  Text(
+                    'Could not unlock: $_error',
+                    style: TextStyle(color: tk.textSupporting),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+                const SizedBox(height: 22),
+                Container(
+                  height: 54,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(27),
+                    gradient: const LinearGradient(colors: [Color(0xFF6E96FF), Color(0xFF916EFF)]),
+                  ),
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(27),
+                      onTap: _unlock,
+                      child: const Center(
+                        child: Text('Unlock', style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700)),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -150,7 +172,7 @@ class _AppLockSwitchState extends State<AppLockSwitch> {
   @override
   Widget build(BuildContext context) => IconButton(
     tooltip: (_on ?? false) ? 'App lock on' : 'App lock off',
-    icon: Icon((_on ?? false) ? Icons.lock : Icons.lock_open),
+    icon: SfIcon((_on ?? false) ? 'lock' : 'unlock', size: 24, color: AppTokens.of(context).primary),
     onPressed: _on == null ? null : _toggle,
   );
 }

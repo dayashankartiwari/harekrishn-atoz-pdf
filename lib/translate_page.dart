@@ -1,9 +1,13 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:google_mlkit_language_id/google_mlkit_language_id.dart';
 import 'package:google_mlkit_translation/google_mlkit_translation.dart';
 import 'package:share_plus/share_plus.dart';
 import 'l10n.dart';
+import 'design/n_sheet.dart';
+import 'design/n_widgets.dart';
+import 'design/sf_icons.dart';
+import 'design/tokens.dart';
 
 String _name(TranslateLanguage l) => l.name[0].toUpperCase() + l.name.substring(1);
 
@@ -78,6 +82,8 @@ class _TranslatePageState extends State<TranslatePage> {
           {bool detect = false}) =>
       DropdownButton<TranslateLanguage?>(
         isExpanded: true,
+        underline: const SizedBox(),
+        borderRadius: BorderRadius.circular(18),
         value: v,
         items: [
           if (detect) DropdownMenuItem(value: null, child: Text(t('detectAuto'))),
@@ -86,31 +92,40 @@ class _TranslatePageState extends State<TranslatePage> {
         onChanged: _busy ? null : on,
       );
 
+  Widget _langCard(String sf, NHue hue, String label, Widget drop) => NGlass(
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+        child: Row(children: [
+          NIconTile(sf: sf, hue: hue, size: 38),
+          const SizedBox(width: 14),
+          Text(label, style: const TextStyle(fontWeight: FontWeight.w800)),
+          const SizedBox(width: 14),
+          Expanded(child: drop),
+        ]),
+      );
+
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: Text(t('translate'))),
         body: ListView(padding: const EdgeInsets.all(16), children: [
-          Text(t('from')),
-          _drop(_source, (v) => setState(() => _source = v), detect: true),
-          Text(t('to')),
-          _drop(_target, (v) => setState(() => _target = v!)),
-          const SizedBox(height: 8),
-          FilledButton.icon(
-              onPressed: _busy ? null : _translate, icon: const Icon(Icons.translate), label: Text(t('translate'))),
+          _langCard('globe', NHue.blue, t('from'), _drop(_source, (v) => setState(() => _source = v), detect: true)),
+          const SizedBox(height: 12),
+          _langCard('swap', NHue.violet, t('to'), _drop(_target, (v) => setState(() => _target = v!))),
+          const SizedBox(height: 16),
+          NGradientButton(label: t('translate'), height: 52, onTap: _busy ? null : _translate),
           if (_busy) const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator()),
           if (_status.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_status)),
           if (_result.isNotEmpty) ...[
-            const Divider(height: 32),
-            SelectableText(_result),
-            const SizedBox(height: 8),
+            const SizedBox(height: 16),
+            NGlass(padding: const EdgeInsets.all(16), child: SelectableText(_result)),
+            const SizedBox(height: 12),
             Wrap(spacing: 8, children: [
               OutlinedButton.icon(
-                icon: const Icon(Icons.copy),
+                icon: SfIcon('doc', size: 18, color: AppTokens.of(context).primary),
                 label: Text(t('copy')),
                 onPressed: () => Clipboard.setData(ClipboardData(text: _result)),
               ),
               OutlinedButton.icon(
-                icon: const Icon(Icons.share),
+                icon: SfIcon('share', size: 18, color: AppTokens.of(context).primary),
                 label: Text(t('shareBtn')),
                 onPressed: () => SharePlus.instance.share(ShareParams(text: _result)),
               ),

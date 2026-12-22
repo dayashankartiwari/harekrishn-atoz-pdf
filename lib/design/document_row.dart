@@ -2,8 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n.dart';
 import '../store.dart';
-import 'glass_surface.dart';
+import 'n_widgets.dart';
 import 'tokens.dart';
+import 'sf_icons.dart';
 
 String formatPagesCount(int count) =>
     count == 1 ? '1 ${t('pageSingular')}' : '$count ${t('pagesWord')}';
@@ -17,10 +18,11 @@ String formatBytes(int? bytes) {
 
 String formatDocDate(DateTime dt) {
   final now = DateTime.now();
-  final sameDay = dt.year == now.year && dt.month == now.month && dt.day == now.day;
-  final hh = dt.hour.toString().padLeft(2, '0');
-  final mm = dt.minute.toString().padLeft(2, '0');
-  if (sameDay) return '$hh:$mm';
+  final today = DateTime(now.year, now.month, now.day);
+  final day = DateTime(dt.year, dt.month, dt.day);
+  final diff = today.difference(day).inDays;
+  if (diff == 0) return t('dateToday');
+  if (diff == 1) return t('dateYesterday');
   final mo = dt.month.toString().padLeft(2, '0');
   final dd = dt.day.toString().padLeft(2, '0');
   return '${dt.year}-$mo-$dd';
@@ -55,95 +57,53 @@ class DocumentRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tk = AppTokens.of(context);
-    final sizeText = formatBytes(doc.pdfSizeBytes);
     final dateText = formatDocDate(doc.created);
-    final pageCountText = formatPagesCount(doc.pages);
-    final metaParts = [
-      pageCountText,
-      if (sizeText.isNotEmpty) sizeText,
-      dateText,
-    ];
+    final metaParts = [formatPagesCount(doc.pages), dateText];
 
     final rowContent = Row(
-        children: [
-          _DocThumb(doc: doc, selected: selected, selecting: selecting),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  doc.name,
-                  style: AppType.toolTitle(context),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  metaParts.join(' · '),
-                  style: AppType.metadata(context),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                if (doc.tags.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    children: [
-                      for (final tag in doc.tags.take(3))
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: tk.raised,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(tag, style: AppType.metadata(context).copyWith(fontSize: 11)),
-                        ),
-                    ],
-                  ),
-                ],
-              ],
+      children: [
+        _DocThumb(doc: doc, selected: selected, selecting: selecting),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                doc.name,
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: tk.textPrimary),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(height: 1),
+              Text(
+                metaParts.join(' · '),
+                style: TextStyle(fontSize: 12.5, color: tk.textSupporting),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
+        ),
+        if (!selecting && onToggleFavourite != null && doc.favourite)
+          GestureDetector(
+            onTap: onToggleFavourite,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: SfIcon('star', color: tk.protect, size: 20),
             ),
           ),
-          if (!selecting && onToggleFavourite != null)
-            IconButton(
-              onPressed: onToggleFavourite,
-              icon: AnimatedSwitcher(
-                duration: shouldReduceMotion(context)
-                    ? Duration.zero
-                    : const Duration(milliseconds: 180),
-                child: Icon(
-                  doc.favourite ? Icons.star_rounded : Icons.star_outline_rounded,
-                  key: ValueKey(doc.favourite),
-                  color: doc.favourite ? tk.protect : tk.textSupporting,
-                  size: 22,
-                ),
-              ),
-            ),
-          if (!selecting && trailing != null) trailing!,
-        ],
-      );
+        if (!selecting && trailing != null) trailing!,
+      ],
+    );
 
-    if (flat) {
-      return InkWell(
-        onTap: onTap,
-        onLongPress: onLongPress,
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
-          child: rowContent,
-        ),
-      );
-    }
-
-    return GlassSurface(
+    return NGlass(
+      radius: 22,
+      height: 64,
+      fill: selected ? tk.primary.withValues(alpha: 0.18) : null,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
       onTap: onTap,
       onLongPress: onLongPress,
-      fillColor: selected ? tk.primary.withValues(alpha: 0.16) : null,
-      borderColor: selected ? tk.primary : null,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       child: rowContent,
     );
   }
@@ -159,39 +119,43 @@ class _DocThumb extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tk = AppTokens.of(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    Widget placeholder() => Container(color: Colors.white);
     return Stack(
       alignment: Alignment.center,
       children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(14),
-          child: Container(
-            width: 46,
-            height: 60,
-            color: tk.primary.withValues(alpha: 0.10),
-            child: doc.locked
-                ? Icon(Icons.lock_outline_rounded, color: tk.protect, size: 22)
-                : (doc.thumb.existsSync()
-                    ? Image.file(
-                        doc.thumb,
-                        width: 46,
-                        height: 60,
-                        fit: BoxFit.cover,
-                        cacheWidth: 120,
-                        errorBuilder: (_, _, _) => Icon(Icons.description_outlined, color: tk.textSupporting),
-                      )
-                    : Icon(Icons.description_outlined, color: tk.textSupporting)),
+        Container(
+          width: 36,
+          height: 44,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(11),
+            border: Border.all(color: dark ? const Color(0x29FFFFFF) : const Color(0xFFD5E0F5)),
           ),
+          clipBehavior: Clip.antiAlias,
+          child: doc.locked
+              ? SfIcon('lock', color: tk.protect, size: 20)
+              : (doc.thumb.existsSync()
+                  ? Image.file(
+                      doc.thumb,
+                      width: 36,
+                      height: 44,
+                      fit: BoxFit.cover,
+                      cacheWidth: 100,
+                      errorBuilder: (_, _, _) => placeholder(),
+                    )
+                  : placeholder()),
         ),
         if (selecting)
           Positioned(
-            right: 2,
-            bottom: 2,
+            right: -2,
+            bottom: -2,
             child: Container(
               width: 20,
               height: 20,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: selected ? tk.primary : tk.panel.withValues(alpha: 0.9),
+                color: selected ? tk.primary : tk.panel,
                 border: Border.all(color: selected ? tk.primary : tk.divider, width: 1.5),
               ),
               child: selected ? Icon(Icons.check_rounded, size: 14, color: tk.onPrimary) : null,

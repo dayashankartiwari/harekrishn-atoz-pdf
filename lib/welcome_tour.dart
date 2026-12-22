@@ -1,17 +1,14 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'design/brand_mark.dart';
+import 'design/glass_surface.dart' show showGlassSheet;
 import 'design/tokens.dart';
 import 'l10n.dart';
 import 'library_page.dart';
 import 'onboarding.dart' show LanguageList, welcomedKey;
-import 'tools/tool_icon.dart';
-import 'tools/tool_registry.dart';
-import 'design/glass_surface.dart' show showGlassSheet;
-
 
 /// Shows the welcome tour on the first start, then the app.
 class FirstRunGate extends StatefulWidget {
@@ -39,7 +36,12 @@ class _FirstRunGateState extends State<FirstRunGate> {
   }
 }
 
-/// Four slides, each with a small animated demo: welcome, scan, edit, export.
+bool _isDark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
+
+const _gradA = Color(0xFF6E96FF);
+const _gradB = Color(0xFF916EFF);
+
+/// Six slides: big coloured word and paper cards that scan, sort, find, sign, convert and protect.
 class WelcomeTour extends StatefulWidget {
   const WelcomeTour({super.key, required this.onDone});
 
@@ -49,17 +51,14 @@ class WelcomeTour extends StatefulWidget {
   State<WelcomeTour> createState() => _WelcomeTourState();
 }
 
-class _WelcomeTourState extends State<WelcomeTour> with SingleTickerProviderStateMixin {
-  late final AnimationController _bg =
-      AnimationController(vsync: this, duration: const Duration(seconds: 9))..repeat();
+class _WelcomeTourState extends State<WelcomeTour> {
   final _pages = PageController();
   int _index = 0;
-  static const _count = 5;
+  static const _count = 6;
 
   @override
   void dispose() {
     _pages.dispose();
-    _bg.dispose();
     super.dispose();
   }
 
@@ -67,10 +66,7 @@ class _WelcomeTourState extends State<WelcomeTour> with SingleTickerProviderStat
     if (_index == _count - 1) {
       widget.onDone();
     } else {
-      _pages.nextPage(
-        duration: const Duration(milliseconds: 280),
-        curve: Curves.easeOut,
-      );
+      _pages.nextPage(duration: const Duration(milliseconds: 320), curve: Curves.easeOutCubic);
     }
   }
 
@@ -78,58 +74,49 @@ class _WelcomeTourState extends State<WelcomeTour> with SingleTickerProviderStat
     showGlassSheet<void>(
       context: context,
       showDragHandle: true,
-      builder: (ctx) =>
-          SafeArea(child: LanguageList(onPicked: () => Navigator.pop(ctx))),
+      builder: (ctx) => SafeArea(child: LanguageList(onPicked: () => Navigator.pop(ctx))),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final titles = [
-      t('welcomeHeadline'),
-      t('tourScanT'),
-      t('tourConvT'),
-      t('tourToolsT'),
-      t('tourSafeT'),
-    ];
-    final subs = [
-      t('w1s'),
-      t('tourScanS'),
-      t('tourConvS'),
-      t('tourToolsS'),
-      t('tourSafeS'),
-    ];
-    const groups = [
-      <String>[],
-      ['scan_doc', 'import_photos', 'import_files', 'id_card', 'qr_scan', 'extract_text'],
-      ['import_photos', 'pdf_to_images', 'image_to_docx', 'pdf_to_docx', 'docx_to_pdf', 'docx_to_images'],
-      ['merge_pdfs', 'split_pdf', 'reorder_pdf', 'compress_pdf', 'add_watermark', 'edit_pdf'],
-      ['lock_pdf', 'unlock_pdf', 'mask_details', 'sign_pdf', 'highlight', 'print_pdf'],
-    ];
     final tk = AppTokens.of(context);
+    final titles = [for (var i = 1; i <= _count; i++) t('tourG${i}T')];
+    final subs = [for (var i = 1; i <= _count; i++) t('tourG${i}S')];
     return Scaffold(
-      backgroundColor: tk.canvas,
-      body: Stack(children: [
-        Positioned.fill(child: _Blobs(ctl: _bg)),
-        SafeArea(
+      backgroundColor: Colors.transparent,
+      body: AnimatedContainer(
+        duration: const Duration(milliseconds: 500),
+        decoration: BoxDecoration(
+          gradient: _isDark(context)
+              ? null
+              : LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    _tints[_index].$1.withValues(alpha: 0.8),
+                    _tints[_index].$2.withValues(alpha: 0.8),
+                  ],
+                ),
+        ),
+        child: SafeArea(
         child: Column(
           children: [
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
-                child: TextButton.icon(
-                  onPressed: _pickLanguage,
-                  icon: Icon(
-                    Icons.translate_rounded,
-                    size: 18,
-                    color: tk.textSupporting,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
+              child: Row(
+                children: [
+                  TextButton(
+                    onPressed: widget.onDone,
+                    child: Text(t('skip'), style: TextStyle(color: tk.textSupporting, fontWeight: FontWeight.w600)),
                   ),
-                  label: Text(
-                    langs[appLang.value] ?? 'English',
-                    style: TextStyle(color: tk.textSupporting),
+                  const Spacer(),
+                  TextButton.icon(
+                    onPressed: _pickLanguage,
+                    icon: Icon(Icons.translate_rounded, size: 18, color: tk.textSupporting),
+                    label: Text(langs[appLang.value] ?? 'English', style: TextStyle(color: tk.textSupporting)),
                   ),
-                ),
+                ],
               ),
             ),
             Expanded(
@@ -137,282 +124,579 @@ class _WelcomeTourState extends State<WelcomeTour> with SingleTickerProviderStat
                 controller: _pages,
                 itemCount: _count,
                 onPageChanged: (i) => setState(() => _index = i),
-                itemBuilder: (_, i) => Center(
-                  child: i == 0
-                      ? _Hero(ctl: _bg)
-                      : _FeatureGrid(ids: groups[i], active: i == _index, scan: i == 1),
-                ),
+                itemBuilder: (_, i) => _Slide(index: i, active: i == _index),
               ),
             ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 28),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    titles[_index],
-                    style: TextStyle(
-                      color: tk.textPrimary,
-                      fontSize: 28,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.5,
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 250),
+                    child: Text(
+                      titles[_index],
+                      key: ValueKey('t$_index'),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: tk.textPrimary, fontSize: 28, fontWeight: FontWeight.w800, letterSpacing: -0.5),
                     ),
                   ),
                   const SizedBox(height: 8),
-                  Text(
-                    subs[_index],
-                    style: TextStyle(
-                      color: tk.textSupporting,
-                      fontSize: 15,
-                      height: 1.4,
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 250),
+                    child: Text(
+                      subs[_index],
+                      key: ValueKey('s$_index'),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: tk.textSupporting, fontSize: 15, height: 1.4),
                     ),
                   ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 22),
+                  _ContinueButton(
+                    label: _index == _count - 1 ? t('tourStart') : t('tourContinue'),
+                    onTap: _next,
+                  ),
+                  const SizedBox(height: 18),
                   Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       for (var i = 0; i < _count; i++)
                         AnimatedContainer(
-                          duration: const Duration(milliseconds: 200),
-                          margin: const EdgeInsets.only(right: 6),
-                          width: i == _index ? 26 : 8,
+                          duration: const Duration(milliseconds: 220),
+                          margin: const EdgeInsets.symmetric(horizontal: 3),
+                          width: i == _index ? 24 : 8,
                           height: 8,
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(4),
-                            color: i == _index ? tk.primary : tk.divider,
+                            color: i == _index ? tk.primary : tk.textSupporting.withValues(alpha: 0.3),
                           ),
                         ),
-                      const Spacer(),
-                      FilledButton(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: tk.primary,
-                          foregroundColor: tk.onPrimary,
-                          minimumSize: const Size(140, 52),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                        ),
-                        onPressed: _next,
-                        child: Text(
-                          _index == _count - 1
-                              ? t('tourStart')
-                              : t('tourContinue'),
-                          style: const TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
                     ],
                   ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 18),
                 ],
               ),
             ),
           ],
         ),
+        ),
       ),
-      ]),
     );
   }
 }
 
-/// Two soft colour clouds that drift behind the pages.
-class _Blobs extends StatelessWidget {
-  const _Blobs({required this.ctl});
+class _ContinueButton extends StatelessWidget {
+  const _ContinueButton({required this.label, required this.onTap});
 
-  final Animation<double> ctl;
+  final String label;
+  final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
-    final tk = AppTokens.of(context);
-    return IgnorePointer(
-      child: AnimatedBuilder(
-        animation: ctl,
-        builder: (_, __) {
-          final a = ctl.value * 2 * math.pi;
-          Widget blob(Color c, Alignment al, double size) => Align(
-                alignment: al,
-                child: Container(
-                  width: size,
-                  height: size,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: RadialGradient(colors: [c.withValues(alpha: 0.30), c.withValues(alpha: 0)]),
+  Widget build(BuildContext context) => Container(
+        height: 58,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(29),
+          gradient: const LinearGradient(colors: [_gradA, _gradB]),
+          boxShadow: const [BoxShadow(color: Color(0x475A64E6), blurRadius: 26, offset: Offset(0, 12))],
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(29),
+            onTap: onTap,
+            child: Row(
+              children: [
+                const SizedBox(width: 62),
+                Expanded(
+                  child: Text(
+                    label,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700),
                   ),
                 ),
-              );
-          return Stack(children: [
-            blob(tk.primary, Alignment(-0.9 + 0.25 * math.sin(a), -0.8 + 0.2 * math.cos(a)), 380),
-            blob(tk.protect, Alignment(0.95 - 0.25 * math.cos(a), 0.55 + 0.25 * math.sin(a)), 420),
-          ]);
-        },
-      ),
-    );
-  }
-}
-
-/// The logo with a pulsing ring and three tool icons floating around it.
-class _Hero extends StatelessWidget {
-  const _Hero({required this.ctl});
-
-  final Animation<double> ctl;
-
-  @override
-  Widget build(BuildContext context) {
-    final tk = AppTokens.of(context);
-    const floats = [
-      (Icons.document_scanner_outlined, -1.0, -0.8, 0.0),
-      (Icons.picture_as_pdf_outlined, 1.0, -0.2, 2.1),
-      (Icons.lock_outline_rounded, -0.85, 0.85, 4.2),
-    ];
-    return SizedBox(
-      width: 300,
-      height: 300,
-      child: AnimatedBuilder(
-        animation: ctl,
-        builder: (_, __) {
-          final a = ctl.value * 2 * math.pi;
-          final pulse = 0.5 + 0.5 * math.sin(a * 2);
-          return Stack(alignment: Alignment.center, children: [
-            Container(
-              width: 250 + 24 * pulse,
-              height: 250 + 24 * pulse,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(color: tk.primary.withValues(alpha: 0.35 - 0.25 * pulse), width: 2),
-              ),
+                Container(
+                  width: 42,
+                  height: 42,
+                  margin: const EdgeInsets.only(right: 8),
+                  decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0x40FFFFFF)),
+                  child: const Icon(Icons.arrow_forward_rounded, color: Colors.white, size: 22),
+                ),
+              ],
             ),
-            const BrandMark(size: 220, framed: true),
-            for (final (icon, x, y, ph) in floats)
-              Align(
-                alignment: Alignment(x * 0.92, y * 0.92 + 0.07 * math.sin(a * 3 + ph)),
-                child: Container(
-                  width: 54,
-                  height: 54,
-                  decoration: BoxDecoration(
-                    color: tk.panel,
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: tk.glassBorder),
-                  ),
-                  child: Icon(icon, color: tk.primary, size: 26),
-                ),
-              ),
-          ]);
-        },
-      ),
-    );
-  }
+          ),
+        ),
+      );
 }
 
-/// Six tools of one group as soft rounded tiles. They pop in one by one each time the page opens,
-/// and on the scan page a light bar sweeps over them.
-class _FeatureGrid extends StatefulWidget {
-  const _FeatureGrid({required this.ids, required this.active, required this.scan});
+const _tints = <(Color, Color)>[
+  (Color(0xFFEAF7F2), Color(0xFFEDF3FF)),
+  (Color(0xFFFFF4EC), Color(0xFFFFE9F1)),
+  (Color(0xFFEDE6FF), Color(0xFFE6EEFF)),
+  (Color(0xFFFFF4EC), Color(0xFFFFE9F1)),
+  (Color(0xFFEDE6FF), Color(0xFFE6EEFF)),
+  (Color(0xFFE2F6EE), Color(0xFFEAF7F2)),
+];
 
-  final List<String> ids;
+const _wordLight = [
+  Color(0xFF2F5BD8), Color(0xFFD6336C), Color(0xFF6B46D8),
+  Color(0xFFD6336C), Color(0xFF6B46D8), Color(0xFF12906A),
+];
+const _wordDark = [
+  Color(0xFF9DB8FF), Color(0xFFFF9DBF), Color(0xFFC0AAFF),
+  Color(0xFFFF9DBF), Color(0xFFC0AAFF), Color(0xFF6FE3BA),
+];
+
+// Card colours: lines tint, then the top bar colour.
+const _cardLight = [
+  (Color(0xFFDCE8FF), Color(0xFF2F5BD8)),
+  (Color(0xFFFFDCE8), Color(0xFFD6336C)),
+  (Color(0xFFDDF5EA), Color(0xFF12906A)),
+  (Color(0xFFFFEBD2), Color(0xFFB85A00)),
+  (Color(0xFFE9E0FF), Color(0xFF6B46D8)),
+  (Color(0xFFFFF3C9), Color(0xFF8F6A00)),
+];
+const _cardDark = [
+  Color(0xFF9DB8FF), Color(0xFFFF9DBF), Color(0xFF6FE3BA),
+  Color(0xFFFFB871), Color(0xFFC0AAFF), Color(0xFFFFD96A),
+];
+
+// Positions on the 390 x 520 stage: scattered, then grid.
+const _scatter = [
+  Offset(10, 164), Offset(270, 154), Offset(140, 264),
+  Offset(20, 344), Offset(270, 334), Offset(150, 414),
+];
+const _scatterRot = [-18.0, 12.0, -6.0, 10.0, -14.0, 16.0];
+const _grid = [
+  Offset(40, 164), Offset(147, 164), Offset(254, 164),
+  Offset(40, 284), Offset(147, 284), Offset(254, 284),
+];
+const _matchSpot = Offset(147, 214);
+const _matchIndex = 3;
+
+/// Seconds of animation on one page. The last frame stays on screen.
+const _pageSeconds = 3.0;
+
+double _sm(double x) {
+  final v = x.clamp(0.0, 1.0);
+  return v * v * (3 - 2 * v);
+}
+
+double _out(double x) {
+  final v = x.clamp(0.0, 1.0);
+  return 1 - math.pow(1 - v, 3).toDouble();
+}
+
+double _back(double x) {
+  final v = x.clamp(0.0, 1.0);
+  const c = 1.70158;
+  return 1 + (c + 1) * math.pow(v - 1, 3) + c * math.pow(v - 1, 2);
+}
+
+double _lerp(double a, double b, double k) => a + (b - a) * k;
+
+double _sg(double l, double a, double b) => ((l - a) / (b - a)).clamp(0.0, 1.0);
+
+class _Slide extends StatefulWidget {
+  const _Slide({required this.index, required this.active});
+
+  final int index;
   final bool active;
-  final bool scan;
 
   @override
-  State<_FeatureGrid> createState() => _FeatureGridState();
+  State<_Slide> createState() => _SlideState();
 }
 
-class _FeatureGridState extends State<_FeatureGrid> with TickerProviderStateMixin {
-  late final AnimationController _in =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 1100));
-  late final AnimationController _sweep =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 1800));
+class _SlideState extends State<_Slide> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: Duration(milliseconds: (_pageSeconds * 1000).round()),
+  );
+  bool _still = false;
 
   @override
   void initState() {
     super.initState();
-    if (widget.active) _play();
+    if (widget.active) _c.forward();
   }
 
   @override
-  void didUpdateWidget(_FeatureGrid old) {
+  void didUpdateWidget(_Slide old) {
     super.didUpdateWidget(old);
-    if (widget.active && !old.active) _play();
-    if (!widget.active) _sweep.stop();
+    if (widget.active && !old.active) {
+      _c.forward(from: 0);
+    } else if (!widget.active && old.active) {
+      _c.stop();
+      _c.value = 0;
+    }
   }
 
-  void _play() {
-    _in.forward(from: 0);
-    if (widget.scan) _sweep.repeat();
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
   }
 
   @override
   void dispose() {
-    _in.dispose();
-    _sweep.dispose();
+    _c.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final dark = _isDark(context);
     final tk = AppTokens.of(context);
-    final ids = widget.ids;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24),
-      child: Stack(children: [
-        GridView.count(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          crossAxisCount: 3,
-          mainAxisSpacing: 14,
-          crossAxisSpacing: 14,
-          childAspectRatio: 0.86,
-          children: [
-            for (var n = 0; n < ids.length; n++)
-              AnimatedBuilder(
-                animation: _in,
-                builder: (_, child) {
-                  final v = Curves.easeOutBack.transform(
-                    Interval(n * 0.1, n * 0.1 + 0.5, curve: Curves.linear).transform(_in.value),
-                  );
-                  return Opacity(
-                    opacity: v.clamp(0.0, 1.0),
-                    child: Transform.scale(scale: 0.5 + 0.5 * v, child: child),
-                  );
-                },
-                child: Column(children: [
-                  ToolIcon(toolId: ids[n], size: 72),
-                  const SizedBox(height: 8),
-                  Text(
-                    t(findToolById(ids[n])!.titleKey),
-                    textAlign: TextAlign.center,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: tk.textPrimary, fontSize: 12.5, fontWeight: FontWeight.w600, height: 1.2),
-                  ),
-                ]),
-              ),
-          ],
+    final word = t('tourG${widget.index + 1}T');
+    return Center(
+      child: FittedBox(
+        fit: BoxFit.contain,
+        child: SizedBox(
+          width: 390,
+          height: 520,
+          child: AnimatedBuilder(
+            animation: _c,
+            builder: (_, _) {
+              final l = _still ? _pageSeconds : _c.value * _pageSeconds;
+              return _Stage(index: widget.index, l: l, dark: dark, tk: tk, word: word);
+            },
+          ),
         ),
-        if (widget.scan)
-          Positioned.fill(
-            child: IgnorePointer(
-              child: AnimatedBuilder(
-                animation: _sweep,
-                builder: (_, __) => Align(
-                  alignment: Alignment(0, -1 + 2 * _sweep.value),
-                  child: Container(
-                    height: 3,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(2),
-                      gradient: LinearGradient(colors: [
-                        tk.primary.withValues(alpha: 0),
-                        tk.primary,
-                        tk.primary.withValues(alpha: 0),
-                      ]),
-                      boxShadow: [BoxShadow(color: tk.primary.withValues(alpha: 0.6), blurRadius: 12)],
+      ),
+    );
+  }
+}
+
+class _Stage extends StatelessWidget {
+  const _Stage({
+    required this.index,
+    required this.l,
+    required this.dark,
+    required this.tk,
+    required this.word,
+  });
+
+  final int index;
+  final double l;
+  final bool dark;
+  final AppTokens tk;
+  final String word;
+
+  Widget _card(int j, double x, double y, double rot, double scale, double op, double tick) {
+    final bar = dark ? _cardDark[j] : _cardLight[j].$2;
+    final line = dark ? _cardDark[j].withValues(alpha: 0.3) : _cardLight[j].$1;
+    return Positioned(
+      left: x,
+      top: y,
+      child: Opacity(
+        opacity: op.clamp(0.0, 1.0),
+        child: Transform.rotate(
+          angle: rot * math.pi / 180,
+          child: Transform.scale(
+            scale: scale.clamp(0.0, 3.0),
+            child: Container(
+              width: 96,
+              height: 96,
+              padding: const EdgeInsets.all(13),
+              decoration: BoxDecoration(
+                color: tk.glassFill,
+                borderRadius: BorderRadius.circular(26),
+                border: Border.all(color: tk.glassBorder),
+                boxShadow: const [BoxShadow(color: Color(0x1A3C5AA0), blurRadius: 22, offset: Offset(0, 10))],
+              ),
+              child: Stack(
+                children: [
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(width: 40, height: 7, decoration: BoxDecoration(color: bar, borderRadius: BorderRadius.circular(4))),
+                      const SizedBox(height: 11),
+                      for (final w in const [1.0, 0.8, 1.0, 0.6])
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: FractionallySizedBox(
+                            widthFactor: w,
+                            child: Container(height: 5, decoration: BoxDecoration(color: line, borderRadius: BorderRadius.circular(3))),
+                          ),
+                        ),
+                    ],
+                  ),
+                  if (tick > 0)
+                    Positioned(
+                      right: -7,
+                      bottom: -7,
+                      child: Opacity(
+                        opacity: tick.clamp(0.0, 1.0),
+                        child: Container(
+                          width: 26,
+                          height: 26,
+                          decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF12906A)),
+                          child: const Icon(Icons.check_rounded, color: Colors.white, size: 18),
+                        ),
+                      ),
                     ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final i = index;
+    final children = <Widget>[];
+
+    // The big word.
+    final inn = _out(_sg(l, 0, 0.7));
+    final wordColor = (dark ? _wordDark : _wordLight)[i];
+    final blur = (1 - inn) * 18;
+    children.add(
+      Positioned(
+        left: 0,
+        right: 0,
+        top: 0,
+        child: Opacity(
+          opacity: inn.clamp(0.0, 1.0),
+          child: Transform.scale(
+            scale: 1.25 - 0.25 * inn,
+            child: ImageFiltered(
+              enabled: blur > 0.3,
+              imageFilter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Text(
+                    word,
+                    maxLines: 1,
+                    style: TextStyle(color: wordColor, fontSize: 76, fontWeight: FontWeight.w900, letterSpacing: -2, height: 1.1),
                   ),
                 ),
               ),
             ),
           ),
-      ]),
+        ),
+      ),
     );
+
+    // Cards.
+    for (var j = 0; j < 6; j++) {
+      double x, y, rot, scale = 1, op = 1, tick = 0;
+      switch (i) {
+        case 0:
+          final pop = _back(_sg(l, 0.3 + j * 0.2, 0.9 + j * 0.2));
+          x = _scatter[j].dx;
+          y = _scatter[j].dy + math.sin(l * 2 + j) * 4;
+          rot = _scatterRot[j];
+          scale = pop;
+          op = pop;
+        case 1:
+          final g = _sm(_sg(l, 0.5, 1.7));
+          x = _lerp(_scatter[j].dx, _grid[j].dx, g);
+          y = _lerp(_scatter[j].dy, _grid[j].dy, g);
+          rot = _lerp(_scatterRot[j], 0, g);
+        case 2:
+          final f = _sm(_sg(l, 1.9, 2.6));
+          x = _grid[j].dx;
+          y = _grid[j].dy;
+          rot = 0;
+          if (j == _matchIndex) {
+            scale = 1 + 0.35 * f;
+            x = _lerp(_grid[j].dx, _matchSpot.dx, f);
+            y = _lerp(_grid[j].dy, _matchSpot.dy, f);
+            tick = _sm(_sg(l, 2.5, 3.0));
+          } else {
+            op = 1 - f;
+          }
+        case 3:
+          x = _matchSpot.dx;
+          y = _matchSpot.dy;
+          rot = 0;
+          scale = 1.35;
+          op = j == _matchIndex ? 1 - _sm(_sg(l, 0, 0.4)) : 0;
+          tick = op;
+        case 4:
+          x = _grid[j].dx;
+          y = _grid[j].dy;
+          rot = 0;
+          op = 0;
+        default:
+          x = _grid[j].dx;
+          y = _grid[j].dy;
+          rot = 0;
+          op = 0.25 * _sm(_sg(l, 0, 0.5));
+      }
+      if (op <= 0) continue;
+      children.add(_card(j, x, y, rot, scale, op, tick));
+    }
+
+    // Page extras.
+    switch (i) {
+      case 0:
+        final bar = 100 + _sm(_sg(l, 0.6, 2.6)) * 300;
+        children.add(
+          Positioned(
+            left: 40,
+            top: bar,
+            width: 310,
+            height: 6,
+            child: Opacity(
+              opacity: (1 - _sm(_sg(l, 2.6, 3.0))) * (l > 0.55 ? 1 : 0),
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(3),
+                  gradient: const LinearGradient(colors: [Color(0x006E96FF), Color(0xFF6E96FF), Color(0x006E96FF)]),
+                  boxShadow: const [BoxShadow(color: Color(0xFF6E96FF), blurRadius: 20)],
+                ),
+              ),
+            ),
+          ),
+        );
+      case 2:
+        const text = 'invoice';
+        final n = (_sg(l, 0.4, 1.6) * text.length + 0.001).floor().clamp(0, text.length);
+        children.add(
+          Positioned(
+            left: 50,
+            top: 100,
+            width: 290,
+            height: 44,
+            child: Opacity(
+              opacity: _sm(_sg(l, 0, 0.4)),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                decoration: BoxDecoration(
+                  color: tk.glassFill,
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: tk.glassBorder),
+                  boxShadow: const [BoxShadow(color: Color(0x1A3C5AA0), blurRadius: 22, offset: Offset(0, 10))],
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.search_rounded, size: 22, color: tk.textSupporting),
+                    const SizedBox(width: 8),
+                    Text(text.substring(0, n), style: TextStyle(color: tk.textSupporting, fontSize: 16, fontWeight: FontWeight.w700)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      case 3:
+        children.add(
+          Positioned(
+            left: 45,
+            top: 150,
+            width: 300,
+            height: 120,
+            child: CustomPaint(
+              painter: _SigPainter(_sg(l, 0.8, 2.6), dark ? const Color(0xFFFF9DBF) : const Color(0xFFD6336C)),
+            ),
+          ),
+        );
+      case 4:
+        const names = ['PDF', 'DOC', 'TXT'];
+        children.add(
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 160,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                for (var j = 0; j < 3; j++) ...[
+                  if (j > 0) const SizedBox(width: 12),
+                  Builder(builder: (_) {
+                    final q = _back(_sg(l, 0.8 + j * 0.25, 1.4 + j * 0.25));
+                    return Opacity(
+                      opacity: q.clamp(0.0, 1.0),
+                      child: Transform.translate(
+                        offset: Offset(0, (1 - q.clamp(0.0, 1.0)) * 30),
+                        child: Transform.scale(
+                          scale: q.clamp(0.0, 1.5),
+                          child: Container(
+                            width: 86,
+                            height: 60,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: tk.glassFill,
+                              borderRadius: BorderRadius.circular(22),
+                              border: Border.all(color: tk.glassBorder),
+                              boxShadow: const [BoxShadow(color: Color(0x1A3C5AA0), blurRadius: 22, offset: Offset(0, 10))],
+                            ),
+                            child: Text(
+                              names[j],
+                              style: TextStyle(color: dark ? const Color(0xFFC0AAFF) : const Color(0xFF6B46D8), fontSize: 20, fontWeight: FontWeight.w800),
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  }),
+                ],
+              ],
+            ),
+          ),
+        );
+      default:
+        final q = _back(_sg(l, 0.6, 1.2));
+        children.add(
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 214,
+            child: Center(
+              child: Opacity(
+                opacity: q.clamp(0.0, 1.0),
+                child: Transform.scale(
+                  scale: q.clamp(0.0, 1.5),
+                  child: Container(
+                    width: 96,
+                    height: 96,
+                    decoration: BoxDecoration(
+                      color: dark ? const Color(0x336FE3BA) : const Color(0xFFDDF5EA),
+                      borderRadius: BorderRadius.circular(32),
+                    ),
+                    child: Icon(Icons.lock_rounded, size: 54, color: dark ? const Color(0xFF6FE3BA) : const Color(0xFF12906A)),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+    }
+    return Stack(clipBehavior: Clip.none, children: children);
   }
+}
+
+/// The hand-drawn signature, drawn as far as [p] (0 to 1).
+class _SigPainter extends CustomPainter {
+  _SigPainter(this.p, this.color);
+
+  final double p;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path()
+      ..moveTo(10, 80)
+      ..cubicTo(40, 0, 70, 0, 60, 60)
+      ..cubicTo(50, 120, 90, 110, 120, 40)
+      ..cubicTo(150, -30, 150, 10, 160, 70)
+      ..cubicTo(170, 130, 200, 100, 230, 30)
+      ..cubicTo(260, -40, 260, 40, 290, 80);
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 6
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    for (final m in path.computeMetrics()) {
+      canvas.drawPath(m.extractPath(0, m.length * p), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_SigPainter old) => old.p != p || old.color != color;
 }

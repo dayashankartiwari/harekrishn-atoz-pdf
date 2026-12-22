@@ -5,6 +5,9 @@ import 'package:material_ui/material_ui.dart';
 
 import 'doc_detect.dart';
 import 'imaging.dart';
+import 'design/n_sheet.dart';
+import 'design/n_widgets.dart';
+import 'design/tokens.dart';
 import 'l10n.dart';
 
 /// What the user chose on the crop screen. [quad] null means keep the whole photo.
@@ -17,7 +20,7 @@ class CropDecision {
 }
 
 const editorGraphiteCanvas = Color(0xFF0A1330);
-const _editorAccent = Color(0xFF9DB2FF);
+const _editorAccent = Color(0xFF4F6BEA);
 
 /// Reusable opaque graphite crop view used inside [ImportSessionPage] and [CropPage].
 class CropView extends StatefulWidget {
@@ -213,11 +216,12 @@ class _CropViewState extends State<CropView> {
         ? '${t('crop')} · ${widget.index} ${t('ofWord')} ${widget.total}'
         : t('crop');
 
+    final tk = AppTokens.of(context);
     return Scaffold(
-      backgroundColor: editorGraphiteCanvas,
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
-        backgroundColor: editorGraphiteCanvas,
-        foregroundColor: const Color(0xFFF3F5FF),
+        backgroundColor: Colors.transparent,
+        foregroundColor: tk.textPrimary,
         centerTitle: true,
         leading: IconButton(
           tooltip: t('cancel'),
@@ -228,10 +232,10 @@ class _CropViewState extends State<CropView> {
           cropHeader,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            color: Color(0xFFF3F5FF),
+          style: TextStyle(
+            color: tk.textPrimary,
             fontSize: 17,
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.w800,
           ),
         ),
         actions: [
@@ -240,8 +244,8 @@ class _CropViewState extends State<CropView> {
               onPressed: widget.busy ? null : widget.onSkipAll,
               child: Text(
                 t('skipAll'),
-                style: const TextStyle(
-                  color: _editorAccent,
+                style: TextStyle(
+                  color: tk.primary,
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
                 ),
@@ -252,10 +256,10 @@ class _CropViewState extends State<CropView> {
       body: Column(
         children: [
           if (_detecting || widget.busy)
-            const LinearProgressIndicator(
+            LinearProgressIndicator(
               minHeight: 2,
-              backgroundColor: Color(0xFF1B2A5E),
-              valueColor: AlwaysStoppedAnimation(_editorAccent),
+              backgroundColor: tk.glassBorder,
+              valueColor: AlwaysStoppedAnimation(tk.primary),
             ),
           Expanded(
             child: _loadError != null
@@ -268,7 +272,7 @@ class _CropViewState extends State<CropView> {
                           Text(
                             _loadError!,
                             textAlign: TextAlign.center,
-                            style: const TextStyle(color: Color(0xFFA0ABBE)),
+                            style: TextStyle(color: tk.textSupporting),
                           ),
                           const SizedBox(height: 12),
                           FilledButton(
@@ -280,9 +284,7 @@ class _CropViewState extends State<CropView> {
                     ),
                   )
                 : !_ready || _decodedImg == null
-                ? const Center(
-                    child: CircularProgressIndicator(color: _editorAccent),
-                  )
+                ? Center(child: CircularProgressIndicator(color: tk.primary))
                 : LayoutBuilder(
                     builder: (_, box) {
                       final availW = box.maxWidth - 2 * _margin;
@@ -375,83 +377,78 @@ class _CropViewState extends State<CropView> {
           ),
           SafeArea(
             top: false,
-            child: Container(
-              color: const Color(0xFF14204A),
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _CropActionBtn(
-                      icon: Icons.rotate_left_rounded,
-                      label: t('leftShort'),
-                      onTap: disabled ? null : () => _rotate(3),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+              child: NGlass(
+                radius: 28,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 6,
+                  vertical: 10,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _CropActionBtn(
+                        icon: Icons.rotate_left_rounded,
+                        hue: NHue.green,
+                        label: t('leftShort'),
+                        onTap: disabled ? null : () => _rotate(3),
+                      ),
                     ),
-                  ),
-                  Expanded(
-                    child: _CropActionBtn(
-                      icon: Icons.rotate_right_rounded,
-                      label: t('rightShort'),
-                      onTap: disabled ? null : () => _rotate(1),
+                    Expanded(
+                      child: _CropActionBtn(
+                        icon: Icons.rotate_right_rounded,
+                        hue: NHue.green,
+                        label: t('rightShort'),
+                        onTap: disabled ? null : () => _rotate(1),
+                      ),
                     ),
-                  ),
-                  Expanded(
-                    child: _CropActionBtn(
-                      icon: Icons.auto_fix_high_outlined,
-                      label: t('autoCrop'),
-                      onTap: disabled
-                          ? null
-                          : () {
-                              _userEdited = false;
-                              _auto();
-                            },
+                    Expanded(
+                      child: _CropActionBtn(
+                        icon: Icons.auto_fix_high_outlined,
+                        hue: NHue.violet,
+                        label: t('autoCrop'),
+                        onTap: disabled
+                            ? null
+                            : () {
+                                _userEdited = false;
+                                _auto();
+                              },
+                      ),
                     ),
-                  ),
-                  Expanded(
-                    child: _CropActionBtn(
-                      icon: Icons.crop_free_rounded,
-                      label: t('noCrop'),
-                      onTap: disabled
-                          ? null
-                          : () {
-                              setState(() {
-                                _userEdited = true;
-                                _quad = Quad.full;
-                              });
-                              widget.onQuadChanged?.call(Quad.full);
-                            },
+                    Expanded(
+                      child: _CropActionBtn(
+                        icon: Icons.crop_free_rounded,
+                        hue: NHue.orange,
+                        label: t('noCrop'),
+                        onTap: disabled
+                            ? null
+                            : () {
+                                setState(() {
+                                  _userEdited = true;
+                                  _quad = Quad.full;
+                                });
+                                widget.onQuadChanged?.call(Quad.full);
+                              },
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 6),
-                  Tooltip(
-                    message: t('done'),
-                    child: Semantics(
-                      button: true,
-                      label: t('done'),
-                      child: Material(
-                        color: disabled
-                            ? const Color(0xFF9DB2FF).withValues(alpha: 0.45)
-                            : const Color(0xFF9DB2FF),
-                        shape: const CircleBorder(),
-                        child: InkWell(
-                          customBorder: const CircleBorder(),
+                    const SizedBox(width: 6),
+                    Tooltip(
+                      message: t('done'),
+                      child: Opacity(
+                        opacity: disabled ? 0.45 : 1,
+                        child: NGradientButton(
+                          label: t('done'),
+                          height: 46,
                           onTap: disabled
-                              ? null
+                              ? () {}
                               : () => widget.onConfirm(_quad),
-                          child: const SizedBox(
-                            width: 48,
-                            height: 48,
-                            child: Icon(
-                              Icons.check_rounded,
-                              color: Color(0xFF0A1330),
-                              size: 26,
-                            ),
-                          ),
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 4),
-                ],
+                    const SizedBox(width: 4),
+                  ],
+                ),
               ),
             ),
           ),
@@ -491,45 +488,17 @@ class _CropActionBtn extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.onTap,
+    this.hue = NHue.blue,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback? onTap;
+  final NHue hue;
 
   @override
-  Widget build(BuildContext context) {
-    final color = onTap == null
-        ? const Color(0xFF6B78A8)
-        : const Color(0xFFF3F5FF);
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minWidth: 64, minHeight: 48),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 22, color: color),
-              const SizedBox(height: 4),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: color,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      NToolItem(icon: icon, hue: hue, label: label, onTap: onTap);
 }
 
 /// Standalone route wrapper kept for backward compatibility (e.g. direct crop calls).

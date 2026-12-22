@@ -1,17 +1,22 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'ink_page.dart';
 import 'math_solve.dart';
 import 'ocr.dart' show isNativeOcrAvailable;
 import 'l10n.dart';
-import 'design/platform_icons.dart';
+import 'design/add_sheet.dart' show galleryName;
+import 'design/n_widgets.dart';
 
 /// Type, write or photograph a sum or an equation and get the answer.
 /// Always check the text box: reading handwriting and print is not perfect.
 class MathPage extends StatefulWidget {
-  const MathPage({super.key});
+  const MathPage({super.key, this.initialText});
+
+  /// Text already read from a photo. It is put in the box and solved at once.
+  final String? initialText;
 
   @override
   State<MathPage> createState() => _MathPageState();
@@ -21,6 +26,16 @@ class _MathPageState extends State<MathPage> {
   final _text = TextEditingController();
   String _answer = '';
   bool _isError = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final t0 = widget.initialText;
+    if (t0 != null && t0.isNotEmpty) {
+      _text.text = t0;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _solve());
+    }
+  }
 
   @override
   void dispose() {
@@ -37,6 +52,17 @@ class _MathPageState extends State<MathPage> {
   Future<void> _photo(ImageSource source) async {
     final f = await ImagePicker().pickImage(source: source);
     if (f == null) return;
+    await _readPath(f.path);
+  }
+
+  Future<void> _fromFiles() async {
+    final r = await FilePicker.pickFiles(type: FileType.image);
+    final path = r.firstOrNull?.path;
+    if (path == null) return;
+    await _readPath(path);
+  }
+
+  Future<void> _readPath(String path) async {
     if (!isNativeOcrAvailable()) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -49,7 +75,7 @@ class _MathPageState extends State<MathPage> {
     }
     final r = TextRecognizer();
     try {
-      final res = await r.processImage(InputImage.fromFilePath(f.path));
+      final res = await r.processImage(InputImage.fromFilePath(path));
       setState(() => _text.text = res.text.replaceAll('\n', ' ').trim());
     } finally {
       await r.close();
@@ -81,16 +107,31 @@ class _MathPageState extends State<MathPage> {
             onSubmitted: (_) => _solve(),
           ),
           const SizedBox(height: 12),
-          Wrap(spacing: 8, children: [
-            OutlinedButton.icon(onPressed: _write, icon: const Icon(Icons.draw), label: Text(t('write'))),
-            OutlinedButton.icon(
-                onPressed: () => _photo(ImageSource.camera),
-                icon: const Icon(Icons.photo_camera),
-                label: Text(t('camera'))),
-            OutlinedButton.icon(
-                onPressed: () => _photo(ImageSource.gallery),
-                icon: Icon(photosIcon),
-                label: Text(t('photos'))),
+          Row(children: [
+            for (final o in [
+              ('sign', NHue.orange, t('write'), _write),
+              ('camera', NHue.blue, t('camera'), () => _photo(ImageSource.camera)),
+              ('gallery', NHue.pink, galleryName(), () => _photo(ImageSource.gallery)),
+              ('files', NHue.green, t('files'), _fromFiles),
+            ])
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 3),
+                  child: NGlass(
+                    onTap: o.$4,
+                    radius: 18,
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      NIconTile(sf: o.$1, hue: o.$2, size: 38),
+                      const SizedBox(height: 6),
+                      Text(o.$3,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                    ]),
+                  ),
+                ),
+              ),
           ]),
           const SizedBox(height: 12),
           FilledButton(onPressed: _solve, child: Text(t('solve'))),

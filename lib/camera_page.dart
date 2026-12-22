@@ -9,17 +9,33 @@ import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'design/empty_state.dart';
+import 'design/n_sheet.dart';
+import 'design/n_widgets.dart';
 import 'design/tokens.dart';
 import 'doc_detect.dart';
+import 'math_page.dart';
+import 'qr_page.dart';
+import 'signatures.dart';
+import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'l10n.dart';
 import 'design/platform_icons.dart';
 
 /// Camera that keeps taking photos until Done (or [maxShots] reached).
 /// Full quality, nothing is resized. Returns the file paths of the photos taken.
+/// What the camera is taking a picture of. Document and receipt make pages, ID card and passport
+/// make one card page, signature saves the ink, math solves the sum, QR opens the code reader.
+enum CameraMode { qr, document, idCard, passport, signature, receipt, math }
+
 class CameraPage extends StatefulWidget {
-  const CameraPage({super.key, this.maxShots});
+  const CameraPage({super.key, this.maxShots, this.showModes = false, this.onMode});
 
   final int? maxShots;
+
+  /// Shows the mode row (QR code, Document, ID card, Passport, Signature, Receipt, Math).
+  final bool showModes;
+
+  /// Called with the chosen mode just before the photos are returned.
+  final ValueChanged<CameraMode>? onMode;
 
   @override
   State<CameraPage> createState() => _CameraPageState();
@@ -32,6 +48,11 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   bool _busy = false;
   FlashMode _flash = FlashMode.off;
   bool _autoCapture = false;
+  CameraMode _mode = CameraMode.document;
+  bool _grid = false;
+  double _zoom = 1, _minZoom = 1, _maxZoom = 1, _pinchBase = 1;
+  int _res = 2; // 0 low, 1 medium, 2 high
+  static const _presets = [ResolutionPreset.high, ResolutionPreset.veryHigh, ResolutionPreset.max];
   bool _streamBusy = false;
   DateTime _lastDetectAt = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _lastCaptureAt = DateTime.fromMillisecondsSinceEpoch(0);
@@ -56,12 +77,16 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       );
       final c = CameraController(
         back,
-        ResolutionPreset.max,
+        _presets[_res],
         enableAudio: false,
         imageFormatGroup: ImageFormatGroup.jpeg,
       );
       await c.initialize();
       await c.setFlashMode(_flash);
+      _minZoom = await c.getMinZoomLevel();
+      _maxZoom = math.min(await c.getMaxZoomLevel(), 8);
+      _zoom = _zoom.clamp(_minZoom, _maxZoom).toDouble();
+      await c.setZoomLevel(_zoom);
       if (!mounted) {
         await c.dispose();
         return;
@@ -98,6 +123,81 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     super.dispose();
   }
 
+  Future<void> _setZoom(double z) async {
+    final c = _c;
+    if (c == null) return;
+    final v = z.clamp(_minZoom, _maxZoom).toDouble();
+    setState(() => _zoom = v);
+    try {
+      await c.setZoomLevel(v);
+    } catch (_) {}
+  }
+
+  /// Tap on the 1x pill: 1x, 2x, 3x, then back (0.5x first when the lens can do it).
+  void _cycleZoom() {
+    final stops = [if (_minZoom <= 0.55) 0.5, 1.0, 2.0, 3.0].where((s) => s >= _minZoom && s <= _maxZoom).toList();
+    if (stops.isEmpty) return;
+    final next = stops.firstWhere((s) => s > _zoom + 0.05, orElse: () => stops.first);
+    _setZoom(next);
+  }
+
+  Future<void> _changeRes(int r) async {
+    if (r == _res) return;
+    final old = _c;
+    setState(() {
+      _res = r;
+      _c = null;
+    });
+    await old?.dispose();
+    await _start();
+  }
+
+  String _zoomLabel() => _zoom == _zoom.roundToDouble() ? '${_zoom.round()}x' : '${_zoom.toStringAsFixed(1)}x';
+
+  Future<void> _useSpecial(String path) async {
+    final bytes = await File(path).readAsBytes();
+    if (_mode == CameraMode.signature) {
+      final png = await signatureFromPhoto(bytes, 0x111111);
+      if (!mounted) return;
+      if (png == null) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('sigNoInk'))));
+        return;
+      }
+      await SignatureLibrary.save(png);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('sigFromCamera'))));
+      return;
+    }
+    final r = TextRecognizer();
+    try {
+      final res = await r.processImage(InputImage.fromFilePath(path));
+      if (!mounted) return;
+      await Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => MathPage(initialText: res.text.replaceAll('\n', ' ').trim())),
+      );
+    } finally {
+      await r.close();
+    }
+  }
+
+  void _setMode(CameraMode m) {
+    if (m == CameraMode.qr) {
+      Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const QrPage()));
+      return;
+    }
+    setState(() => _mode = m);
+  }
+
+  String _modeLabel(CameraMode m) => switch (m) {
+        CameraMode.qr => t('modeQr'),
+        CameraMode.document => t('modeDocument'),
+        CameraMode.idCard => t('modeIdCard'),
+        CameraMode.passport => t('modePassport'),
+        CameraMode.signature => t('modeSignature'),
+        CameraMode.receipt => t('modeReceipt'),
+        CameraMode.math => t('modeMath'),
+      };
+
   Future<void> _shoot() async {
     final c = _c;
     if (c == null || _busy) return;
@@ -110,8 +210,15 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       _stableFrames = 0;
       _prevQuad = null;
       HapticFeedback.lightImpact();
+      if (widget.showModes && (_mode == CameraMode.signature || _mode == CameraMode.math)) {
+        await _useSpecial(f.path);
+        if (mounted) setState(() => _busy = false);
+        return;
+      }
       _shots.add(f.path);
-      if (widget.maxShots != null && _shots.length >= widget.maxShots!) {
+      final oneShot = widget.showModes && (_mode == CameraMode.idCard || _mode == CameraMode.passport);
+      if (oneShot || (widget.maxShots != null && _shots.length >= widget.maxShots!)) {
+        widget.onMode?.call(_mode);
         if (mounted) Navigator.pop(context, _shots);
         return;
       }
@@ -247,100 +354,59 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
         if (!didPop) Navigator.pop(context, _shots);
       },
       child: Scaffold(
-        backgroundColor: Colors.black,
-        body: SafeArea(
-          child: _error != null
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(AppSpace.s24),
-                    child: EmptyState(
-                      icon: Icons.no_photography_outlined,
-                      title: t('camera'),
-                      subtitle: _error!,
-                      primaryLabel: t('importAction'),
-                      onPrimary: _pickPhotosFallback,
-                      secondaryLabel: t('close'),
-                      onSecondary: () => Navigator.pop(context, _shots),
-                    ),
-                  ),
-                )
-              : c == null || !c.value.isInitialized
-              ? const Center(child: CircularProgressIndicator())
-              : Column(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpace.s8,
-                        vertical: AppSpace.s4,
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          IconButton(
-                            color: Colors.white,
-                            tooltip: t('close'),
-                            icon: const Icon(Icons.close_rounded),
-                            onPressed: () => Navigator.pop(context, _shots),
-                          ),
-                          ActionChip(
-                            backgroundColor: _autoCapture
-                                ? tk.primary
-                                : Colors.white.withValues(alpha: 0.14),
-                            side: BorderSide.none,
-                            label: Text(
-                              _autoCapture ? 'Auto' : 'Manual',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 12,
-                              ),
-                            ),
-                            onPressed: _toggleAutoCapture,
-                          ),
-                          IconButton(
-                            color: Colors.white,
-                            tooltip: t('flash'),
-                            icon: Icon(
-                              _flash == FlashMode.off
-                                  ? Icons.flash_off_rounded
-                                  : _flash == FlashMode.auto
-                                  ? Icons.flash_auto_rounded
-                                  : Icons.flash_on_rounded,
-                            ),
-                            onPressed: _toggleFlash,
-                          ),
-                        ],
+        backgroundColor: const Color(0xFF262A33),
+        body: DecoratedBox(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment(-0.5, -1),
+              end: Alignment(0.5, 1),
+              colors: [Color(0xFF4A4F5C), Color(0xFF262A33)],
+            ),
+          ),
+          child: SafeArea(
+            child: _error != null
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(AppSpace.s24),
+                      child: EmptyState(
+                        icon: Icons.no_photography_outlined,
+                        title: t('camera'),
+                        subtitle: _error!,
+                        primaryLabel: t('importAction'),
+                        onPrimary: _pickPhotosFallback,
+                        secondaryLabel: t('close'),
+                        onSecondary: () => Navigator.pop(context, _shots),
                       ),
                     ),
-                    Expanded(
-                      child: LayoutBuilder(
+                  )
+                : c == null || !c.value.isInitialized
+                ? const Center(child: CircularProgressIndicator())
+                : Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      LayoutBuilder(
                         builder: (_, box) => GestureDetector(
                           onTapUp: (d) => _focusAt(d, box),
+                          onScaleStart: (_) => _pinchBase = _zoom,
+                          onScaleUpdate: (d) {
+                            if (d.pointerCount >= 2) _setZoom(_pinchBase * d.scale);
+                          },
                           child: Stack(
                             fit: StackFit.expand,
                             children: [
                               Center(child: CameraPreview(c)),
+                              if (_grid) const IgnorePointer(child: CustomPaint(painter: _GridPainter())),
                               IgnorePointer(
                                 child: _liveQuad != null
-                                    ? CustomPaint(
-                                        painter: _LiveQuadPainter(
-                                          _liveQuad!,
-                                          tk.capture,
-                                        ),
-                                      )
+                                    ? CustomPaint(painter: _LiveQuadPainter(_liveQuad!, const Color(0xFF7CA3FF)))
                                     : Padding(
-                                        padding: const EdgeInsets.all(
-                                          AppSpace.s24,
-                                        ),
+                                        padding: const EdgeInsets.fromLTRB(44, 120, 44, 170),
                                         child: Container(
                                           decoration: BoxDecoration(
-                                            borderRadius: BorderRadius.circular(
-                                              16,
-                                            ),
+                                            borderRadius: BorderRadius.circular(18),
                                             border: Border.all(
-                                              color: tk.capture.withValues(
-                                                alpha: 0.45,
-                                              ),
-                                              width: 1.5,
+                                              color: const Color(0xFF7CA3FF).withValues(alpha: 0.5),
+                                              width: 3,
                                             ),
                                           ),
                                         ),
@@ -350,80 +416,232 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
                           ),
                         ),
                       ),
-                    ),
-                    Container(
-                      color: Colors.black,
-                      padding: const EdgeInsets.symmetric(
-                        vertical: 12,
-                        horizontal: 16,
+                      Positioned(
+                        left: 20,
+                        right: 20,
+                        top: 10,
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            NChipButton(
+                              icon: Icons.close_rounded,
+                              size: 46,
+                              radius: 17,
+                              tooltip: t('close'),
+                              onTap: () => Navigator.pop(context, _shots),
+                            ),
+                            const Spacer(),
+                            GestureDetector(
+                              onTap: _toggleAutoCapture,
+                              child: NGlass(
+                                radius: 20,
+                                height: 46,
+                                padding: const EdgeInsets.symmetric(horizontal: 14),
+                                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                  Text(
+                                    _autoCapture ? t('modeAuto') : t('modeManual'),
+                                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: tk.textPrimary),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Icon(Icons.swap_horiz_rounded, size: 20, color: tk.textPrimary),
+                                ]),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            NChipButton(
+                              icon: _flash == FlashMode.off
+                                  ? Icons.flash_off_rounded
+                                  : _flash == FlashMode.auto
+                                  ? Icons.flash_auto_rounded
+                                  : Icons.flash_on_rounded,
+                              size: 46,
+                              radius: 17,
+                              tooltip: t('flash'),
+                              onTap: _toggleFlash,
+                            ),
+                            const SizedBox(width: 8),
+                            NChipButton(
+                              icon: _grid ? Icons.grid_on_rounded : Icons.grid_4x4_rounded,
+                              size: 46,
+                              radius: 17,
+                              tooltip: t('gridLines'),
+                              onTap: () => setState(() => _grid = !_grid),
+                            ),
+                          ],
+                        ),
                       ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (_shots.isNotEmpty)
-                            SizedBox(
-                              height: 56,
-                              child: ListView(
-                                scrollDirection: Axis.horizontal,
-                                children: [
-                                  for (final p in _shots)
-                                    Padding(
-                                      padding: const EdgeInsets.only(right: 6),
-                                      child: ClipRRect(
-                                        borderRadius: BorderRadius.circular(6),
-                                        child: Image.file(
-                                          File(p),
-                                          width: 44,
-                                          height: 56,
-                                          fit: BoxFit.cover,
-                                          cacheWidth: 120,
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 30,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (_shots.isNotEmpty)
+                              SizedBox(
+                                height: 56,
+                                child: ListView(
+                                  scrollDirection: Axis.horizontal,
+                                  shrinkWrap: true,
+                                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                                  children: [
+                                    for (final p in _shots)
+                                      Padding(
+                                        padding: const EdgeInsets.only(right: 6),
+                                        child: ClipRRect(
+                                          borderRadius: BorderRadius.circular(11),
+                                          child: Image.file(File(p), width: 44, height: 56, fit: BoxFit.cover, cacheWidth: 120),
                                         ),
                                       ),
+                                  ],
+                                ),
+                              ),
+                            if (_shots.isNotEmpty) const SizedBox(height: 14),
+                            if (widget.showModes) ...[
+                              SizedBox(
+                                height: 36,
+                                child: ListView(
+                                  scrollDirection: Axis.horizontal,
+                                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                                  children: [
+                                    for (final m in CameraMode.values)
+                                      Padding(
+                                        padding: const EdgeInsets.only(right: 8),
+                                        child: _ModeChip(label: _modeLabel(m), selected: _mode == m, onTap: () => _setMode(m)),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                            ],
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 20),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  GestureDetector(
+                                    onTap: _cycleZoom,
+                                    child: Container(
+                                      width: 56,
+                                      height: 36,
+                                      alignment: Alignment.center,
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xB3141E3C),
+                                        borderRadius: BorderRadius.circular(18),
+                                        border: Border.all(color: const Color(0x33FFFFFF)),
+                                      ),
+                                      child: Text(_zoomLabel(), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Colors.white)),
                                     ),
+                                  ),
+                                  PopupMenuButton<int>(
+                                    tooltip: t('resolutionWord'),
+                                    initialValue: _res,
+                                    onSelected: _changeRes,
+                                    itemBuilder: (_) => [
+                                      PopupMenuItem(value: 2, child: Text(t('resHigh'))),
+                                      PopupMenuItem(value: 1, child: Text(t('resMedium'))),
+                                      PopupMenuItem(value: 0, child: Text(t('resLow'))),
+                                    ],
+                                    child: Container(
+                                      height: 36,
+                                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                                      alignment: Alignment.center,
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xB3141E3C),
+                                        borderRadius: BorderRadius.circular(18),
+                                        border: Border.all(color: const Color(0x33FFFFFF)),
+                                      ),
+                                      child: Text(
+                                        [t('resLow'), t('resMedium'), t('resHigh')][_res],
+                                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Colors.white),
+                                      ),
+                                    ),
+                                  ),
                                 ],
                               ),
                             ),
-                          const SizedBox(height: 8),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              IconButton(
-                                color: Colors.white,
-                                tooltip: t('photos'),
-                                icon: Icon(photosIcon),
-                                onPressed: _pickPhotosFallback,
-                              ),
-                              GestureDetector(
-                                onTap: _shoot,
-                                child: Container(
-                                  width: 72,
-                                  height: 72,
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    color: _busy ? Colors.grey : Colors.white,
-                                    border: Border.all(
-                                      color: Colors.white54,
-                                      width: 4,
+                            const SizedBox(height: 22),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 40),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  NChipButton(
+                                    icon: photosIcon,
+                                    size: 46,
+                                    radius: 17,
+                                    tooltip: t('photos'),
+                                    onTap: _pickPhotosFallback,
+                                  ),
+                                  GestureDetector(
+                                    onTap: _shoot,
+                                    child: Container(
+                                      width: 84,
+                                      height: 84,
+                                      alignment: Alignment.center,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: const Color(0x59FFFFFF),
+                                        border: Border.all(color: const Color(0xB3FFFFFF)),
+                                      ),
+                                      child: Container(
+                                        width: 64,
+                                        height: 64,
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          color: _busy ? Colors.grey : Colors.white,
+                                          boxShadow: const [BoxShadow(color: Color(0x4D000000), blurRadius: 20, offset: Offset(0, 8))],
+                                        ),
+                                      ),
                                     ),
                                   ),
-                                ),
+                                  NChipButton(
+                                    icon: Icons.check_rounded,
+                                    size: 46,
+                                    radius: 17,
+                                    tooltip: t('done'),
+                                    onTap: () {
+                                      widget.onMode?.call(_mode);
+                                      Navigator.pop(context, _shots);
+                                    },
+                                  ),
+                                ],
                               ),
-                              FilledButton(
-                                onPressed: () => Navigator.pop(context, _shots),
-                                child: Text(
-                                  _shots.isEmpty
-                                      ? t('close')
-                                      : '${t('done')} (${_shots.length})',
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
-                ),
+                    ],
+                  ),
+          ),
         ),
+      ),
+    );
+  }
+}
+
+class _ModeChip extends StatelessWidget {
+  const _ModeChip({required this.label, required this.selected, required this.onTap});
+
+  final String label;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final bg = selected
+        ? (dark ? const Color(0xFFEAF0FF) : const Color(0xFF1B2A4E))
+        : (dark ? const Color(0x99141E3C) : const Color(0xB8FFFFFF));
+    final fg = selected
+        ? (dark ? const Color(0xFF0F1A35) : Colors.white)
+        : (dark ? const Color(0xFFEAF0FF) : const Color(0xFF1B2A4E));
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(18)),
+        child: Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: fg)),
       ),
     );
   }
@@ -462,4 +680,23 @@ class _LiveQuadPainter extends CustomPainter {
   @override
   bool shouldRepaint(_LiveQuadPainter old) =>
       old.quad != quad || old.color != color;
+}
+
+/// Rule-of-thirds lines over the preview.
+class _GridPainter extends CustomPainter {
+  const _GridPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()
+      ..color = const Color(0x99FFFFFF)
+      ..strokeWidth = 1;
+    for (var i = 1; i < 3; i++) {
+      canvas.drawLine(Offset(size.width * i / 3, 0), Offset(size.width * i / 3, size.height), p);
+      canvas.drawLine(Offset(0, size.height * i / 3), Offset(size.width, size.height * i / 3), p);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter old) => false;
 }

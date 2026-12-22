@@ -1,8 +1,9 @@
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'mask_match.dart';
+import 'design/n_sheet.dart';
 import 'l10n.dart';
 
 /// Shows the page with every recognised word boxed. The user taps words to hide.
@@ -33,11 +34,17 @@ class _PickWordsPageState extends State<PickWordsPage> {
       appBar: AppBar(
         title: Text(_chosen.isEmpty ? t('tapWords') : '${_chosen.length} chosen'),
         actions: [
-          TextButton(
-            onPressed: _chosen.isEmpty
-                ? null
-                : () => Navigator.pop(context, [for (final i in _chosen) widget.words[i].box]),
-            child: Text(t('mask')),
+          Padding(
+            padding: const EdgeInsetsDirectional.only(end: 12),
+            child: Center(
+              child: NGradientButton(
+                label: t('mask'),
+                height: 36,
+                onTap: _chosen.isEmpty
+                    ? null
+                    : () => Navigator.pop(context, [for (final i in _chosen) widget.words[i].box]),
+              ),
+            ),
           ),
         ],
       ),

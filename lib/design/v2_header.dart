@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n.dart';
 import 'brand_mark.dart';
+import 'n_widgets.dart';
 import 'tokens.dart';
 
 /// Shared top header: brand mark and name, then a full-width search bar.
@@ -47,44 +48,7 @@ class V2AppHeader extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 12),
-            Semantics(
-              button: true,
-              label: t('search'),
-              child: InkWell(
-                onTap: onOpenSearch,
-                borderRadius: BorderRadius.circular(26),
-                child: Container(
-                  height: 50,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  decoration: BoxDecoration(
-                    color: tk.panel,
-                    borderRadius: BorderRadius.circular(26),
-                    border: Border.all(color: tk.glassBorder),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.search_rounded,
-                        size: 24,
-                        color: tk.textPrimary,
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          t('search'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: tk.textSupporting,
-                            fontSize: 16,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
+            NSearchPill(hint: t('search'), onTap: onOpenSearch),
           ],
         ),
       ),
