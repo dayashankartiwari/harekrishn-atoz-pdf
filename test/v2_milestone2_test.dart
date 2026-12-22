@@ -178,7 +178,6 @@ void main() {
             isGridView: false,
             onToggleViewMode: () {},
             onOpenSearch: () {},
-            onOpenSettings: () {},
             onOpenTools: () {},
             onOpenFolder: (_) {},
             onRunTool: (_) {},

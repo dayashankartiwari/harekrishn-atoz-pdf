@@ -249,6 +249,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
   Future<void> _openImportSession({
     Future<List<Uint8List>> Function()? loadImages,
     Future<List<String>> Function()? loadPaths,
+    Future<PickedImportBatch> Function(BuildContext context)? loadBatchWithContext,
     bool skipCrop = false,
   }) async {
     await Navigator.push(
@@ -260,6 +261,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
         pageBuilder: (_, _, _) => ImportSessionPage(
           loadImages: loadImages,
           loadPaths: loadPaths,
+          loadBatchWithContext: loadBatchWithContext,
           folder: _folder,
           cleanLook: false,
           skipCrop: skipCrop,
@@ -407,7 +409,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
 
   Future<void> _fromFiles() => _openImportSession(
     skipCrop: true,
-    loadImages: () => pickFilesAsPages(context),
+    loadBatchWithContext: pickFilesAsTempPaths,
   );
 
   Future<String?> _ask(String title, {String initial = ''}) async {

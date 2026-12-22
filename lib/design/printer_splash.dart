@@ -64,7 +64,13 @@ class _PrinterSplashState extends State<PrinterSplash>
     final mode = _mode;
     final images = _images;
     if (mode == null || images == null) {
-      return const Scaffold(backgroundColor: Colors.white);
+      final sysDark =
+          ui.PlatformDispatcher.instance.platformBrightness == Brightness.dark;
+      return Scaffold(
+        backgroundColor: sysDark
+            ? const Color(0xFF0A1330)
+            : const Color(0xFFFBF8F1),
+      );
     }
     _maybeStart();
     final side = MediaQuery.sizeOf(context).shortestSide * 0.8;

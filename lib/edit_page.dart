@@ -193,25 +193,9 @@ class _EditPageState extends State<EditPage> {
 
   // Words of each page, read in the background so tapping Edit text is instant.
   final Map<String, (int, int, List<TextLineOfWords>)> _linesCache = {};
-  final Set<String> _linesBusy = {};
   late bool _reveal = widget.revealScan;
 
   String _linesKey(_Page p) => '${identityHashCode(p)}_${p.revision}';
-
-  Future<void> _prefetchLines() async {
-    for (final p in _pages.take(6)) {
-      final key = _linesKey(p);
-      if (_linesCache.containsKey(key) || !_linesBusy.add(key)) continue;
-      try {
-        _linesCache[key] = await recognizeWordLines(p.shown, _script);
-      } catch (e) {
-        debugPrint('Text prefetch failed: $e');
-      } finally {
-        _linesBusy.remove(key);
-      }
-      if (!mounted) return;
-    }
-  }
 
   // Type on the page: the lines found by OCR are tapped and edited in place.
   bool _textMode = false;
@@ -263,7 +247,6 @@ class _EditPageState extends State<EditPage> {
     loadOcrScript().then((v) {
       if (!mounted) return;
       setState(() => _script = v);
-      _prefetchLines();
     });
     if (widget.preloaded.isNotEmpty) {
       for (final p in widget.preloaded) {
@@ -310,7 +293,6 @@ class _EditPageState extends State<EditPage> {
           .then(_load)
           .then((_) {
             if (!mounted || _pages.isEmpty) return;
-            _prefetchLines();
             _runStartTool();
           });
     }
