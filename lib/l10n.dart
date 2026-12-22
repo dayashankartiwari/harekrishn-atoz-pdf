@@ -43,7 +43,8 @@ const _order = [
 final ValueNotifier<String> appLang = ValueNotifier('en');
 
 String t(String key) {
-  final row = _s[key];
+  // A key with an "_a" twin has different wording on Android (Gallery) than on iPhone (Photos).
+  final row = (defaultTargetPlatform != TargetPlatform.iOS ? _s['${key}_a'] : null) ?? _s[key];
   if (row == null) return key;
   final parts = row.split('|');
   final i = _order.indexOf(appLang.value);
@@ -53,6 +54,10 @@ String t(String key) {
 
 // One line per text, languages in the order of _order, separated by |
 const _s = <String, String>{
+  'photos_a': 'Gallery|गैलरी|गॅलरी|ગેલેરી|গ্যালারি|கேலரி|గ్యాలరీ|Galería|Galerie|Galerie|Galeria|المعرض|Galeri|Галерея|相册|ギャラリー',
+  'fromGallery_a': 'Gallery|गैलरी|गॅलरी|ગેલેરી|গ্যালারি|கேலரி|గ్యాలరీ|Galería|Galerie|Galerie|Galeria|المعرض|Galeri|Галерея|相册|ギャラリー',
+  'readGallery_a': 'Gallery|गैलरी|गॅलरी|ગેલેરી|গ্যালারি|கேலரி|గ్యాలరీ|Galería|Galerie|Galerie|Galeria|المعرض|Galeri|Галерея|相册|ギャラリー',
+  'toolSubImportPhotos_a': 'Turn gallery images into a PDF.|गैलरी चित्रों को PDF बनाएँ।|गॅलरीतील चित्रे PDF बनवा.|ગેલેરીના ફોટા PDF બનાવો.|গ্যালারির ছবি PDF করুন।|கேலரி படங்களை PDF ஆக்கு.|గ్యాలరీ చిత్రాలను PDF చేయండి.|Convierte fotos en PDF.|Convertissez vos photos en PDF.|Galeriebilder in PDF umwandeln.|Transforme fotos em PDF.|حوّل صور المعرض إلى PDF.|Ubah foto galeri menjadi PDF.|Превратите фото в PDF.|将相册图片转为 PDF。|ギャラリー画像をPDFに。',
   'home': 'Home|होम|मुख्यपृष्ठ|હોમ|হোম|முகப்பு|హోమ్|Inicio|Accueil|Start|Início|الرئيسية|Beranda|Главная|首页|ホーム',
   'myFiles': 'My Files|मेरी फ़ाइलें|माझ्या फाइल्स|મારી ફાઇલો|আমার ফাইল|என் கோப்புகள்|నా ఫైళ్లు|Mis archivos|Mes fichiers|Meine Dateien|Meus arquivos|ملفاتي|File Saya|Мои файлы|我的文件|マイファイル',
   'actions': 'Actions|क्रियाएँ|क्रिया|ક્રિયાઓ|কাজ|செயல்கள்|చర్యలు|Acciones|Actions|Aktionen|Ações|الإجراءات|Aksi|Действия|操作|アクション',
@@ -144,7 +149,7 @@ const _s = <String, String>{
   'textLanguage': 'Text language|पाठ की भाषा|मजकुराची भाषा|લખાણની ભાષા|লেখার ভাষা|உரை மொழி|వచన భాష|Idioma del texto|Langue du texte|Textsprache|Idioma do texto|لغة النص|Bahasa teks|Язык текста|文字语言|文字の言語',
   'addPages': 'Add pages|पृष्ठ जोड़ें|पाने जोडा|પાનાં ઉમેરો|পৃষ্ঠা যোগ করুন|பக்கங்களைச் சேர்|పేజీలు జోడించు|Añadir páginas|Ajouter des pages|Seiten hinzufügen|Adicionar páginas|إضافة صفحات|Tambah halaman|Добавить страницы|添加页面|ページを追加',
   'scanCamera': "Scan with camera|कैमरे से स्कैन करें|कॅमेऱ्याने स्कॅन करा|કેમેરાથી સ્કેન કરો|ক্যামেরায় স্ক্যান করুন|கேமராவால் ஸ்கேன் செய்|కెమెరాతో స్కాన్ చేయండి|Escanear con la cámara|Numériser avec l'appareil photo|Mit Kamera scannen|Digitalizar com a câmera|مسح بالكاميرا|Pindai dengan kamera|Сканировать камерой|用相机扫描|カメラでスキャン",
-  'fromGallery': 'From gallery|गैलरी से|गॅलरीतून|ગેલેરીમાંથી|গ্যালারি থেকে|கேலரியிலிருந்து|గ్యాలరీ నుండి|Desde la galería|Depuis la galerie|Aus der Galerie|Da galeria|من المعرض|Dari galeri|Из галереи|从相册|ギャラリーから',
+  'fromGallery': 'Photos|फ़ोटो|फोटो|ફોટા|ছবি|புகைப்படங்கள்|ఫోటోలు|Fotos|Photos|Fotos|Fotos|الصور|Foto|Фото|照片|写真',
   'fromDrive': 'From Drive / Files|ड्राइव / फ़ाइलों से|ड्राइव्ह / फाइल्समधून|ડ્રાઇવ / ફાઇલોમાંથી|ড্রাইভ / ফাইল থেকে|டிரைவ் / கோப்புகளிலிருந்து|డ్రైవ్ / ఫైళ్ల నుండి|Desde Drive / Archivos|Depuis Drive / Fichiers|Aus Drive / Dateien|Do Drive / Arquivos|من Drive / الملفات|Dari Drive / File|Из Drive / файлов|从云端硬盘 / 文件|ドライブ / ファイルから',
   'noPages': 'No pages|कोई पृष्ठ नहीं|पाने नाहीत|કોઈ પાનાં નથી|কোনো পৃষ্ঠা নেই|பக்கங்கள் இல்லை|పేజీలు లేవు|Sin páginas|Aucune page|Keine Seiten|Sem páginas|لا صفحات|Tidak ada halaman|Нет страниц|没有页面|ページなし',
   'maskFields': 'Mask these fields|ये फ़ील्ड मास्क करें|हे फील्ड मास्क करा|આ ફીલ્ડ માસ્ક કરો|এই ফিল্ডগুলো মাস্ক করুন|இந்தப் புலங்களை மாஸ்க் செய்|ఈ ఫీల్డ్‌లను మాస్క్ చేయండి|Enmascarar estos campos|Masquer ces champs|Diese Felder maskieren|Mascarar estes campos|تعتيم هذه الحقول|Masker kolom ini|Скрыть эти поля|遮盖这些字段|これらの項目をマスク',
@@ -181,7 +186,7 @@ const _s = <String, String>{
   'copy': 'Copy|कॉपी|कॉपी|કૉપી|কপি|நகலெடு|కాపీ|Copiar|Copier|Kopieren|Copiar|نسخ|Salin|Копировать|复制|コピー',
   'openLink': 'Open link|लिंक खोलें|लिंक उघडा|લિંક ખોલો|লিংক খুলুন|இணைப்பைத் திற|లింక్ తెరవండి|Abrir enlace|Ouvrir le lien|Link öffnen|Abrir link|فتح الرابط|Buka tautan|Открыть ссылку|打开链接|リンクを開く',
   'torch': 'Torch|टॉर्च|टॉर्च|ટોર્ચ|টর্চ|டார்ச்|టార్చ్|Linterna|Lampe torche|Taschenlampe|Lanterna|المصباح|Senter|Фонарик|手电筒|ライト',
-  'readGallery': 'Read from gallery|गैलरी से पढ़ें|गॅलरीतून वाचा|ગેલેરીમાંથી વાંચો|গ্যালারি থেকে পড়ুন|கேலரியிலிருந்து படி|గ్యాలరీ నుండి చదవండి|Leer desde la galería|Lire depuis la galerie|Aus Galerie lesen|Ler da galeria|القراءة من المعرض|Baca dari galeri|Считать из галереи|从相册读取|ギャラリーから読み取り',
+  'readGallery': 'Photos|फ़ोटो|फोटो|ફોટા|ছবি|புகைப்படங்கள்|ఫోటోలు|Fotos|Photos|Fotos|Fotos|الصور|Foto|Фото|照片|写真',
   'undo': 'Undo|पूर्ववत|पूर्ववत करा|પૂર્વવત્|পূর্বাবস্থায়|செயல்தவிர்|రద్దు చేయి|Deshacer|Annuler|Rückgängig|Desfazer|تراجع|Urungkan|Отменить|撤销|元に戻す',
   'read': 'Read|पढ़ें|वाचा|વાંચો|পড়ুন|படி|చదవండి|Leer|Lire|Lesen|Ler|قراءة|Baca|Считать|识别|読み取り',
   'write': 'Write|लिखें|लिहा|લખો|লিখুন|எழுது|రాయండి|Escribir|Écrire|Schreiben|Escrever|اكتب|Tulis|Писать|书写|書く',
@@ -345,7 +350,7 @@ const _s = <String, String>{
   'toolSubScanDoc': 'Auto-detect edges and clean paper.|किनारे अपने आप पहचानें और साफ़ करें।|कडा आपोआप ओळखा आणि स्वच्छ करा.|ધાર આપમેળે શોધો અને સાફ કરો.|কিনারা শনাক্ত করে পরিষ্কার করুন।|ஓரங்களைத் தானாகக் கண்டறி.|అంచులను ఆటోమేటిక్‌గా గుర్తించండి.|Detecta bordes automáticamente.|Détection automatique des bords.|Ränder automatisch erkennen.|Detecção automática de bordas.|كشف الحواف تلقائيًا.|Deteksi tepi otomatis.|Автопоиск краёв страницы.|自动识别边缘并优化纸张。|端を自動検出して補正。',
   'toolSubTakePhoto': 'Capture full-resolution pages directly.|सीधे पूर्ण रिज़ॉल्यूशन फ़ोटो लें।|थेट पूर्ण रिझोल्यूशन फोटो काढा.|સીધા પૂર્ણ રિઝોલ્યુશન ફોટા લો.|সরাসরি পূর্ণ রেজোলিউশন ছবি তুলুন।|நேரடியாக முழுத் தெளிவில் படம் எடு.|నేరుగా పూర్తి రిజల్యూషన్ ఫోటోలు తీయండి.|Captura fotos a resolución completa.|Capturez en pleine résolution.|Fotos in voller Auflösung aufnehmen.|Capture em resolução total.|التقط صورًا بدقة كاملة.|Ambil foto resolusi penuh.|Съёмка в полном разрешении.|直接拍摄高分辨率页面。|高解像度で直接撮影。',
   'toolSubIdCard': 'Place both sides on one page.|दोनों तरफ़ एक पृष्ठ पर रखें।|दोन्ही बाजू एका पानावर ठेवा.|બંને બાજુ એક પાના પર મૂકો.|দুই দিক এক পৃষ্ঠায় রাখুন।|இரு பக்கங்களையும் ஒரே பக்கத்தில் வை.|రెండు వైపులా ఒకే పేజీలో ఉంచండి.|Coloca ambos lados en una página.|Les deux faces sur une page.|Beide Seiten auf eine Seite.|Ambos os lados em uma página.|ضع الوجهين في صفحة واحدة.|Kedua sisi dalam satu halaman.|Обе стороны на одной странице.|将正反面放在同一页。|両面を1ページに配置。',
-  'toolSubImportPhotos': 'Turn gallery images into a PDF.|गैलरी चित्रों को PDF बनाएँ।|गॅलरीतील चित्रे PDF बनवा.|ગેલેરીના ફોટા PDF બનાવો.|গ্যালারির ছবি PDF করুন।|கேலரி படங்களை PDF ஆக்கு.|గ్యాలరీ చిత్రాలను PDF చేయండి.|Convierte fotos en PDF.|Convertissez vos photos en PDF.|Galeriebilder in PDF umwandeln.|Transforme fotos em PDF.|حوّل صور المعرض إلى PDF.|Ubah foto galeri menjadi PDF.|Превратите фото в PDF.|将相册图片转为 PDF。|ギャラリー画像をPDFに。',
+  'toolSubImportPhotos': 'Turn photos into a PDF.|फ़ोटो को PDF बनाएँ।|फोटो PDF बनवा.|ફોટાને PDF બનાવો.|ছবি PDF করুন।|புகைப்படங்களை PDF ஆக்கு.|ఫోటోలను PDF చేయండి.|Convierte fotos en PDF.|Convertissez vos photos en PDF.|Fotos in PDF umwandeln.|Transforme fotos em PDF.|حوّل الصور إلى PDF.|Ubah foto menjadi PDF.|Превратите фото в PDF.|将照片转为 PDF。|写真をPDFに。',
   'toolSubQr': 'Scan QR codes and barcodes.|QR कोड और बारकोड स्कैन करें।|QR कोड आणि बारकोड स्कॅन करा.|QR કોડ અને બારકોડ સ્કેન કરો.|QR ও বারকোড স্ক্যান করুন।|QR மற்றும் பார்கோடுகளை ஸ்கேன் செய்.|QR మరియు బార్‌కోడ్‌లు స్కాన్ చేయండి.|Escanea códigos QR y de barras.|Scannez QR et codes-barres.|QR- und Barcodes scannen.|Leia códigos QR e barras.|امسح رموز QR والباركود.|Pindai QR dan barcode.|Сканирование QR и штрихкодов.|扫描二维码和条形码。|QR・バーコードを読み取り。',
   'toolSubDoodle': 'Draw, highlight, or mark up pages.|पृष्ठों पर चित्र बनाएँ, हाइलाइट करें या निशान लगाएँ।|पानांवर काढा, हायलाइट करा किंवा मार्कअप करा.|પાનાં પર દોરો, હાઇલાઇટ કરો કે માર્કઅપ કરો.|পৃষ্ঠায় আঁকুন, হাইলাইট বা মার্কআপ করুন।|பக்கங்களில் வரை, முன்னிலைப்படுத்து அல்லது குறி.|పేజీలపై గీయండి, హైలైట్ లేదా మార్కప్ చేయండి.|Dibuja, resalta o anota en las páginas.|Dessinez, surlignez ou annotez les pages.|Auf Seiten zeichnen, markieren oder hervorheben.|Desenhe, destaque ou anote nas páginas.|ارسم أو ميّز أو علّق على الصفحات.|Gambar, sorot, atau beri catatan pada halaman.|Рисуйте, выделяйте и добавляйте пометки.|在页面上绘制、高亮或批注。|ページに描画、ハイライト、注釈を追加。',
   'toolSubEditPages': 'Adjust pages, filters and markups.|पृष्ठ, फ़िल्टर और मार्कअप बदलें।|पाने, फिल्टर आणि मार्कअप बदला.|પાનાં, ફિલ્ટર અને માર્કઅપ ગોઠવો.|পৃষ্ঠা, ফিল্টার ও মার্কআপ সম্পাদনা।|பக்கங்கள் மற்றும் வடிப்பான்களைத் திருத்து.|పేజీలు మరియు ఫిల్టర్‌లను సవరించండి.|Edita páginas, filtros y marcas.|Modifiez pages, filtres et annotations.|Seiten, Filter und Markierungen bearbeiten.|Edite páginas, filtros e marcações.|عدّل الصفحات والمرشحات.|Edit halaman, filter, dan markup.|Правка страниц, фильтров и пометок.|调整页面、滤镜和标注。|ページ・フィルター・注釈を編集。',

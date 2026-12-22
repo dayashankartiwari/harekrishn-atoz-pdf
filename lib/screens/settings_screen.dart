@@ -34,7 +34,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   OcrScript _ocrScript = OcrScript.latin;
 
   void _editPdfDefaults() {
-    showModalBottomSheet<void>(
+    showGlassSheet<void>(
       context: context,
       showDragHandle: true,
       builder: (ctx) => SafeArea(
@@ -246,7 +246,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 Icons.chevron_right_rounded,
                 color: tk.textSupporting,
               ),
-              onTap: () => showModalBottomSheet<void>(
+              onTap: () => showGlassSheet<void>(
                 context: context,
                 showDragHandle: true,
                 builder: (ctx) => SafeArea(
@@ -419,7 +419,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               title: const Text(appBrandWorkingName),
               subtitle: Text(
-                'v1.2.17 · Offline PDF & Scanner',
+                'v1.2.20 · Offline PDF & Scanner',
                 style: AppType.metadata(context),
               ),
             ),

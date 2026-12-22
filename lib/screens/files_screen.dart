@@ -78,7 +78,7 @@ class _FilesScreenState extends State<FilesScreen> {
 
   Future<void> _openMergeOrderSheet(List<ScanDoc> selected) async {
     final ordered = List<ScanDoc>.of(selected);
-    final confirmed = await showModalBottomSheet<bool>(
+    final confirmed = await showGlassSheet<bool>(
       context: context,
       showDragHandle: true,
       builder: (ctx) => StatefulBuilder(

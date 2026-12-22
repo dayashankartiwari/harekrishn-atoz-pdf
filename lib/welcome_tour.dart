@@ -6,6 +6,7 @@ import 'design/tokens.dart';
 import 'l10n.dart';
 import 'library_page.dart';
 import 'onboarding.dart' show LanguageList, welcomedKey;
+import 'design/glass_surface.dart' show showGlassSheet;
 
 const _green = Color(0xFF22C55E);
 
@@ -68,7 +69,7 @@ class _WelcomeTourState extends State<WelcomeTour> {
   }
 
   void _pickLanguage() {
-    showModalBottomSheet<void>(
+    showGlassSheet<void>(
       context: context,
       showDragHandle: true,
       builder: (ctx) =>

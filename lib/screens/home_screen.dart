@@ -93,7 +93,7 @@ class _HomeScreenState extends State<HomeScreen> {
         final twoByTwo = w < 360 || textScale >= 1.5;
 
         Widget buildShortcut(ToolSpec tool) => _V2ShortcutTile(
-          icon: tool.icon,
+          icon: tool.displayIcon,
           label: switch (tool.id) {
             'import_files' => t('importAction'),
             'merge_pdfs' => t('mergeShort'),

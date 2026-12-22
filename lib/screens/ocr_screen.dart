@@ -18,6 +18,7 @@ import '../pdf_builder.dart';
 import '../pickers.dart';
 import '../store.dart';
 import '../translate_page.dart';
+import '../design/platform_icons.dart';
 
 class OcrScreen extends StatefulWidget {
   const OcrScreen({super.key, this.doc, this.initialPages});
@@ -103,7 +104,7 @@ class _OcrScreenState extends State<OcrScreen> {
       _msg(t('noDocs'));
       return;
     }
-    final chosen = await showModalBottomSheet<ScanDoc>(
+    final chosen = await showGlassSheet<ScanDoc>(
       context: context,
       showDragHandle: true,
       builder: (ctx) => SafeArea(
@@ -261,12 +262,12 @@ class _OcrScreenState extends State<OcrScreen> {
                                   onTap: _pickFromCamera,
                                 ),
                                 ListTile(
-                                  leading: Icon(Icons.photo_library_outlined, color: tk.capture),
+                                  leading: Icon(photosIcon, color: tk.capture),
                                   title: Text(t('photos')),
                                   onTap: _pickFromPhotos,
                                 ),
                                 ListTile(
-                                  leading: Icon(Icons.folder_open_outlined, color: tk.primary),
+                                  leading: Icon(filesIcon, color: tk.primary),
                                   title: Text(t('openFileTitle')),
                                   onTap: _pickFromFiles,
                                 ),

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../design/tokens.dart';
+import '../design/platform_icons.dart';
 
 enum ToolCategory {
   organise,
@@ -51,6 +52,9 @@ class ToolSpec {
   final String subtitleKey;
   final ToolCategory category;
   final IconData icon;
+
+  /// The icon to draw. Where the tool reads from Photos or Gallery, it follows the phone.
+  IconData get displayIcon => id == 'import_photos' ? photosIcon : icon;
   final ToolRoleColor roleColor;
   final ToolSourceType sourceType;
   final bool requiresAuth;
@@ -167,7 +171,7 @@ const List<ToolSpec> allTools = [
     titleKey: 'importAction',
     subtitleKey: 'importFileSub',
     category: ToolCategory.convert,
-    icon: Icons.upload_outlined,
+    icon: Icons.download_outlined,
     roleColor: ToolRoleColor.primary,
     inToolsGrid: false,
     aliases: ['import', 'photos', 'files', 'open file', 'open pdf'],
@@ -231,7 +235,7 @@ const List<ToolSpec> allTools = [
     titleKey: 'signPdfTitle',
     subtitleKey: 'signPdfSub',
     category: ToolCategory.pdfTools,
-    icon: Icons.draw_outlined,
+    icon: Icons.history_edu_outlined,
     roleColor: ToolRoleColor.edit,
     sourceType: ToolSourceType.document,
     aliases: ['sign', 'signature', 'initials'],
@@ -284,7 +288,7 @@ const List<ToolSpec> allTools = [
     titleKey: 'pdfToText',
     subtitleKey: 'extractTextSub',
     category: ToolCategory.convert,
-    icon: Icons.description_outlined,
+    icon: Icons.text_snippet_outlined,
     roleColor: ToolRoleColor.ocr,
     aliases: ['ocr', 'pdf to text', 'extract text', 'copy text', 'translate'],
   ),

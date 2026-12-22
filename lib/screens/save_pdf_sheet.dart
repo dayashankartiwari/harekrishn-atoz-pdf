@@ -4,6 +4,7 @@ import '../design/document_row.dart' show formatPagesCount;
 import '../design/tokens.dart';
 import '../l10n.dart';
 import '../pdf_builder.dart';
+import '../design/glass_surface.dart' show showGlassSheet;
 
 enum PdfQualityMode { original, recommended, small, custom }
 
@@ -51,7 +52,7 @@ Future<SavePdfOptions?> showSavePdfSheet(
   var runOcr = defaultOcr;
   var expanded = false;
 
-  final result = await showModalBottomSheet<SavePdfOptions>(
+  final result = await showGlassSheet<SavePdfOptions>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,

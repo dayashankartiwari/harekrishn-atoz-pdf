@@ -15,6 +15,7 @@ import 'l10n.dart';
 import 'pdf_builder.dart';
 import 'screens/pdf_success_screen.dart';
 import 'store.dart';
+import 'design/glass_surface.dart' show showGlassSheet;
 
 enum ExportFormat {
   pdf,
@@ -454,7 +455,7 @@ Future<void> exportDialog(
             ),
           ),
         )
-      : await showModalBottomSheet<_Action>(
+      : await showGlassSheet<_Action>(
           context: context,
           isScrollControlled: true,
           showDragHandle: true,
@@ -478,7 +479,7 @@ Future<void> exportDialog(
 
   final status = ValueNotifier<String>('Preparing...');
   var cancelled = false;
-  showModalBottomSheet<void>(
+  showGlassSheet<void>(
     context: context,
     isDismissible: false,
     enableDrag: false,

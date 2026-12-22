@@ -40,8 +40,16 @@ class ToolRow extends StatelessWidget {
                 width: 44,
                 height: 44,
                 decoration: BoxDecoration(
-                  color: roleColor.withValues(alpha: 0.16),
                   borderRadius: BorderRadius.circular(AppRadius.iconTile),
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      roleColor.withValues(alpha: 0.28),
+                      roleColor.withValues(alpha: 0.07),
+                    ],
+                  ),
+                  border: Border.all(color: roleColor.withValues(alpha: 0.32)),
                 ),
                 child: Icon(icon, size: 24, color: roleColor),
               ),

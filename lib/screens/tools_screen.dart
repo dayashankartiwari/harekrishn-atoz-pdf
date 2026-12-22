@@ -5,6 +5,7 @@ import '../design/tokens.dart';
 import '../design/v2_header.dart';
 import '../l10n.dart';
 import '../tools/tool_registry.dart';
+import '../design/glass_surface.dart' show showGlassSheet;
 
 class ToolsScreen extends StatefulWidget {
   const ToolsScreen({
@@ -56,7 +57,7 @@ class _ToolsScreenState extends State<ToolsScreen> {
 
   void _showToolOptions(ToolSpec tool) {
     final pinned = widget.quickToolIds.contains(tool.id);
-    showModalBottomSheet<void>(
+    showGlassSheet<void>(
       context: context,
       showDragHandle: true,
       builder: (ctx) => SafeArea(
@@ -239,7 +240,7 @@ class _V2ToolTileState extends State<_V2ToolTile> {
         mainAxisSize: MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(widget.tool.icon, size: 24, color: tk.primary),
+          Icon(widget.tool.displayIcon, size: 24, color: tk.primary),
           const SizedBox(height: 8),
           Text(
             label,

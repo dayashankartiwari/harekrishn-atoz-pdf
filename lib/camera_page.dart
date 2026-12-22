@@ -12,6 +12,7 @@ import 'design/empty_state.dart';
 import 'design/tokens.dart';
 import 'doc_detect.dart';
 import 'l10n.dart';
+import 'design/platform_icons.dart';
 
 /// Camera that keeps taking photos until Done (or [maxShots] reached).
 /// Full quality, nothing is resized. Returns the file paths of the photos taken.
@@ -389,7 +390,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
                               IconButton(
                                 color: Colors.white,
                                 tooltip: t('photos'),
-                                icon: const Icon(Icons.photo_library_outlined),
+                                icon: Icon(photosIcon),
                                 onPressed: _pickPhotosFallback,
                               ),
                               GestureDetector(

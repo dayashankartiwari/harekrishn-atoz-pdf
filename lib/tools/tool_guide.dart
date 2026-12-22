@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../design/tokens.dart';
 import '../l10n.dart';
 import 'tool_icon.dart';
+import '../design/glass_surface.dart' show showGlassSheet;
 
 const _seenKey = 'tool_guides_seen_v1';
 const _disabledKey = 'tool_guides_disabled';
@@ -122,7 +123,7 @@ Future<bool> maybeShowToolGuide(
   _guideSheetOpen = true;
   var disableAll = false;
   try {
-    final result = await showModalBottomSheet<String>(
+    final result = await showGlassSheet<String>(
       context: context,
       showDragHandle: true,
       builder: (ctx) => StatefulBuilder(
@@ -140,15 +141,7 @@ Future<bool> maybeShowToolGuide(
                 children: [
                   Row(
                     children: [
-                      Container(
-                        width: 44,
-                        height: 44,
-                        decoration: BoxDecoration(
-                          color: tk.raised,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Center(child: ToolIcon(toolId: toolId, size: 28)),
-                      ),
+                      ToolIcon(toolId: toolId, size: 44),
                       const SizedBox(width: AppSpace.s12),
                       Expanded(child: Text(title, style: AppType.section(ctx))),
                     ],

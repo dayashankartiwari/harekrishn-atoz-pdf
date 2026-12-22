@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../design/tokens.dart';
 import '../l10n.dart';
 import '../tools/tool_icon.dart';
+import '../design/glass_surface.dart' show showGlassSheet;
 
 /// Revision 04.1 Create action sheet opened by the central `+` button in the dock.
 /// Contains only creation choices (no nested Tools link).
@@ -14,7 +15,7 @@ Future<void> showCreateSheet({
   required VoidCallback onOpenFile,
   required VoidCallback onIdCard,
 }) {
-  return showModalBottomSheet<void>(
+  return showGlassSheet<void>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
@@ -96,15 +97,7 @@ class _CreateActionTile extends StatelessWidget {
     return ListTile(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      leading: Container(
-        width: 44,
-        height: 44,
-        decoration: BoxDecoration(
-          color: tk.raised,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Center(child: ToolIcon(toolId: toolId, size: 28)),
-      ),
+      leading: ToolIcon(toolId: toolId, size: 44),
       title: Text(title, style: AppType.toolTitle(context)),
       subtitle: Text(
         subtitle,

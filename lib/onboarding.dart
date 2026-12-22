@@ -4,6 +4,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'design/brand_mark.dart';
 import 'design/tokens.dart';
 import 'l10n.dart';
+import 'design/glass_surface.dart' show showGlassSheet;
+import 'design/platform_icons.dart';
 
 const langKey = 'lang';
 const welcomedKey = 'welcomed';
@@ -74,7 +76,7 @@ class Onboarding extends StatelessWidget {
   }
 
   void _pickLanguage(BuildContext context) {
-    showModalBottomSheet<void>(
+    showGlassSheet<void>(
       context: context,
       showDragHandle: true,
       builder: (ctx) => SafeArea(
@@ -142,7 +144,7 @@ class Onboarding extends StatelessWidget {
                   const SizedBox(height: AppSpace.s12),
                   OutlinedButton.icon(
                     onPressed: () => _complete('import'),
-                    icon: const Icon(Icons.folder_open_outlined),
+                    icon: Icon(filesIcon),
                     label: Text(t('importFileCta')),
                   ),
                   const SizedBox(height: AppSpace.s8),
