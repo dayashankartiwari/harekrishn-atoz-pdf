@@ -61,19 +61,21 @@ class _GlassSurfaceState extends State<GlassSurface> {
 
     final Color effectiveFill = widget.fillColor ??
         (opaque
-            ? tk.panel
+            ? solidPanelColor(context)
             : widget.level == GlassLevel.floating
                 ? tk.dockFill
                 : tk.glassFill);
     final Color effectiveBorder = widget.borderColor ??
-        (widget.level == GlassLevel.floating ? tk.dockBorder : tk.glassBorder);
+        (opaque
+            ? solidBorderColor(context)
+            : widget.level == GlassLevel.floating ? tk.dockBorder : tk.glassBorder);
 
     Widget body = Container(
       decoration: BoxDecoration(
         color: effectiveFill,
         borderRadius: borderRadius,
         border: Border.all(color: effectiveBorder, width: 1),
-        boxShadow: widget.elevatedShadow
+        boxShadow: widget.elevatedShadow && !opaque
             ? [
                 BoxShadow(
                   color: Colors.black.withValues(alpha: Theme.of(context).brightness == Brightness.dark ? 0.34 : 0.10),
@@ -140,7 +142,7 @@ Future<T?> showGlassSheet<T>({
   enableDrag: enableDrag,
   backgroundColor: Colors.transparent,
   elevation: 0,
-  barrierColor: Colors.black.withValues(alpha: 0.5),
+  barrierColor: const Color(0x590A1023),
   builder: (ctx) => _GlassSheetShell(showHandle: showDragHandle, child: builder(ctx)),
 );
 
@@ -153,20 +155,16 @@ class _GlassSheetShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tk = AppTokens.of(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final opaque = shouldUseOpaqueFallback(context);
-    const radius = BorderRadius.vertical(top: Radius.circular(AppRadius.sheet));
+    const radius = BorderRadius.vertical(top: Radius.circular(34));
+    final fill = dark ? const Color(0xE0121C38) : const Color(0xD1FFFFFF);
+    final edge = opaque ? solidBorderColor(context) : (dark ? const Color(0x29FFFFFF) : Colors.white);
     Widget panel = DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: radius,
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            tk.panel.withValues(alpha: opaque ? 1 : 0.80),
-            tk.panel.withValues(alpha: opaque ? 1 : 0.94),
-          ],
-        ),
-        border: Border(top: BorderSide(color: tk.glassBorder), left: BorderSide(color: tk.glassBorder), right: BorderSide(color: tk.glassBorder)),
+        color: opaque ? solidPanelColor(context) : fill,
+        border: Border(top: BorderSide(color: edge), left: BorderSide(color: edge), right: BorderSide(color: edge)),
       ),
       child: Material(
         type: MaterialType.transparency,
@@ -175,21 +173,22 @@ class _GlassSheetShell extends StatelessWidget {
           children: [
             if (showHandle)
               Container(
-                margin: const EdgeInsets.only(top: 10, bottom: 6),
-                width: 38,
-                height: 4,
+                margin: const EdgeInsets.only(top: 12, bottom: 6),
+                width: 44,
+                height: 5,
                 decoration: BoxDecoration(
                   color: tk.textSupporting.withValues(alpha: 0.5),
-                  borderRadius: BorderRadius.circular(2),
+                  borderRadius: BorderRadius.circular(3),
                 ),
               ),
             Flexible(child: child),
+            const SizedBox(height: 14),
           ],
         ),
       ),
     );
     if (!opaque) {
-      panel = BackdropFilter(filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24), child: panel);
+      panel = BackdropFilter(filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28), child: panel);
     }
     return ClipRRect(borderRadius: radius, child: panel);
   }

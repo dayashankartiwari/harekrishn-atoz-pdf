@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../design/platform_icons.dart';
-import '../design/tokens.dart';
+import '../design/n_widgets.dart';
 import 'tool_registry.dart';
 
 /// Icon of a tool: a frosted glass tile with a symbol that matches what the tool does.
@@ -80,41 +80,20 @@ class ToolIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tk = AppTokens.of(context);
+    final spec = findToolById(toolId);
+    if (spec != null) {
+      return Semantics(
+        label: semanticLabel,
+        excludeSemantics: semanticLabel == null,
+        child: NIconTile(sf: spec.iconName, hue: hueOfTool(spec.id), size: size),
+      );
+    }
     final icon = iconById[toolId];
-    final tint = groupTint(findToolById(toolId)?.category, Theme.of(context).brightness == Brightness.dark, tk.primary);
     assert(icon != null, 'No icon for tool "$toolId"');
     return Semantics(
       label: semanticLabel,
       excludeSemantics: semanticLabel == null,
-      child: Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(size * 0.3),
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              tint.withValues(alpha: 0.28),
-              tint.withValues(alpha: 0.07),
-            ],
-          ),
-          border: Border.all(color: tint.withValues(alpha: 0.32)),
-        ),
-        child: Icon(icon ?? Icons.help_outline_rounded, size: size * 0.56, color: tint),
-      ),
+      child: NIconTile(icon: icon ?? Icons.help_outline_rounded, hue: hueOfTool(toolId), size: size),
     );
   }
 }
-
-/// One soft colour per tool group, so a group reads at a glance (style N pastel tiles).
-Color groupTint(ToolCategory? c, bool dark, Color fallback) => switch (c) {
-      ToolCategory.scanAndRead => dark ? const Color(0xFF8EB4FF) : const Color(0xFF3F6BF0),
-      ToolCategory.convert => dark ? const Color(0xFFB59CFF) : const Color(0xFF7A56F0),
-      ToolCategory.pdfTools => dark ? const Color(0xFF6FD8E8) : const Color(0xFF0E8FA8),
-      ToolCategory.markup => dark ? const Color(0xFFFF9CC4) : const Color(0xFFD6347F),
-      ToolCategory.protect => dark ? const Color(0xFF7CE0A8) : const Color(0xFF168A55),
-      ToolCategory.output => dark ? const Color(0xFFFFC27A) : const Color(0xFFC46A0A),
-      _ => fallback,
-    };

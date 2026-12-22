@@ -22,12 +22,36 @@ Uint8List _normalize(Uint8List bytes) {
   return img.encodeJpg(img.bakeOrientation(im), quality: 100);
 }
 
-/// Upright copy for smart scan. A photo longer than [maxSide] is shrunk by the phone's own
-/// decoder first, so a 48 MP iPhone photo is never decoded whole in Dart (that ran out of memory).
-Future<Uint8List> normalizeForSmart(Uint8List bytes, {int maxSide = 3200}) async {
+/// Decodes the photo with the phone's own decoder (turns it upright from its tag, shrinks it so its
+/// long side is at most [maxSide]) and returns raw RGBA pixels. No PNG or JPEG round trip, and a
+/// 48 MP photo is never decoded whole in Dart.
+Future<(Uint8List, int, int)> decodeNativeRgba(Uint8List bytes, int maxSide) async {
   final (w, h) = await readImageDimensions(bytes);
-  if (w > maxSide || h > maxSide) return makeFastPreview(bytes, maxSide);
-  return normalizeImage(bytes);
+  int? targetW;
+  int? targetH;
+  if (w >= h && w > maxSide) {
+    targetW = maxSide;
+  } else if (h > w && h > maxSide) {
+    targetH = maxSide;
+  }
+  final codec = await ui.instantiateImageCodec(
+    bytes,
+    targetWidth: targetW,
+    targetHeight: targetH,
+  );
+  try {
+    final frame = await codec.getNextFrame();
+    final image = frame.image;
+    try {
+      final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      if (data == null) throw const FormatException('Could not read the photo');
+      return (data.buffer.asUint8List(), image.width, image.height);
+    } finally {
+      image.dispose();
+    }
+  } finally {
+    codec.dispose();
+  }
 }
 
 Future<Uint8List> rotate90(Uint8List bytes) => compute(_rotate, bytes);
@@ -112,7 +136,7 @@ Future<Uint8List> rotateTurns(Uint8List bytes, int turns) =>
 
 Uint8List _turns((Uint8List, int) a) => img.encodeJpg(
   img.copyRotate(img.decodeImage(a.$1)!, angle: 90.0 * a.$2),
-  quality: 100,
+  quality: 92,
 );
 
 Future<Uint8List> applyFilter(Uint8List bytes, PageFilter f) =>
@@ -536,4 +560,4 @@ Future<Uint8List> cropToQuad(Uint8List jpg, Quad q) {
 }
 
 Uint8List _crop((Uint8List, Quad) a) =>
-    img.encodeJpg(warpQuad(img.decodeImage(a.$1)!, a.$2), quality: 100);
+    img.encodeJpg(warpQuad(img.decodeImage(a.$1)!, a.$2), quality: 92);

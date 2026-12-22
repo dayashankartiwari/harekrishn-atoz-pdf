@@ -12,6 +12,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:pdfrx/pdfrx.dart';
 
 import '../design/glass_surface.dart' show showGlassSheet;
+import '../design/n_sheet.dart';
+import '../design/n_widgets.dart' show NHue;
 import '../design/progress_sheet.dart';
 import '../export_dialog.dart' show deliverFile, deliverFiles;
 import '../imaging.dart' show jpgToPng;
@@ -138,15 +140,27 @@ Future<Uint8List> _docxToPdfBytes(String path, _Job job) async {
   return Isolate.run(() => buildPdfFromDoc(doc, fonts, rasters));
 }
 
-Future<String?> _pickDocx() async {
-  final r = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['docx']);
+/// Any file can be chosen: Android greys out .docx files whose type the phone does not know
+/// (downloads, chat apps), so the name is checked after picking instead.
+Future<String?> _pickDocx(BuildContext context) async {
+  final r = await FilePicker.pickFiles(type: FileType.any);
   if (r.isEmpty) return null;
-  return r.first.path;
+  final path = r.first.path;
+  if (path == null) return null;
+  if (!path.toLowerCase().endsWith('.docx')) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${t('convFailed')}: .docx')),
+      );
+    }
+    return null;
+  }
+  return path;
 }
 
 /// Docs to PDF: a Word file becomes a PDF in My Files.
 Future<bool> convertDocxToPdf(BuildContext context, {required String folder}) async {
-  final path = await _pickDocx();
+  final path = await _pickDocx(context);
   if (path == null || !context.mounted) return false;
   final saved = await _withProgress<ScanDoc>(context, t('docsToPdfTitle'), (job) async {
     final bytes = await _docxToPdfBytes(path, job);
@@ -220,15 +234,16 @@ List<(int, int, int, int, Uint8List)> _cutPictures((Uint8List, int, int, List<Li
 
 /// Docs to Image: a Word file becomes one picture per page.
 Future<void> convertDocxToImages(BuildContext context) async {
-  final path = await _pickDocx();
+  final path = await _pickDocx(context);
   if (path == null || !context.mounted) return;
   final png = await showGlassSheet<bool>(
     context: context,
     showDragHandle: true,
     builder: (ctx) => SafeArea(
       child: Column(mainAxisSize: MainAxisSize.min, children: [
-        ListTile(leading: const Icon(Icons.image_outlined), title: Text(t('toJpg')), onTap: () => Navigator.pop(ctx, false)),
-        ListTile(leading: const Icon(Icons.broken_image_outlined), title: Text(t('toPng')), onTap: () => Navigator.pop(ctx, true)),
+        NSheetTitle(t('convert')),
+        NSheetRow(icon: Icons.image_outlined, hue: NHue.pink, title: t('toJpg'), onTap: () => Navigator.pop(ctx, false)),
+        NSheetRow(icon: Icons.broken_image_outlined, hue: NHue.violet, title: t('toPng'), onTap: () => Navigator.pop(ctx, true)),
       ]),
     ),
   );
@@ -331,9 +346,10 @@ Future<void> convertImageToDocx(
     showDragHandle: true,
     builder: (ctx) => SafeArea(
       child: Column(mainAxisSize: MainAxisSize.min, children: [
-        ListTile(leading: const Icon(Icons.photo_library_outlined), title: Text(t('photos')), onTap: () => Navigator.pop(ctx, 'gallery')),
-        ListTile(leading: const Icon(Icons.folder_open_outlined), title: Text(t('filesWord')), onTap: () => Navigator.pop(ctx, 'files')),
-        ListTile(leading: const Icon(Icons.description_outlined), title: Text(t('myFiles')), onTap: () => Navigator.pop(ctx, 'app')),
+        NSheetTitle(t('convert')),
+        NSheetRow(icon: Icons.photo_library_outlined, hue: NHue.pink, title: t('photos'), onTap: () => Navigator.pop(ctx, 'gallery')),
+        NSheetRow(icon: Icons.folder_open_outlined, hue: NHue.green, title: t('filesWord'), onTap: () => Navigator.pop(ctx, 'files')),
+        NSheetRow(icon: Icons.description_outlined, hue: NHue.blue, title: t('myFiles'), onTap: () => Navigator.pop(ctx, 'app')),
       ]),
     ),
   );
@@ -389,4 +405,204 @@ Future<void> convertImageToDocx(
   });
   if (file == null || !context.mounted) return;
   await deliverFile(context, file);
+}
+
+/// Review scan, Convert to Word or Text: reads the words on the page pictures on the phone and
+/// saves them as a .docx (paragraphs, headings and lists found from the layout) or a .txt file.
+Future<void> convertScanPages(
+  BuildContext context,
+  List<Uint8List> pageImages,
+  String name, {
+  required bool word,
+}) async {
+  if (pageImages.isEmpty) return;
+  final file = await _withProgress<File>(context, t(word ? 'fmtWordTitle' : 'fmtTextTitle'), (job) async {
+    final script = await loadOcrScript();
+    final pages = <OcrPage>[];
+    for (var i = 0; i < pageImages.length; i++) {
+      job.check();
+      job.status.value = '${t('convReadingPage')} ${i + 1} / ${pageImages.length}';
+      final ocr = await recognizePages([pageImages[i]], script, caller: word ? 'scanToDocx' : 'scanToTxt');
+      pages.add(ocr.isEmpty ? OcrPage(1, 1, const []) : ocr.first);
+    }
+    job.check();
+    job.status.value = t('convBuilding');
+    if (word) {
+      final blocks = <DBlock>[];
+      for (var i = 0; i < pages.length; i++) {
+        blocks.addAll(_ocrToBlocks(pages[i], i > 0));
+      }
+      if (blocks.isEmpty) throw StateError(t('nothingToRead'));
+      return _writeDocx(blocks, name);
+    }
+    final buf = StringBuffer();
+    for (var i = 0; i < pages.length; i++) {
+      if (i > 0) buf.writeln('\n');
+      for (final (text, _) in pages[i].lines) {
+        buf.writeln(text);
+      }
+    }
+    final txt = buf.toString().trim();
+    if (txt.isEmpty) throw StateError(t('nothingToRead'));
+    final dir = await getTemporaryDirectory();
+    final f = File('${dir.path}/${_safe(name)}.txt');
+    await f.writeAsString(txt, flush: true);
+    return f;
+  });
+  if (file == null || !context.mounted) return;
+  await deliverFile(context, file);
+}
+
+// ---- From text, and Word to text ----
+
+/// Asks for text to convert. Null when cancelled or empty.
+Future<String?> _askText(BuildContext context) async {
+  final c = TextEditingController();
+  final v = await showDialog<String>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(t('fromText')),
+      content: TextField(
+        controller: c,
+        autofocus: true,
+        minLines: 6,
+        maxLines: 12,
+        keyboardType: TextInputType.multiline,
+        decoration: InputDecoration(hintText: t('fromTextHint')),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: Text(t('cancel'))),
+        FilledButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: Text(t('ok'))),
+      ],
+    ),
+  );
+  c.dispose();
+  return (v == null || v.isEmpty) ? null : v;
+}
+
+List<DBlock> _textToBlocks(String text) => [
+      for (final line in text.split('\n'))
+        DPara([DRun(line.trimRight())], spaceAfter: line.trim().isEmpty ? 0 : 6),
+    ];
+
+/// Text to PDF: typed or pasted text becomes a PDF in My Files.
+Future<bool> convertTextToPdf(BuildContext context, {required String folder}) async {
+  final text = await _askText(context);
+  if (text == null || !context.mounted) return false;
+  final saved = await _withProgress<ScanDoc>(context, t('textToPdfTitle'), (job) async {
+    final file = await _writeDocx(_textToBlocks(text), 'Text');
+    final bytes = await _docxToPdfBytes(file.path, job);
+    job.check();
+    job.status.value = t('convSaving');
+    return savePdfCopyToStore(name: 'Text', folder: folder, pdfBytes: bytes);
+  });
+  if (saved == null || !context.mounted) return false;
+  await Navigator.push(context, MaterialPageRoute(builder: (_) => PdfSuccessScreen(doc: saved)));
+  return true;
+}
+
+/// Text to Word: typed or pasted text becomes a .docx file.
+Future<void> convertTextToDocx(BuildContext context) async {
+  final text = await _askText(context);
+  if (text == null || !context.mounted) return;
+  final file = await _withProgress<File>(
+    context,
+    t('textToWordTitle'),
+    (job) => _writeDocx(_textToBlocks(text), 'Text'),
+  );
+  if (file == null || !context.mounted) return;
+  await deliverFile(context, file);
+}
+
+/// Text to Image: typed or pasted text is laid out on pages and saved as JPG or PNG pictures.
+Future<void> convertTextToImages(BuildContext context) async {
+  final text = await _askText(context);
+  if (text == null || !context.mounted) return;
+  final png = await showGlassSheet<bool>(
+    context: context,
+    showDragHandle: true,
+    builder: (ctx) => SafeArea(
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        NSheetTitle(t('convert')),
+        NSheetRow(sf: 'gallery', hue: NHue.pink, title: t('toJpg'), onTap: () => Navigator.pop(ctx, false)),
+        NSheetRow(sf: 'd2img', hue: NHue.violet, title: t('toPng'), onTap: () => Navigator.pop(ctx, true)),
+      ]),
+    ),
+  );
+  if (png == null || !context.mounted) return;
+  final files = await _withProgress<List<File>>(context, t('textToImageTitle'), (job) async {
+    final docxFile = await _writeDocx(_textToBlocks(text), 'Text');
+    final pdf = await _docxToPdfBytes(docxFile.path, job);
+    await pdfrxFlutterInitialize();
+    final doc = await PdfDocument.openData(pdf);
+    final dir = await getTemporaryDirectory();
+    final out = <File>[];
+    try {
+      for (var i = 0; i < doc.pages.length; i++) {
+        job.check();
+        job.status.value = '${t('convPage')} ${i + 1} / ${doc.pages.length}';
+        var bytes = await _renderPageJpg(doc, i, 1800);
+        if (png) bytes = await jpgToPng(bytes);
+        final f = File('${dir.path}/Text page ${i + 1}.${png ? 'png' : 'jpg'}');
+        await f.writeAsBytes(bytes, flush: false);
+        out.add(f);
+      }
+    } finally {
+      await doc.dispose();
+    }
+    return out;
+  });
+  if (files == null || files.isEmpty || !context.mounted) return;
+  await deliverFiles(context, files);
+}
+
+String _blocksToText(List<DBlock> blocks, StringBuffer out) {
+  for (final b in blocks) {
+    if (b is DPara) {
+      out.writeln(b.plain);
+    } else if (b is DTable) {
+      for (final row in b.rows) {
+        final cells = <String>[];
+        for (final cell in row) {
+          final cb = StringBuffer();
+          _blocksToText(cell, cb);
+          cells.add(cb.toString().trim());
+        }
+        out.writeln(cells.join('\t'));
+      }
+    }
+  }
+  return out.toString();
+}
+
+/// Word to Text: the words of a .docx are saved as a .txt file.
+Future<void> convertDocxToText(BuildContext context) async {
+  final path = await _pickDocx(context);
+  if (path == null || !context.mounted) return;
+  final file = await _withProgress<File>(context, t('docxToTextTitle'), (job) async {
+    job.status.value = t('convReading');
+    final doc = await Isolate.run(() => readDocx(File(path).readAsBytesSync()));
+    job.check();
+    final txt = _blocksToText(doc.blocks, StringBuffer()).trim();
+    if (txt.isEmpty) throw StateError(t('nothingToRead'));
+    final dir = await getTemporaryDirectory();
+    final f = File('${dir.path}/${_safe(_baseName(path))}.txt');
+    await f.writeAsString(txt, flush: true);
+    return f;
+  });
+  if (file == null || !context.mounted) return;
+  await deliverFile(context, file);
+}
+
+/// Turns a picked .docx into a temporary PDF file so every PDF tool can work on it.
+/// Returns the PDF path, or null when cancelled or failed.
+Future<String?> docxToTempPdf(BuildContext context, String docxPath) async {
+  final file = await _withProgress<File>(context, t('docsToPdfTitle'), (job) async {
+    final bytes = await _docxToPdfBytes(docxPath, job);
+    final dir = await getTemporaryDirectory();
+    final f = File('${dir.path}/${_safe(_baseName(docxPath))}.pdf');
+    await f.writeAsBytes(bytes, flush: true);
+    return f;
+  });
+  return file?.path;
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../design/sf_icons.dart';
 import '../design/tokens.dart';
 import '../l10n.dart';
 import '../pdf_ops/pdf_engine.dart';
@@ -135,9 +136,9 @@ class _ReorderPdfScreenState extends State<ReorderPdfScreen> {
   Widget build(BuildContext context) {
     final tk = AppTokens.of(context);
     return Scaffold(
-      backgroundColor: tk.canvas,
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
-        backgroundColor: tk.canvas,
+        backgroundColor: Colors.transparent,
         title: Text(t('reorderPdfTitle')),
         actions: [
           IconButton(
@@ -245,8 +246,8 @@ class _ReorderPdfScreenState extends State<ReorderPdfScreen> {
                                             thumb,
                                             fit: BoxFit.contain,
                                           )
-                                        : Icon(
-                                            Icons.description_outlined,
+                                        : SfIcon(
+                                            'pdfpage',
                                             color: tk.textSupporting,
                                           ),
                                   ),

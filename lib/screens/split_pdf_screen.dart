@@ -3,6 +3,8 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../design/n_widgets.dart';
+import '../design/sf_icons.dart';
 import '../design/tokens.dart';
 import '../l10n.dart';
 import '../pdf_ops/pdf_engine.dart';
@@ -236,9 +238,9 @@ class _SplitPdfScreenState extends State<SplitPdfScreen> {
     if (_results != null) {
       final docs = _results!;
       return Scaffold(
-        backgroundColor: tk.canvas,
+        backgroundColor: Colors.transparent,
         appBar: AppBar(
-          backgroundColor: tk.canvas,
+          backgroundColor: Colors.transparent,
           title: Text(t('splitPdfTitle')),
         ),
         body: ListView(
@@ -250,13 +252,13 @@ class _SplitPdfScreenState extends State<SplitPdfScreen> {
             ),
             const SizedBox(height: AppSpace.s12),
             for (final d in docs)
-              Card(
-                color: tk.panel,
-                child: ListTile(
-                  leading: Icon(
-                    Icons.picture_as_pdf_outlined,
-                    color: tk.primary,
-                  ),
+              Padding(
+                padding: const EdgeInsets.only(bottom: AppSpace.s8),
+                child: NGlass(
+                  radius: 20,
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                  child: ListTile(
+                  leading: const NIconTile(sf: 'pdfpage', hue: NHue.violet, size: 38),
                   title: Text(d.name, style: AppType.toolTitle(context)),
                   subtitle: Text(
                     '${d.pages} pages',
@@ -270,6 +272,7 @@ class _SplitPdfScreenState extends State<SplitPdfScreen> {
                     child: Text(t('openPdf')),
                   ),
                 ),
+                ),
               ),
           ],
         ),
@@ -278,7 +281,7 @@ class _SplitPdfScreenState extends State<SplitPdfScreen> {
             padding: const EdgeInsets.all(AppSpace.s16),
             child: FilledButton.icon(
               onPressed: _shareAll,
-              icon: const Icon(Icons.ios_share_rounded),
+              icon: const SfIcon('share', size: 20),
               label: const Text('Share all'),
             ),
           ),
@@ -289,9 +292,9 @@ class _SplitPdfScreenState extends State<SplitPdfScreen> {
     final (groups, note) = info == null ? (null, null) : _computeGroups();
 
     return Scaffold(
-      backgroundColor: tk.canvas,
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
-        backgroundColor: tk.canvas,
+        backgroundColor: Colors.transparent,
         title: Text(t('splitPdfTitle')),
       ),
       body: _loading
@@ -339,8 +342,8 @@ class _SplitPdfScreenState extends State<SplitPdfScreen> {
                         child: Container(
                           width: 28,
                           alignment: Alignment.center,
-                          child: Icon(
-                            Icons.content_cut_rounded,
+                          child: SfIcon(
+                            'split',
                             size: 18,
                             color: isCut
                                 ? tk.primary

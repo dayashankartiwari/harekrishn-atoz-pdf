@@ -39,8 +39,15 @@ class HarekrishnApp extends StatelessWidget {
           theme: buildAppTheme(Brightness.light),
           darkTheme: buildAppTheme(Brightness.dark),
           themeMode: mode,
-          builder: (context, child) =>
-              GlassBackground(child: SafeArea(top: false, child: child!)),
+          builder: (context, child) => ReducedEffectsScope(
+            reduced: reducedEffects.value,
+            child: MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.15),
+              ),
+              child: GlassBackground(child: SafeArea(top: false, child: child!)),
+            ),
+          ),
           home: LockGate(prefs: prefs, child: FirstRunGate(prefs: prefs)),
         ),
       ),
@@ -51,7 +58,6 @@ class HarekrishnApp extends StatelessWidget {
 ThemeData buildAppTheme(Brightness b) {
   final dark = b == Brightness.dark;
   final tk = dark ? AppTokens.dark : AppTokens.light;
-  final bg = tk.canvas;
   final scheme = ColorScheme(
     brightness: b,
     primary: tk.primary,
@@ -68,10 +74,23 @@ ThemeData buildAppTheme(Brightness b) {
     fontFamily: 'NotoSans',
     colorScheme: scheme,
     extensions: [tk],
-    scaffoldBackgroundColor: bg,
+    scaffoldBackgroundColor: Colors.transparent,
     dividerColor: tk.divider,
+    actionIconTheme: ActionIconThemeData(
+      backButtonIconBuilder: (context) => Container(
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(
+          color: tk.panel.withValues(alpha: 0.8),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: tk.glassBorder),
+        ),
+        child: Icon(Icons.arrow_back_ios_new_rounded, size: 18, color: tk.textPrimary),
+      ),
+    ),
     appBarTheme: AppBarTheme(
-      backgroundColor: bg,
+      backgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
       foregroundColor: tk.textPrimary,
       elevation: 0,
       centerTitle: false,
@@ -81,7 +100,7 @@ ThemeData buildAppTheme(Brightness b) {
       titleTextStyle: TextStyle(
         fontSize: 20,
         height: 26 / 20,
-        fontWeight: FontWeight.w700,
+        fontWeight: FontWeight.w800,
         color: tk.textPrimary,
       ),
     ),
@@ -100,6 +119,25 @@ ThemeData buildAppTheme(Brightness b) {
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadius.card),
       ),
+    ),
+    listTileTheme: ListTileThemeData(
+      iconColor: tk.textSupporting,
+      textColor: tk.textPrimary,
+      titleTextStyle: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: tk.textPrimary),
+      subtitleTextStyle: TextStyle(fontSize: 13, color: tk.textSupporting),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+    ),
+    tabBarTheme: TabBarThemeData(
+      labelColor: tk.primary,
+      unselectedLabelColor: tk.textSupporting,
+      indicatorColor: tk.primary,
+      dividerColor: Colors.transparent,
+      labelStyle: const TextStyle(fontWeight: FontWeight.w800),
+    ),
+    popupMenuTheme: PopupMenuThemeData(
+      color: dark ? const Color(0xFF17203F) : const Color(0xFFFFFFFF),
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
@@ -159,9 +197,11 @@ ThemeData buildAppTheme(Brightness b) {
       ),
     ),
     dialogTheme: DialogThemeData(
-      backgroundColor: tk.panel,
+      backgroundColor: dark ? const Color(0xFF17203F) : const Color(0xFFFFFFFF),
+      surfaceTintColor: Colors.transparent,
+      elevation: 8,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppRadius.sheet),
+        borderRadius: BorderRadius.circular(28),
       ),
     ),
     snackBarTheme: SnackBarThemeData(

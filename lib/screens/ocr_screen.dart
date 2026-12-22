@@ -10,7 +10,9 @@ import '../camera_page.dart';
 import '../design/empty_state.dart';
 import '../design/glass_surface.dart';
 import '../design/progress_sheet.dart';
+import '../design/n_widgets.dart';
 import '../design/tokens.dart';
+import '../design/sf_icons.dart';
 import '../imaging.dart';
 import '../l10n.dart';
 import '../ocr.dart';
@@ -18,7 +20,6 @@ import '../pdf_builder.dart';
 import '../pickers.dart';
 import '../store.dart';
 import '../translate_page.dart';
-import '../design/platform_icons.dart';
 
 class OcrScreen extends StatefulWidget {
   const OcrScreen({super.key, this.doc, this.initialPages});
@@ -116,10 +117,23 @@ class _OcrScreenState extends State<OcrScreen> {
               child: Text(t('chooseDoc'), style: AppType.section(ctx)),
             ),
             for (final d in docs)
-              ListTile(
-                title: Text(d.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                subtitle: Text('${d.pages} ${t('pagesWord')}'),
-                onTap: () => Navigator.pop(ctx, d),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpace.s16, vertical: 4),
+                child: NGlass(
+                  radius: 20,
+                  onTap: () => Navigator.pop(ctx, d),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  child: Row(children: [
+                    const NIconTile(sf: 'pdfpage', hue: NHue.violet, size: 38),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(d.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppType.toolTitle(ctx)),
+                        Text('${d.pages} ${t('pagesWord')}', style: AppType.metadata(ctx)),
+                      ]),
+                    ),
+                  ]),
+                ),
               ),
           ],
         ),
@@ -209,7 +223,7 @@ class _OcrScreenState extends State<OcrScreen> {
         actions: [
           PopupMenuButton<OcrScript>(
             tooltip: t('ocrScriptTitle'),
-            icon: const Icon(Icons.language_rounded),
+            icon: const SfIcon('globe'),
             initialValue: _script,
             onSelected: (s) async {
               await saveOcrScript(s);
@@ -252,32 +266,52 @@ class _OcrScreenState extends State<OcrScreen> {
                             subtitle: '${t('extractTextSub')}\n${_script.label}',
                           ),
                           const SizedBox(height: AppSpace.s16),
-                          GlassSurface(
-                            padding: const EdgeInsets.all(AppSpace.s12),
-                            child: Column(
+                          Column(
                               children: [
-                                ListTile(
-                                  leading: Icon(Icons.photo_camera_outlined, color: tk.capture),
-                                  title: Text(t('camera')),
+                                NGlass(
+                                  radius: 20,
                                   onTap: _pickFromCamera,
+                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                                  child: Row(children: [
+                                    NIconTile(sf: 'camera', hue: NHue.blue, size: 38),
+                                    const SizedBox(width: 14),
+                                    Expanded(child: Text(t('camera'), style: AppType.toolTitle(context))),
+                                  ]),
                                 ),
-                                ListTile(
-                                  leading: Icon(photosIcon, color: tk.capture),
-                                  title: Text(t('photos')),
+                                const SizedBox(height: AppSpace.s8),
+                                NGlass(
+                                  radius: 20,
                                   onTap: _pickFromPhotos,
+                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                                  child: Row(children: [
+                                    NIconTile(sf: 'gallery', hue: NHue.pink, size: 38),
+                                    const SizedBox(width: 14),
+                                    Expanded(child: Text(t('photos'), style: AppType.toolTitle(context))),
+                                  ]),
                                 ),
-                                ListTile(
-                                  leading: Icon(filesIcon, color: tk.primary),
-                                  title: Text(t('openFileTitle')),
+                                const SizedBox(height: AppSpace.s8),
+                                NGlass(
+                                  radius: 20,
                                   onTap: _pickFromFiles,
+                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                                  child: Row(children: [
+                                    NIconTile(sf: 'files', hue: NHue.green, size: 38),
+                                    const SizedBox(width: 14),
+                                    Expanded(child: Text(t('openFileTitle'), style: AppType.toolTitle(context))),
+                                  ]),
                                 ),
-                                ListTile(
-                                  leading: Icon(Icons.library_books_outlined, color: tk.ocr),
-                                  title: Text(t('chooseDoc')),
+                                const SizedBox(height: AppSpace.s8),
+                                NGlass(
+                                  radius: 20,
                                   onTap: _pickFromLibrary,
+                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                                  child: Row(children: [
+                                    NIconTile(sf: 'doc', hue: NHue.violet, size: 38),
+                                    const SizedBox(width: 14),
+                                    Expanded(child: Text(t('chooseDoc'), style: AppType.toolTitle(context))),
+                                  ]),
                                 ),
                               ],
-                            ),
                           ),
                         ],
                       ),
@@ -294,7 +328,7 @@ class _OcrScreenState extends State<OcrScreen> {
                           padding: const EdgeInsets.all(AppSpace.s12),
                           child: Row(
                             children: [
-                              Icon(Icons.error_outline_rounded, color: tk.destructive),
+                              SfIcon('info', color: tk.destructive),
                               const SizedBox(width: AppSpace.s8),
                               Expanded(child: Text(_error!, style: AppType.metadata(context))),
                               TextButton(onPressed: _runOcr, child: Text(t('retry'))),
@@ -344,7 +378,7 @@ class _OcrScreenState extends State<OcrScreen> {
                           alignment: WrapAlignment.center,
                           children: [
                             OutlinedButton.icon(
-                              icon: const Icon(Icons.copy_rounded, size: 18),
+                              icon: const SfIcon('doc', size: 18),
                               label: Text(t('copy')),
                               onPressed: () {
                                 Clipboard.setData(ClipboardData(text: _textCtrl.text));
@@ -362,12 +396,12 @@ class _OcrScreenState extends State<OcrScreen> {
                                       ),
                             ),
                             OutlinedButton.icon(
-                              icon: const Icon(Icons.ios_share_rounded, size: 18),
+                              icon: const SfIcon('share', size: 18),
                               label: Text(t('toTxt')),
                               onPressed: _textCtrl.text.trim().isEmpty ? null : _shareTxt,
                             ),
                             FilledButton.icon(
-                              icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
+                              icon: const SfIcon('d2pdf', size: 18),
                               label: Text(t('save')),
                               onPressed: _saveSearchablePdf,
                             ),

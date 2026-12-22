@@ -8,7 +8,6 @@ import 'package:image_picker/image_picker.dart';
 
 import 'dart:math' as math;
 
-
 import 'camera_page.dart';
 import 'crop_page.dart';
 import 'design/progress_sheet.dart';
@@ -18,7 +17,10 @@ import 'screens/multi_page_review.dart'
     show LastPageAction, MultiPageReviewScreen, showLastPageDialog;
 import 'screens/save_pdf_sheet.dart';
 import 'viewer_page.dart';
-import 'design/tokens.dart' show shouldReduceMotion;
+import 'design/n_sheet.dart';
+import 'design/n_widgets.dart';
+import 'design/sf_icons.dart';
+import 'design/tokens.dart' show AppTokens, shouldReduceMotion;
 import 'imaging.dart';
 import 'l10n.dart';
 import 'mask_match.dart';
@@ -635,7 +637,9 @@ class _EditPageState extends State<EditPage> {
     fontSize: fontSize,
     color: color,
     fontWeight: _tBold ? FontWeight.w700 : FontWeight.w400,
-    fontFamily: _script == OcrScript.latin ? (_tSerif ? 'LibSerif' : 'LibSans') : null,
+    fontFamily: _script == OcrScript.latin
+        ? (_tSerif ? 'LibSerif' : 'LibSans')
+        : null,
   );
 
   /// Picks Bold and Serif for the line [i] by drawing its text in all four Liberation styles and
@@ -647,16 +651,31 @@ class _EditPageState extends State<EditPage> {
     final text = line.words.map((x) => x.text).join(' ');
     if (text.trim().length < 3) return;
     final box = line.words.map((x) => x.box).reduce((a, b) => a.union(b));
-    final (paper, ink) = await sampleLineColours(p.shown, box.left, box.top, box.right, box.bottom);
+    final (paper, ink) = await sampleLineColours(
+      p.shown,
+      box.left,
+      box.top,
+      box.right,
+      box.bottom,
+    );
     double lum(List<int> c) => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
     final pl = lum(paper), il = lum(ink);
     if (pl - il < 40) return; // too faint to compare
-    final bw = box.width.round().clamp(16, 1600), bh = box.height.round().clamp(8, 300);
+    final bw = box.width.round().clamp(16, 1600),
+        bh = box.height.round().clamp(8, 300);
     const gw = 80, gh = 12;
 
     // Average darkness (0 paper, 1 ink) of the box in a small gw x gh grid.
-    List<double> grid(Uint8List rgba, int w, int h, int ox, int oy, double Function(int r, int g, int b) dark) {
-      final sum = List<double>.filled(gw * gh, 0), n = List<int>.filled(gw * gh, 0);
+    List<double> grid(
+      Uint8List rgba,
+      int w,
+      int h,
+      int ox,
+      int oy,
+      double Function(int r, int g, int b) dark,
+    ) {
+      final sum = List<double>.filled(gw * gh, 0),
+          n = List<int>.filled(gw * gh, 0);
       for (var y = 0; y < bh; y++) {
         for (var x = 0; x < bw; x++) {
           final px = ox + x, py = oy + y;
@@ -667,7 +686,9 @@ class _EditPageState extends State<EditPage> {
           n[c]++;
         }
       }
-      return [for (var c = 0; c < sum.length; c++) n[c] == 0 ? 0 : sum[c] / n[c]];
+      return [
+        for (var c = 0; c < sum.length; c++) n[c] == 0 ? 0 : sum[c] / n[c],
+      ];
     }
 
     final shown = await decodeImageFromList(p.shown);
@@ -681,7 +702,8 @@ class _EditPageState extends State<EditPage> {
       sh,
       box.left.round(),
       box.top.round(),
-      (r, g, b) => ((pl - (0.299 * r + 0.587 * g + 0.114 * b)) / (pl - il)).clamp(0.0, 1.0),
+      (r, g, b) => ((pl - (0.299 * r + 0.587 * g + 0.114 * b)) / (pl - il))
+          .clamp(0.0, 1.0),
     );
 
     var best = double.infinity;
@@ -703,7 +725,10 @@ class _EditPageState extends State<EditPage> {
         if (tp.width < 1) continue;
         final rec = ui.PictureRecorder();
         final cv = ui.Canvas(rec);
-        cv.drawRect(Rect.fromLTWH(0, 0, bw.toDouble(), bh.toDouble()), Paint()..color = const Color(0xFFFFFFFF));
+        cv.drawRect(
+          Rect.fromLTWH(0, 0, bw.toDouble(), bh.toDouble()),
+          Paint()..color = const Color(0xFFFFFFFF),
+        );
         cv.scale(bw / tp.width, 1); // same width as the real line
         tp.paint(cv, Offset(0, (bh - tp.height) / 2));
         final pic = rec.endRecording();
@@ -711,7 +736,14 @@ class _EditPageState extends State<EditPage> {
         final cd = await im.toByteData(format: ui.ImageByteFormat.rawRgba);
         im.dispose();
         if (cd == null) continue;
-        final cand = grid(cd.buffer.asUint8List(), bw, bh, 0, 0, (r, g, b) => 1 - (0.299 * r + 0.587 * g + 0.114 * b) / 255);
+        final cand = grid(
+          cd.buffer.asUint8List(),
+          bw,
+          bh,
+          0,
+          0,
+          (r, g, b) => 1 - (0.299 * r + 0.587 * g + 0.114 * b) / 255,
+        );
         var diff = 0.0;
         for (var c = 0; c < cand.length; c++) {
           diff += (cand[c] - real[c]).abs();
@@ -800,7 +832,8 @@ class _EditPageState extends State<EditPage> {
       ),
       textDirection: TextDirection.ltr,
     )..layout();
-    final tw = math.max(1, tp.width.ceil()), th = math.max(1, math.max(box.height, tp.height).ceil());
+    final tw = math.max(1, tp.width.ceil()),
+        th = math.max(1, math.max(box.height, tp.height).ceil());
     final rec = ui.PictureRecorder();
     tp.paint(ui.Canvas(rec), Offset(0, (th - tp.height) / 2));
     final png = await _pngOf(rec.endRecording(), tw, th);
@@ -812,7 +845,9 @@ class _EditPageState extends State<EditPage> {
     final top = box.top - (th - box.height) / 2;
     final maxW = w - left;
     final fw = (tw > maxW ? maxW : tw.toDouble()) / w;
-    p.overlays.add(PageOverlay(png, left / w, math.max(0.0, top) / h, fw, th / tw));
+    p.overlays.add(
+      PageOverlay(png, left / w, math.max(0.0, top) / h, fw, th / tw),
+    );
     p.revision++;
     setState(() {});
   });
@@ -960,7 +995,10 @@ class _EditPageState extends State<EditPage> {
       ..strokeJoin = StrokeJoin.round;
     for (final st in strokes) {
       canvas.drawPath(
-        _smoothPath(st, (o) => Offset((o.dx - l) * pw, (o.dy - tp) * pw * p.aspect)),
+        _smoothPath(
+          st,
+          (o) => Offset((o.dx - l) * pw, (o.dy - tp) * pw * p.aspect),
+        ),
         pen,
       );
     }
@@ -1110,12 +1148,12 @@ class _EditPageState extends State<EditPage> {
                 IconButton(
                   tooltip: t('sigSaved'),
                   onPressed: _pickSavedSignature,
-                  icon: const Icon(Icons.history_edu_rounded, color: _fg),
+                  icon: SfIcon('sign', color: _fg),
                 ),
                 IconButton(
                   tooltip: t('sigPhoto'),
                   onPressed: _signatureFromPhoto,
-                  icon: const Icon(Icons.add_photo_alternate_rounded, color: _fg),
+                  icon: SfIcon('photos', color: _fg),
                 ),
                 const Spacer(),
                 TextButton(
@@ -1141,7 +1179,9 @@ class _EditPageState extends State<EditPage> {
   /// Size, colour, bold, serif and alignment of the line being typed. Sits at the top of the page
   /// when the line is in the lower half, so it never covers the line.
   Widget _textPanel(int line) {
-    final box = _lines[line].words.map((x) => x.box).reduce((a, b) => a.union(b));
+    final box = _lines[line].words
+        .map((x) => x.box)
+        .reduce((a, b) => a.union(b));
     final lowerHalf = (((box.top + box.bottom) / 2) / _linesH) > 0.5;
     const dots = [
       Color(0xFF111111),
@@ -1167,7 +1207,14 @@ class _EditPageState extends State<EditPage> {
           ),
         ),
         child: c == null
-            ? const Text('A', style: TextStyle(color: _fg, fontSize: 12, fontWeight: FontWeight.w700))
+            ? Text(
+                'A',
+                style: TextStyle(
+                  color: _fg,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              )
             : null,
       ),
     );
@@ -1181,10 +1228,8 @@ class _EditPageState extends State<EditPage> {
       right: 8,
       top: lowerHalf ? 4 : null,
       bottom: lowerHalf ? null : 4,
-      child: Material(
-        color: _surface,
-        borderRadius: BorderRadius.circular(14),
-        elevation: 6,
+      child: NGlass(
+        radius: 24,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
           child: Column(
@@ -1192,7 +1237,10 @@ class _EditPageState extends State<EditPage> {
             children: [
               Row(
                 children: [
-                  Text(t('textSize'), style: const TextStyle(color: _fg, fontSize: 12.5)),
+                  Text(
+                    t('textSize'),
+                    style: TextStyle(color: _fg, fontSize: 12.5),
+                  ),
                   Expanded(
                     child: Slider(
                       value: _tSize,
@@ -1213,12 +1261,7 @@ class _EditPageState extends State<EditPage> {
                   ),
                 ],
               ),
-              Row(
-                children: [
-                  dot(null),
-                  for (final c in dots) dot(c),
-                ],
-              ),
+              Row(children: [dot(null), for (final c in dots) dot(c)]),
               Row(
                 children: [
                   FilterChip(
@@ -1983,10 +2026,11 @@ class _EditPageState extends State<EditPage> {
     return baseDoc;
   }
 
-  static const _surface = Color(0xFF14204A);
-  static const _accent = Color(0xFF9DB2FF);
-  static const _fg = Color(0xFFF3F5FF);
-  static const _fgMuted = Color(0xFFB6C0CE);
+  AppTokens get _tk => AppTokens.of(context);
+  Color get _surface => _tk.panel;
+  Color get _accent => _tk.primary;
+  Color get _fg => _tk.textPrimary;
+  Color get _fgMuted => _tk.textSupporting;
 
   @override
   Widget build(BuildContext context) {
@@ -2006,172 +2050,70 @@ class _EditPageState extends State<EditPage> {
         }
       },
       child: Scaffold(
-        backgroundColor: editorGraphiteCanvas,
-        appBar: AppBar(
-          backgroundColor: editorGraphiteCanvas,
-          foregroundColor: _fg,
-          centerTitle: true,
-          leading: IconButton(
-            tooltip: t('close'),
-            icon: const Icon(Icons.arrow_back_rounded),
-            onPressed: () {
-              if (widget.returnToCropOnBack) {
-                Navigator.pop(context, _exportPreparedPages());
-              } else if (_filterMode && !widget.filtersLanding) {
-                _cancelFilterMode();
-              } else if (widget.returnPagesOnPop) {
-                Navigator.pop(context, _exportPreparedPages());
-              } else {
-                Navigator.pop(context);
-              }
-            },
+        backgroundColor: Colors.transparent,
+        appBar: PreferredSize(
+          preferredSize: const Size.fromHeight(70),
+          child: SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 10, 20, 8),
+              child: Row(
+                children: [
+                  NChipButton(
+                    icon: Icons.arrow_back_rounded,
+                    tooltip: t('close'),
+                    onTap: () {
+                      if (widget.returnToCropOnBack) {
+                        Navigator.pop(context, _exportPreparedPages());
+                      } else if (_filterMode && !widget.filtersLanding) {
+                        _cancelFilterMode();
+                      } else if (widget.returnPagesOnPop) {
+                        Navigator.pop(context, _exportPreparedPages());
+                      } else {
+                        Navigator.pop(context);
+                      }
+                    },
+                  ),
+                  Expanded(child: _headerTitle()),
+                  if (_pages.isNotEmpty) ...[
+                    NChipButton(
+                      icon: Icons.delete_outline_rounded,
+                      tooltip: t('deletePage'),
+                      onTap: _busy || _deleting ? null : _deleteCurrentPage,
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  NGradientButton(
+                    label: _filterMode || widget.returnPagesOnPop
+                        ? t('done')
+                        : t('savePdf'),
+                    onTap: _busy || _pages.isEmpty
+                        ? null
+                        : () {
+                            if (_filterMode) {
+                              _acceptFilterMode();
+                            } else if (widget.returnPagesOnPop) {
+                              Navigator.pop(context, _exportPreparedPages());
+                            } else {
+                              _save();
+                            }
+                          },
+                  ),
+                ],
+              ),
+            ),
           ),
-          title: _pages.isEmpty
-              ? Text(
-                  t('edit'),
-                  style: const TextStyle(
-                    color: _fg,
-                    fontSize: 17,
-                    fontWeight: FontWeight.w600,
-                  ),
-                )
-              : FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (_pages.length > 1)
-                        IconButton(
-                          tooltip: t('previous'),
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(
-                            minWidth: 32,
-                            minHeight: 40,
-                          ),
-                          icon: Icon(
-                            Icons.chevron_left_rounded,
-                            size: 20,
-                            color: _sel > 0
-                                ? _fg
-                                : _fgMuted.withValues(alpha: 0.4),
-                          ),
-                          onPressed: _sel > 0
-                              ? () {
-                                  setState(() {
-                                    _sel--;
-                                    _selOverlay = null;
-                                    _resetZoom();
-                                  });
-                                  if (_filterMode) {
-                                    _warmFilterThumbs(_cur);
-                                  }
-                                }
-                              : null,
-                        ),
-                      GestureDetector(
-                        onTap: _openPageTray,
-                        child: Text(
-                          '${_sel + 1} ${t('ofWord')} ${_pages.length}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: _fg,
-                            fontSize: 17,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      if (_pages.length > 1)
-                        IconButton(
-                          tooltip: t('next'),
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(
-                            minWidth: 32,
-                            minHeight: 40,
-                          ),
-                          icon: Icon(
-                            Icons.chevron_right_rounded,
-                            size: 20,
-                            color: _sel + 1 < _pages.length
-                                ? _fg
-                                : _fgMuted.withValues(alpha: 0.4),
-                          ),
-                          onPressed: _sel + 1 < _pages.length
-                              ? () {
-                                  setState(() {
-                                    _sel++;
-                                    _selOverlay = null;
-                                    _resetZoom();
-                                  });
-                                  if (_filterMode) {
-                                    _warmFilterThumbs(_cur);
-                                  }
-                                }
-                              : null,
-                        ),
-                    ],
-                  ),
-                ),
-          actions: [
-            IconButton(
-              tooltip: t('deletePage'),
-              icon: const Icon(
-                Icons.delete_outline_rounded,
-                color: Color(0xFFFF7A85),
-              ),
-              onPressed: _busy || _deleting || _pages.isEmpty
-                  ? null
-                  : _deleteCurrentPage,
-            ),
-            Padding(
-              padding: const EdgeInsetsDirectional.only(end: 10),
-              child: FilledButton(
-                onPressed: _busy || _pages.isEmpty
-                    ? null
-                    : () {
-                        if (_filterMode) {
-                          _acceptFilterMode();
-                        } else if (widget.returnPagesOnPop) {
-                          Navigator.pop(context, _exportPreparedPages());
-                        } else {
-                          _save();
-                        }
-                      },
-                style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFF4338E0),
-                  foregroundColor: Colors.white,
-                  minimumSize: const Size(68, 36),
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-                child: Text(
-                  _filterMode || widget.returnPagesOnPop
-                      ? t('done')
-                      : t('savePdf'),
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 14,
-                  ),
-                ),
-              ),
-            ),
-          ],
         ),
         body: _pages.isEmpty
             ? Center(
                 child: _busy
-                    ? const CircularProgressIndicator(color: _accent)
-                    : Text(
-                        t('noPages'),
-                        style: const TextStyle(color: _fgMuted),
-                      ),
+                    ? CircularProgressIndicator(color: _accent)
+                    : Text(t('noPages'), style: TextStyle(color: _fgMuted)),
               )
             : Column(
                 children: [
                   if (_busy)
-                    const LinearProgressIndicator(
+                    LinearProgressIndicator(
                       minHeight: 2,
                       backgroundColor: _surface,
                       valueColor: AlwaysStoppedAnimation(_accent),
@@ -2189,17 +2131,14 @@ class _EditPageState extends State<EditPage> {
                               onPressed: _busy
                                   ? null
                                   : _switchToReviewWithAddedPage,
-                              icon: const Icon(
+                              icon: Icon(
                                 Icons.add_photo_alternate_outlined,
                                 size: 17,
                                 color: _accent,
                               ),
                               label: Text(
                                 t('addPage'),
-                                style: const TextStyle(
-                                  color: _accent,
-                                  fontSize: 13,
-                                ),
+                                style: TextStyle(color: _accent, fontSize: 13),
                               ),
                             ),
                           const Spacer(),
@@ -2239,17 +2178,14 @@ class _EditPageState extends State<EditPage> {
                             onPressed: _busy
                                 ? null
                                 : _switchToReviewWithAddedPage,
-                            icon: const Icon(
+                            icon: Icon(
                               Icons.add_photo_alternate_outlined,
                               size: 17,
                               color: _accent,
                             ),
                             label: Text(
                               t('addPage'),
-                              style: const TextStyle(
-                                color: _accent,
-                                fontSize: 13,
-                              ),
+                              style: TextStyle(color: _accent, fontSize: 13),
                             ),
                           ),
                         ],
@@ -2274,7 +2210,7 @@ class _EditPageState extends State<EditPage> {
                               ),
                               child: Text(
                                 t('pOriginal'),
-                                style: const TextStyle(
+                                style: TextStyle(
                                   color: _fg,
                                   fontSize: 12,
                                   fontWeight: FontWeight.w600,
@@ -2289,6 +2225,82 @@ class _EditPageState extends State<EditPage> {
                 ],
               ),
       ),
+    );
+  }
+
+  /// Document name over 'Page n of N', with arrows to move between pages.
+  Widget _headerTitle() {
+    final name = widget.doc?.name ?? widget.initialName ?? t('edit');
+    if (_pages.isEmpty) {
+      return Center(
+        child: Text(
+          name,
+          style: TextStyle(
+            color: _fg,
+            fontSize: 17,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+      );
+    }
+    void go(int d) {
+      setState(() {
+        _sel += d;
+        _selOverlay = null;
+        _resetZoom();
+      });
+      if (_filterMode) _warmFilterThumbs(_cur);
+    }
+
+    final sub = t('pageNOfM')
+        .replaceAll('{n}', '${_sel + 1}')
+        .replaceAll('{m}', '${_pages.length}');
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: _fg,
+            fontSize: 17,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (_pages.length > 1)
+              GestureDetector(
+                onTap: _sel > 0 ? () => go(-1) : null,
+                child: Icon(
+                  Icons.chevron_left_rounded,
+                  size: 20,
+                  color: _sel > 0 ? _fg : _fgMuted.withValues(alpha: 0.4),
+                ),
+              ),
+            GestureDetector(
+              onTap: _openPageTray,
+              child: Text(
+                sub,
+                style: TextStyle(color: _fgMuted, fontSize: 12.5),
+              ),
+            ),
+            if (_pages.length > 1)
+              GestureDetector(
+                onTap: _sel + 1 < _pages.length ? () => go(1) : null,
+                child: Icon(
+                  Icons.chevron_right_rounded,
+                  size: 20,
+                  color: _sel + 1 < _pages.length
+                      ? _fg
+                      : _fgMuted.withValues(alpha: 0.4),
+                ),
+              ),
+          ],
+        ),
+      ],
     );
   }
 
@@ -2338,10 +2350,22 @@ class _EditPageState extends State<EditPage> {
                   duration: reduceMotion
                       ? Duration.zero
                       : const Duration(milliseconds: 160),
-                  child: SizedBox(
+                  child: Container(
                     key: ValueKey('${identityHashCode(p)}_${p.revision}_$_sel'),
                     width: w,
                     height: h,
+                    clipBehavior: Clip.antiAlias,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(14),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x40141E46),
+                          blurRadius: 36,
+                          offset: Offset(0, 16),
+                        ),
+                      ],
+                    ),
                     child: Stack(
                       clipBehavior: Clip.hardEdge,
                       children: [
@@ -2395,7 +2419,9 @@ class _EditPageState extends State<EditPage> {
                                           color: _accent,
                                           boxShadow: [
                                             BoxShadow(
-                                              color: _accent.withValues(alpha: 0.7),
+                                              color: _accent.withValues(
+                                                alpha: 0.7,
+                                              ),
                                               blurRadius: 10,
                                               spreadRadius: 1,
                                             ),
@@ -2544,112 +2570,126 @@ class _EditPageState extends State<EditPage> {
         : null;
     return SafeArea(
       top: false,
-      child: Container(
-        color: _surface,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (o != null)
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  border: Border(
-                    bottom: BorderSide(
-                      color: Colors.white.withValues(alpha: 0.08),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+        child: NGlass(
+          radius: 28,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (o != null)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(
+                        color: Colors.white.withValues(alpha: 0.08),
+                      ),
                     ),
                   ),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.photo_size_select_small_rounded,
-                      size: 16,
-                      color: Colors.white70,
-                    ),
-                    Expanded(
-                      child: Slider(
-                        value: o.fw.clamp(0.05, 1.0 - o.fx),
-                        min: 0.05,
-                        max: (1.0 - o.fx).clamp(0.06, 1.0),
-                        activeColor: _accent,
-                        onChanged: (v) => setState(() => o.fw = v),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.photo_size_select_small_rounded,
+                        size: 16,
+                        color: Colors.white70,
                       ),
-                    ),
-                    if (o.mask)
                       Expanded(
                         child: Slider(
-                          value: o.aspect.clamp(0.02, 3.0),
-                          min: 0.02,
-                          max: 3.0,
-                          activeColor: Colors.amber,
-                          onChanged: (v) => setState(() => o.aspect = v),
+                          value: o.fw.clamp(0.05, 1.0 - o.fx),
+                          min: 0.05,
+                          max: (1.0 - o.fx).clamp(0.06, 1.0),
+                          activeColor: _accent,
+                          onChanged: (v) => setState(() => o.fw = v),
                         ),
                       ),
-                    IconButton(
-                      tooltip: t('remove'),
-                      icon: const Icon(
-                        Icons.delete_outline_rounded,
-                        color: Colors.redAccent,
+                      if (o.mask)
+                        Expanded(
+                          child: Slider(
+                            value: o.aspect.clamp(0.02, 3.0),
+                            min: 0.02,
+                            max: 3.0,
+                            activeColor: Colors.amber,
+                            onChanged: (v) => setState(() => o.aspect = v),
+                          ),
+                        ),
+                      IconButton(
+                        tooltip: t('remove'),
+                        icon: const Icon(
+                          Icons.delete_outline_rounded,
+                          color: Colors.redAccent,
+                        ),
+                        onPressed: () {
+                          _pushUndo();
+                          setState(() {
+                            p.overlays.remove(o);
+                            _selOverlay = null;
+                          });
+                        },
                       ),
-                      onPressed: () {
-                        _pushUndo();
-                        setState(() {
-                          p.overlays.remove(o);
-                          _selOverlay = null;
-                        });
-                      },
+                    ],
+                  ),
+                ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(6, 10, 6, 10),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: [
+                    NToolItem(
+                      sf: 'crop',
+                      hue: NHue.blue,
+                      label: t('crop'),
+                      onTap: _busy ? null : _cropPage,
+                    ),
+                    NToolItem(
+                      sf: 'filter',
+                      hue: NHue.pink,
+                      label: t('toolFilter'),
+                      onTap: _busy ? null : _enterFilterMode,
+                    ),
+                    NToolItem(
+                      sf: 'atext',
+                      hue: NHue.yellow,
+                      label: t('toolText'),
+                      onTap: _busy ? null : _addText,
+                    ),
+                    NToolItem(
+                      sf: 'sign',
+                      hue: NHue.violet,
+                      label: t('sign'),
+                      onTap: _busy ? null : _sign,
+                    ),
+                    NToolItem(
+                      sf: 'rotate',
+                      hue: NHue.green,
+                      label: t('toolRotate'),
+                      onTap: _busy
+                          ? null
+                          : () {
+                              _pushUndo();
+                              _rotate();
+                            },
+                    ),
+                    NToolItem(
+                      sf: 'erase',
+                      hue: NHue.orange,
+                      label: t('toolErase'),
+                      onTap: _busy ? null : _addMask,
+                    ),
+                    NToolItem(
+                      icon: Icons.more_horiz_rounded,
+                      hue: NHue.blue,
+                      label: t('toolMore'),
+                      onTap: _busy ? null : _openMarkupSheet,
                     ),
                   ],
                 ),
               ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _barAction(Icons.crop_rounded, t('crop'), _cropPage),
-                  ),
-                  Expanded(
-                    child: _barAction(
-                      Icons.rotate_left_rounded,
-                      t('rotateLeft'),
-                      () {
-                        _pushUndo();
-                        _rotate(3);
-                      },
-                    ),
-                  ),
-                  Expanded(
-                    child: _barAction(
-                      Icons.rotate_right_rounded,
-                      t('rotateRight'),
-                      () {
-                        _pushUndo();
-                        _rotate();
-                      },
-                    ),
-                  ),
-                  Expanded(
-                    child: _barAction(
-                      Icons.auto_awesome_outlined,
-                      t('filters'),
-                      _enterFilterMode,
-                    ),
-                  ),
-                  Expanded(
-                    child: _barAction(
-                      Icons.draw_outlined,
-                      t('markUp'),
-                      _openMarkupSheet,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -2670,8 +2710,13 @@ class _EditPageState extends State<EditPage> {
     return SafeArea(
       top: false,
       child: Container(
-        color: _surface,
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+        margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+        decoration: BoxDecoration(
+          color: _tk.glassFill,
+          borderRadius: BorderRadius.circular(28),
+          border: Border.all(color: _tk.glassBorder),
+        ),
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -2707,14 +2752,14 @@ class _EditPageState extends State<EditPage> {
                             _filterAll
                                 ? '${t('allPages')} (${_pages.length})'
                                 : t('thisPageOnly'),
-                            style: const TextStyle(
+                            style: TextStyle(
                               color: _fg,
                               fontSize: 12.5,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
                           const SizedBox(width: 4),
-                          const Icon(
+                          Icon(
                             Icons.arrow_drop_down_rounded,
                             size: 18,
                             color: _fg,
@@ -2751,7 +2796,7 @@ class _EditPageState extends State<EditPage> {
                     width: 82,
                     child: Text(
                       t('brightness'),
-                      style: const TextStyle(color: _fg, fontSize: 12),
+                      style: TextStyle(color: _fg, fontSize: 12),
                     ),
                   ),
                   Expanded(
@@ -2777,7 +2822,7 @@ class _EditPageState extends State<EditPage> {
                     width: 82,
                     child: Text(
                       t('contrast'),
-                      style: const TextStyle(color: _fg, fontSize: 12),
+                      style: TextStyle(color: _fg, fontSize: 12),
                     ),
                   ),
                   Expanded(
@@ -2833,8 +2878,8 @@ class _EditPageState extends State<EditPage> {
                   FilledButton(
                     onPressed: () => setState(() => _showAdjust = false),
                     style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF9DB2FF),
-                      foregroundColor: const Color(0xFF0A1330),
+                      backgroundColor: _tk.primary,
+                      foregroundColor: _tk.onPrimary,
                       minimumSize: const Size(76, 36),
                       padding: const EdgeInsets.symmetric(horizontal: 14),
                       shape: RoundedRectangleBorder(
@@ -2858,7 +2903,7 @@ class _EditPageState extends State<EditPage> {
                     final thumb = f == PageFilter.original
                         ? p.prev
                         : _filterThumbs['${pageKey}_${f.name}'];
-                    const ringBlue = Color(0xFF9DB2FF);
+                    final ringBlue = _tk.primary;
                     return Semantics(
                       selected: selected,
                       button: true,
@@ -2881,17 +2926,15 @@ class _EditPageState extends State<EditPage> {
                                       border: Border.all(
                                         color: selected
                                             ? ringBlue
-                                            : Colors.white.withValues(
-                                                alpha: 0.16,
-                                              ),
+                                            : _tk.glassBorder,
                                         width: selected ? 2.5 : 1,
                                       ),
                                     ),
                                     child: ClipRRect(
                                       borderRadius: BorderRadius.circular(8),
                                       child: thumb == null
-                                          ? const ColoredBox(
-                                              color: Color(0xFF14204A),
+                                          ? ColoredBox(
+                                              color: _tk.raised,
                                               child: Center(
                                                 child: Icon(
                                                   Icons.auto_awesome_outlined,
@@ -2913,7 +2956,7 @@ class _EditPageState extends State<EditPage> {
                                       margin: const EdgeInsets.all(5),
                                       width: 20,
                                       height: 20,
-                                      decoration: const BoxDecoration(
+                                      decoration: BoxDecoration(
                                         color: ringBlue,
                                         shape: BoxShape.circle,
                                       ),
@@ -2951,11 +2994,10 @@ class _EditPageState extends State<EditPage> {
             Row(
               children: [
                 Expanded(
-                  child: _barAction(Icons.crop_rounded, t('crop'), _cropPage),
+                  child: _barAction('crop', t('crop'), _cropPage),
                 ),
                 Expanded(
-                  child: _barAction(
-                    Icons.rotate_left_rounded,
+                  child: _barAction('rotate',
                     t('rotateLeft'),
                     () {
                       _pushUndo();
@@ -2964,8 +3006,7 @@ class _EditPageState extends State<EditPage> {
                   ),
                 ),
                 Expanded(
-                  child: _barAction(
-                    Icons.rotate_right_rounded,
+                  child: _barAction('rotate',
                     t('rotateRight'),
                     () {
                       _pushUndo();
@@ -2974,16 +3015,14 @@ class _EditPageState extends State<EditPage> {
                   ),
                 ),
                 Expanded(
-                  child: _barAction(
-                    Icons.auto_awesome_outlined,
+                  child: _barAction('filter',
                     t('filters'),
                     () => setState(() => _showAdjust = !_showAdjust),
                     active: true,
                   ),
                 ),
                 Expanded(
-                  child: _barAction(
-                    Icons.draw_outlined,
+                  child: _barAction('sign',
                     t('markUp'),
                     _openMarkupSheet,
                   ),
@@ -2997,7 +3036,7 @@ class _EditPageState extends State<EditPage> {
   }
 
   Widget _barAction(
-    IconData icon,
+    String icon,
     String label,
     VoidCallback? onTap, {
     bool active = false,
@@ -3015,7 +3054,7 @@ class _EditPageState extends State<EditPage> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 22, color: color),
+              SfIcon(icon, size: 22, color: color),
               const SizedBox(height: 3),
               Text(
                 label,
@@ -3041,73 +3080,82 @@ class _EditPageState extends State<EditPage> {
       builder: (ctx) => SafeArea(
         child: ListView(
           shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
           children: [
-            ListTile(
-              leading: const Icon(Icons.history_edu_outlined),
-              title: Text(t('sign')),
+            _EditRow(
+              sf: 'sign',
+              hue: NHue.violet,
+              title: t('sign'),
               onTap: () {
                 Navigator.pop(ctx);
                 _pushUndo();
                 _sign();
               },
             ),
-            ListTile(
-              leading: const Icon(Icons.text_fields_rounded),
-              title: Text(t('addText')),
+            _EditRow(
+              sf: 'atext',
+              hue: NHue.yellow,
+              title: t('addText'),
               onTap: () {
                 Navigator.pop(ctx);
                 _pushUndo();
                 _addText();
               },
             ),
-            ListTile(
-              leading: const Icon(Icons.highlight_outlined),
-              title: Text(t('highlight')),
+            _EditRow(
+              sf: 'hl',
+              hue: NHue.orange,
+              title: t('highlight'),
               onTap: () {
                 Navigator.pop(ctx);
                 _pushUndo();
                 _highlight();
               },
             ),
-            ListTile(
-              leading: const Icon(Icons.visibility_off_outlined),
-              title: Text(t('maskBox')),
+            _EditRow(
+              sf: 'mask',
+              hue: NHue.orange,
+              title: t('maskBox'),
               onTap: () {
                 Navigator.pop(ctx);
                 _pushUndo();
                 _addMask();
               },
             ),
-            ListTile(
-              leading: const Icon(Icons.manage_search_rounded),
-              title: Text(t('smartMask')),
+            _EditRow(
+              sf: 'filter',
+              hue: NHue.pink,
+              title: t('smartMask'),
               onTap: () {
                 Navigator.pop(ctx);
                 _pushUndo();
                 _smartMask();
               },
             ),
-            ListTile(
-              leading: const Icon(Icons.touch_app_outlined),
-              title: Text(t('pickWords')),
+            _EditRow(
+              sf: 'etext',
+              hue: NHue.green,
+              title: t('pickWords'),
               onTap: () {
                 Navigator.pop(ctx);
                 _pushUndo();
                 _pickWords();
               },
             ),
-            ListTile(
-              leading: const Icon(Icons.edit_note_rounded),
-              title: Text(t('editText')),
+            _EditRow(
+              sf: 'edit',
+              hue: NHue.blue,
+              title: t('editText'),
               onTap: () {
                 Navigator.pop(ctx);
                 _pushUndo();
                 _editText();
               },
             ),
-            ListTile(
-              leading: const Icon(Icons.branding_watermark_outlined),
-              title: Text(t('addWatermark')),
+            _EditRow(
+              sf: 'wm',
+              hue: NHue.blue,
+              title: t('addWatermark'),
               onTap: () {
                 Navigator.pop(ctx);
                 _pushUndo();
@@ -3115,9 +3163,10 @@ class _EditPageState extends State<EditPage> {
               },
             ),
             if (_pages.any((p) => p.overlays.any((o) => o.watermark)))
-              ListTile(
-                leading: const Icon(Icons.layers_clear_outlined),
-                title: Text(t('removeWatermark')),
+              _EditRow(
+                sf: 'nowm',
+                hue: NHue.pink,
+                title: t('removeWatermark'),
                 onTap: () {
                   Navigator.pop(ctx);
                   _pushUndo();
@@ -3420,4 +3469,35 @@ class _StrokesPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_StrokesPainter old) => true;
+}
+
+/// One row of the edit sheets: pastel icon tile, bold title, chevron, in a glass card.
+class _EditRow extends StatelessWidget {
+  const _EditRow({required this.sf, required this.hue, required this.title, required this.onTap});
+
+  final String sf;
+  final NHue hue;
+  final String title;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tk = AppTokens.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: NGlass(
+        radius: 20,
+        onTap: onTap,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        child: Row(children: [
+          NIconTile(sf: sf, hue: hue, size: 38),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Text(title, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: tk.textPrimary)),
+          ),
+          Icon(Icons.chevron_right_rounded, size: 20, color: tk.textSupporting),
+        ]),
+      ),
+    );
+  }
 }

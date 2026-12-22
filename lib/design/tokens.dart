@@ -12,13 +12,39 @@ Future<void> setReducedEffects(bool value) async {
   (await SharedPreferences.getInstance()).setBool(reducedEffectsKey, value);
 }
 
+/// Carries the Reduced effects switch down the tree so every surface rebuilds when it is toggled.
+class ReducedEffectsScope extends InheritedWidget {
+  const ReducedEffectsScope({super.key, required this.reduced, required super.child});
+
+  final bool reduced;
+
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<ReducedEffectsScope>()?.reduced ??
+      reducedEffects.value;
+
+  @override
+  bool updateShouldNotify(ReducedEffectsScope old) => old.reduced != reduced;
+}
+
 /// True when reduced effects are enabled or the OS requests reduced motion.
 bool shouldReduceMotion(BuildContext context) =>
-    reducedEffects.value || MediaQuery.disableAnimationsOf(context);
+    ReducedEffectsScope.of(context) || MediaQuery.disableAnimationsOf(context);
 
 /// True when live blurs should fall back to opaque surfaces.
 bool shouldUseOpaqueFallback(BuildContext context) =>
-    reducedEffects.value || MediaQuery.highContrastOf(context);
+    ReducedEffectsScope.of(context) || MediaQuery.highContrastOf(context);
+
+/// Fully solid card colour used when effects are reduced (and for dialogs).
+Color solidPanelColor(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark ? const Color(0xFF17203F) : const Color(0xFFFFFFFF);
+
+/// Thin edge for solid cards.
+Color solidBorderColor(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark ? const Color(0xFF2A3558) : const Color(0xFFD5E0F5);
+
+/// Flat page colour used instead of the gradient when effects are reduced.
+Color flatBackgroundColor(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark ? const Color(0xFF0F1A35) : const Color(0xFFF4F7FD);
 
 /// Responsive horizontal margin: 16 below 360dp, 20 on standard phones.
 double pageHorizontalMargin(double width) => width < 360 ? 16.0 : 20.0;
@@ -48,9 +74,9 @@ abstract final class AppSpace {
 }
 
 abstract final class AppRadius {
-  static const double iconTile = 15;
-  static const double card = 22;
-  static const double sheet = 30;
+  static const double iconTile = 17;
+  static const double card = 26;
+  static const double sheet = 32;
 }
 
 /// Semantic colour & surface tokens for dark ink and light paper themes.
@@ -94,44 +120,45 @@ class AppTokens extends ThemeExtension<AppTokens> {
   final Color dockFill;
   final Color dockBorder;
 
+  // Style N, from the design canvas. Dark: Main_dark. Light: Main.
   static const dark = AppTokens(
-    canvas: Color(0xFF0A1330),
-    panel: Color(0xFF14204A),
-    raised: Color(0xFF1B2A5E),
-    textPrimary: Color(0xFFF3F5FF),
-    textSupporting: Color(0xFF9AA6CC),
-    divider: Color(0xFF24336E),
-    primary: Color(0xFF9DB2FF),
-    onPrimary: Color(0xFF0A1330),
-    capture: Color(0xFF9DB2FF),
-    ocr: Color(0xFF5EEAD4),
-    edit: Color(0xFFC4B5FD),
-    protect: Color(0xFFA78BFA),
-    destructive: Color(0xFFFF7A85),
-    glassFill: Color(0xEB14204A),
-    glassBorder: Color(0x22FFFFFF),
-    dockFill: Color(0xF50F1938),
-    dockBorder: Color(0x1EFFFFFF),
+    canvas: Color(0xFF0A1226),
+    panel: Color(0xB8141E3C),
+    raised: Color(0xFF17203F),
+    textPrimary: Color(0xFFF4F7FF),
+    textSupporting: Color(0xFFA9B6D6),
+    divider: Color(0x1FFFFFFF),
+    primary: Color(0xFF9DB8FF),
+    onPrimary: Color(0xFF0A1226),
+    capture: Color(0xFF9DB8FF),
+    ocr: Color(0xFF6FE3BA),
+    edit: Color(0xFFC0AAFF),
+    protect: Color(0xFFFFB871),
+    destructive: Color(0xFFFF9DBF),
+    glassFill: Color(0xB8141E3C),
+    glassBorder: Color(0x29FFFFFF),
+    dockFill: Color(0xD1141E3C),
+    dockBorder: Color(0x29FFFFFF),
   );
 
   static const light = AppTokens(
-    canvas: Color(0xFFF4F6FF),
-    panel: Color(0xFFFFFFFF),
-    raised: Color(0xFFE6EAFF),
-    textPrimary: Color(0xFF0A1330),
-    textSupporting: Color(0xFF6B7390),
-    divider: Color(0xFFDCE1F7),
-    primary: Color(0xFF4C5BE8),
+    canvas: Color(0xFFEDF3FF),
+    panel: Color(0xC8FFFFFF),
+    raised: Color(0xFFEEF1FF),
+    textPrimary: Color(0xFF1B2A4E),
+    textSupporting: Color(0xFF4A5A80),
+    divider: Color(0xFFD5E0F5),
+    primary: Color(0xFF4F6BEA),
     onPrimary: Color(0xFFFFFFFF),
-    capture: Color(0xFF4C5BE8),
-    ocr: Color(0xFF0F766E),
-    edit: Color(0xFF6D4BE0),
-    protect: Color(0xFF7A56F0),
-    destructive: Color(0xFFC82333),
-    glassFill: Color(0xF5FFFFFF),
-    glassBorder: Color(0xFFDCE1F7),
-    dockFill: Color(0xFAFFFFFF),
-    dockBorder: Color(0xFFDCE1F7),
+    capture: Color(0xFF2F5BD8),
+    ocr: Color(0xFF12906A),
+    edit: Color(0xFF6B46D8),
+    protect: Color(0xFFB85A00),
+    destructive: Color(0xFFD6336C),
+    glassFill: Color(0x9EFFFFFF),
+    glassBorder: Color(0xFFFFFFFF),
+    dockFill: Color(0xC7FFFFFF),
+    dockBorder: Color(0xFFFFFFFF),
   );
 
   static AppTokens of(BuildContext context) =>

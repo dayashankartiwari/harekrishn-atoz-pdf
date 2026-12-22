@@ -2,11 +2,13 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'export_dialog.dart';
+import 'design/n_sheet.dart';
+import 'design/n_widgets.dart';
 import 'l10n.dart';
 import 'ocr.dart';
 import 'rebuild_core.dart';
@@ -118,13 +120,18 @@ class _RebuildPageState extends State<RebuildPage> {
                   ),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Row(children: [
-                      Text(t('textSize')),
-                      Expanded(
-                        child: Slider(
-                            min: 0.8, max: 1.2, divisions: 8, value: _textScale, onChanged: (v) => setState(() => _textScale = v)),
-                      ),
-                    ]),
+                    child: NGlass(
+                      padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
+                      child: Row(children: [
+                        const NIconTile(sf: 'atext', hue: NHue.orange, size: 38),
+                        const SizedBox(width: 12),
+                        Text(t('textSize'), style: const TextStyle(fontWeight: FontWeight.w800)),
+                        Expanded(
+                          child: Slider(
+                              min: 0.8, max: 1.2, divisions: 8, value: _textScale, onChanged: (v) => setState(() => _textScale = v)),
+                        ),
+                      ]),
+                    ),
                   ),
                   Expanded(
                     child: ListView(padding: const EdgeInsets.fromLTRB(12, 0, 12, 12), children: [
@@ -155,10 +162,8 @@ class _RebuildPageState extends State<RebuildPage> {
                       padding: const EdgeInsets.all(12),
                       child: SizedBox(
                         width: double.infinity,
-                        child: FilledButton.icon(
-                            onPressed: _pages.isEmpty ? null : _export,
-                            icon: const Icon(Icons.picture_as_pdf),
-                            label: Text(t('exportClean'))),
+                        child: NGradientButton(
+                            label: t('exportClean'), height: 52, onTap: _pages.isEmpty ? null : _export),
                       ),
                     ),
                   ),

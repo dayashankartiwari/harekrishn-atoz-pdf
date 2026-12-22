@@ -52,8 +52,44 @@ class GlassBackground extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => ColoredBox(
-        color: AppTokens.of(context).canvas,
-        child: child,
-      );
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    if (shouldUseOpaqueFallback(context)) {
+      return ColoredBox(color: flatBackgroundColor(context), child: child);
+    }
+    final colors = dark
+        ? const [Color(0xFF0A1226), Color(0xFF0F1A35), Color(0xFF17142D)]
+        : const [Color(0xFFEAF7F2), Color(0xFFEDF3FF), Color(0xFFFFF4EC)];
+    Widget blob(Color c, double size) => Container(
+          width: size,
+          height: size,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: RadialGradient(colors: [c, c.withValues(alpha: 0)]),
+          ),
+        );
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: const Alignment(-0.17, -1),
+          end: const Alignment(0.17, 1),
+          colors: colors,
+          stops: const [0, 0.55, 1],
+        ),
+      ),
+      child: Stack(children: [
+        Positioned(
+          left: -120,
+          top: -110,
+          child: blob(dark ? const Color(0x336E96FF) : const Color(0xB3A8E8D0), 460),
+        ),
+        Positioned(
+          right: -150,
+          top: 380,
+          child: blob(dark ? const Color(0x33A082FF) : const Color(0x8CBBD2FF), 480),
+        ),
+        Positioned.fill(child: child),
+      ]),
+    );
+  }
 }

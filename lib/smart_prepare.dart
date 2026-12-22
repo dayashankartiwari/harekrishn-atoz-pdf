@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
 
+import 'doc_detect.dart' show Quad, warpQuad;
+import 'imaging.dart' show decodeNativeRgba;
 import 'l10n.dart';
 import 'smart_scan.dart';
 import 'vision/vision_engine.dart';
@@ -29,12 +31,66 @@ const blurLimit = 120.0;
 /// Two pages with this many or fewer different bits (of 64) count as the same page.
 const duplicateBits = 5;
 
-(Uint8List, int, DocKind, bool, BigInt) _prepare((Uint8List, bool) a) {
-  var im = img.decodeImage(a.$1)!;
+/// Longest side the smart clean-up works at. Pages are saved at this size.
+const smartMaxSide = 2000;
+
+/// The phone decodes and shrinks the photo to this long side first. 3200 keeps the cropped page at
+/// the same size as before (2400 made every cropped page about a quarter smaller).
+const smartWorkSide = 3200;
+
+/// Longest side of the preview shown in the editor.
+const _previewSide = 1100;
+
+/// One page, cleaned: the saved copy, the editor preview and what the scanner found out.
+class SmartPage {
+  const SmartPage({
+    required this.base,
+    required this.preview,
+    required this.previewWidth,
+    required this.previewHeight,
+    required this.info,
+  });
+
+  final Uint8List base;
+  final Uint8List preview;
+  final int previewWidth;
+  final int previewHeight;
+  final SmartInfo info;
+}
+
+/// Turns, crops, cleans, straightens and inspects one photo, and makes its preview, in one go.
+/// The phone shrinks the photo first (native, fast). The Dart image work then runs once, in one
+/// background isolate, on pixels that are never encoded and decoded between the steps.
+Future<SmartPage> smartPage(
+  Uint8List photo, {
+  required int turns,
+  Quad? quad,
+  bool fingers = true,
+}) async {
+  final (rgba, w, h) = await decodeNativeRgba(photo, smartWorkSide);
+  final r = await compute(_chain, (rgba, w, h, turns % 4, quad, fingers));
+  return SmartPage(
+    base: r.$1,
+    preview: r.$2,
+    previewWidth: r.$3,
+    previewHeight: r.$4,
+    info: SmartInfo(kind: r.$5, blurry: r.$6, hash: r.$7, firstLine: ''),
+  );
+}
+
+(Uint8List, Uint8List, int, int, DocKind, bool, BigInt) _chain(
+  (Uint8List, int, int, int, Quad?, bool) a,
+) {
+  var im = img
+      .Image.fromBytes(width: a.$2, height: a.$3, bytes: a.$1.buffer, numChannels: 4)
+      .convert(numChannels: 3);
+  if (a.$4 != 0) im = img.copyRotate(im, angle: 90.0 * a.$4);
+  final q = a.$5;
+  if (q != null && !q.isFull) im = warpQuad(im, q);
+  im = _fit(im, smartMaxSide);
   final kind = classify(im);
-  final blur = blurScore(im);
-  final blurry = blur < blurLimit;
-  if (a.$2 && kind != DocKind.idCard) im = removeFingers(im);
+  final blurry = blurScore(im) < blurLimit;
+  if (a.$6 && kind != DocKind.idCard) im = removeFingers(im);
   final skew = VisionEngine.safeDeskewAngle(
     skewAngle(im),
     hasConfidentQuad: kind == DocKind.page || kind == DocKind.idCard,
@@ -42,26 +98,27 @@ const duplicateBits = 5;
   if (skew != 0) im = rotateSmall(im, skew);
   if (kind == DocKind.page || kind == DocKind.receipt) im = trimBorder(im);
   final hash = pageHash(im);
-  return (img.encodeJpg(im, quality: 95), skew == 0 ? 0 : 1, kind, blurry, hash);
+  final small = _fit(im, _previewSide);
+  return (
+    img.encodeJpg(im, quality: 90),
+    img.encodeJpg(small, quality: 92),
+    small.width,
+    small.height,
+    kind,
+    blurry,
+    hash,
+  );
 }
 
-/// Cleans, straightens and inspects one cropped page using lightweight,
-/// non-OCR geometry & image heuristics only.
-///
-/// Compulsory MLKit OCR (previously up to 4× sequential rotations) was removed
-/// from this path to prevent iOS native/Jetsam crashes on handwritten notes and
-/// eliminate multi-second crop-to-editor stalls on Android. Explicit OCR
-/// features (Extract Text, Searchable PDF) remain unchanged.
-Future<(Uint8List, SmartInfo)> smartPrepare(
-  Uint8List jpg, {
-  bool fingers = true,
-  void Function(String step)? onStep,
-}) async {
-  onStep?.call('cleaning and straightening the page');
-  final r = await compute(_prepare, (jpg, fingers));
-  return (
-    r.$1,
-    SmartInfo(kind: r.$3, blurry: r.$4, hash: r.$5, firstLine: ''),
+/// Shrinks [im] so its long side is at most [side]. Smaller images come back as they are.
+img.Image _fit(img.Image im, int side) {
+  final long = im.width > im.height ? im.width : im.height;
+  if (long <= side) return im;
+  return img.copyResize(
+    im,
+    width: im.width >= im.height ? side : null,
+    height: im.height > im.width ? side : null,
+    interpolation: img.Interpolation.average,
   );
 }
 

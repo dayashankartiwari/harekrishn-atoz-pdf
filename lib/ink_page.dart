@@ -1,6 +1,10 @@
-import 'package:flutter/material.dart' hide Ink;
+import 'package:material_ui/material_ui.dart' hide Ink;
 import 'package:google_mlkit_digital_ink_recognition/google_mlkit_digital_ink_recognition.dart';
 import 'l10n.dart';
+import 'design/n_sheet.dart';
+import 'design/n_widgets.dart';
+import 'design/sf_icons.dart';
+import 'design/tokens.dart';
 
 const inkLanguages = {
   'en-US': 'English',
@@ -88,7 +92,13 @@ class _InkPageState extends State<InkPage> {
         ]),
         body: Column(children: [
           Expanded(
-            child: LayoutBuilder(builder: (_, box) {
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+              child: NGlass(
+                padding: EdgeInsets.zero,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(22),
+                  child: LayoutBuilder(builder: (_, box) {
               _area = box.biggest;
               return GestureDetector(
                 onPanStart: (d) => setState(() {
@@ -100,13 +110,16 @@ class _InkPageState extends State<InkPage> {
                   _times.last.add(_clock.elapsedMilliseconds);
                 }),
                 child: Container(
-                  color: Colors.white,
+                  color: Colors.transparent,
                   width: double.infinity,
                   height: double.infinity,
                   child: CustomPaint(painter: _InkPainter(_strokes)),
                 ),
               );
             }),
+                ),
+              ),
+            ),
           ),
           if (_busy) const LinearProgressIndicator(),
           if (_status.isNotEmpty) Padding(padding: const EdgeInsets.all(8), child: Text(_status)),
@@ -121,10 +134,16 @@ class _InkPageState extends State<InkPage> {
                   ),
               ]),
             ),
-          Padding(
-            padding: const EdgeInsets.all(8),
+          SafeArea(
+            top: false,
+            child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+            child: NGlass(
+            radius: 26,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-              OutlinedButton(
+              OutlinedButton.icon(
+                  icon: SfIcon('rotate', size: 18, color: AppTokens.of(context).primary),
                   onPressed: _strokes.isEmpty
                       ? null
                       : () => setState(() {
@@ -132,18 +151,19 @@ class _InkPageState extends State<InkPage> {
                             _times.removeLast();
                             _candidates = [];
                           }),
-                  child: Text(t('undo'))),
-              OutlinedButton(
+                  label: Text(t('undo'))),
+              OutlinedButton.icon(
+                  icon: SfIcon('delete', size: 18, color: AppTokens.of(context).primary),
                   onPressed: () => setState(() {
                         _strokes.clear();
                         _times.clear();
                         _candidates = [];
                         _status = '';
                       }),
-                  child: Text(t('clear'))),
-              FilledButton(onPressed: _busy ? null : _recognize, child: Text(t('read'))),
+                  label: Text(t('clear'))),
+              NGradientButton(label: t('read'), height: 44, onTap: _busy ? null : _recognize),
             ]),
-          ),
+          ))),
         ]),
       );
 }

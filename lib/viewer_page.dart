@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'design/n_widgets.dart';
+import 'design/sf_icons.dart';
 import 'design/tokens.dart';
 import 'edit_page.dart';
 import 'export_dialog.dart';
@@ -211,31 +213,34 @@ class _ViewerPageState extends State<ViewerPage> {
 
     final bottomBar = SafeArea(
       top: false,
-      child: Container(
-        decoration: BoxDecoration(
-          color: tk.panel,
-          border: Border(top: BorderSide(color: tk.glassBorder)),
-        ),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+        child: NGlass(
+        radius: 24,
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
         child: Row(
           children: [
             _ViewerAction(
-              icon: Icons.edit_outlined,
+              sf: 'edit',
+              hue: NHue.orange,
               label: t('edit'),
               onTap: _openEdit,
             ),
             _ViewerAction(
-              icon: Icons.draw_outlined,
+              sf: 'sign',
+              hue: NHue.violet,
               label: t('sign'),
               onTap: () => _openEditWithTool('sign'),
             ),
             _ViewerAction(
-              icon: Icons.layers_outlined,
+              sf: 'reorder',
+              hue: NHue.green,
               label: t('catOrganise'),
               onTap: _openOrganise,
             ),
             _ViewerAction(
-              icon: Icons.ios_share_rounded,
+              sf: 'share',
+              hue: NHue.blue,
               label: t('exportTitle'),
               onTap: () => exportDialog(
                 context,
@@ -243,6 +248,7 @@ class _ViewerPageState extends State<ViewerPage> {
               ).catchError((Object e) => _msg('Could not export: $e')),
             ),
           ],
+        ),
         ),
       ),
     );
@@ -303,7 +309,7 @@ class _ViewerPageState extends State<ViewerPage> {
       actions: [
         IconButton(
           tooltip: t('shareBtn'),
-          icon: const Icon(Icons.ios_share_rounded),
+          icon: const SfIcon('share', size: 22),
           onPressed: () => _shareDirect().catchError(
             (Object e) => _msg('Could not share: $e'),
           ),
@@ -385,7 +391,7 @@ class _ViewerPageState extends State<ViewerPage> {
                           },
                         ),
                         OutlinedButton.icon(
-                          icon: const Icon(Icons.translate_rounded, size: 18),
+                          icon: const SfIcon('globe', size: 18),
                           label: Text(t('translate')),
                           onPressed: () => Navigator.push(
                             context,
@@ -395,7 +401,7 @@ class _ViewerPageState extends State<ViewerPage> {
                           ),
                         ),
                         OutlinedButton.icon(
-                          icon: const Icon(Icons.ios_share_rounded, size: 18),
+                          icon: const SfIcon('share', size: 18),
                           label: Text(t('shareText')),
                           onPressed: () => SharePlus.instance.share(
                             ShareParams(text: d.text),
@@ -416,12 +422,14 @@ class _ViewerPageState extends State<ViewerPage> {
 
 class _ViewerAction extends StatelessWidget {
   const _ViewerAction({
-    required this.icon,
+    required this.sf,
+    required this.hue,
     required this.label,
     required this.onTap,
   });
 
-  final IconData icon;
+  final String sf;
+  final NHue hue;
   final String label;
   final VoidCallback onTap;
 
@@ -437,7 +445,7 @@ class _ViewerAction extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 22, color: tk.textPrimary),
+              NIconTile(sf: sf, hue: hue, size: 40),
               const SizedBox(height: 4),
               Text(
                 label,

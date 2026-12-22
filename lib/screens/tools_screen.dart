@@ -2,11 +2,23 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../design/tokens.dart';
-import '../design/v2_header.dart';
+import '../design/sf_icons.dart';
+import '../design/n_sheet.dart';
+import '../design/n_widgets.dart';
 import '../l10n.dart';
-import '../tools/tool_icon.dart';
 import '../tools/tool_registry.dart';
 import '../design/glass_surface.dart' show showGlassSheet;
+
+/// One tile of the Tools grid: a real tool, or one of the four Convert tiles that ask for the source.
+class _Tile {
+  const _Tile({required this.key, required this.title, required this.icon, this.tool, this.sources = const []});
+
+  final String key;
+  final String title;
+  final String icon;
+  final ToolSpec? tool;
+  final List<(String toolId, String labelKey, String icon)> sources;
+}
 
 class ToolsScreen extends StatefulWidget {
   const ToolsScreen({
@@ -44,12 +56,64 @@ class _ToolsScreenState extends State<ToolsScreen> {
         ToolCategory.output => t('catOutput'),
       };
 
-  List<ToolSpec> _toolsFor(ToolCategory cat) =>
-      allTools
-          .where(
-            (tool) => tool.inToolsGrid && tool.category == cat,
-          )
-          .toList();
+  List<_Tile> _tilesFor(ToolCategory cat) {
+    if (cat == ToolCategory.convert) {
+      return [
+        _Tile(key: 'to_pdf', title: t('toPdf'), icon: 'd2pdf', sources: const [
+          ('import_photos', 'fromPhotos', 'photos'),
+          ('docx_to_pdf', 'fromWord', 'd2pdf'),
+          ('text_to_pdf', 'fromText', 'etext'),
+        ]),
+        _Tile(key: 'to_word', title: t('toWord'), icon: 'i2doc', sources: const [
+          ('image_to_docx', 'fromPhotos', 'photos'),
+          ('pdf_to_docx', 'fromPdf', 'p2doc'),
+          ('text_to_docx', 'fromText', 'etext'),
+        ]),
+        _Tile(key: 'to_image', title: t('toImage'), icon: 'p2img', sources: const [
+          ('pdf_to_images', 'fromPdf', 'p2doc'),
+          ('docx_to_images', 'fromWord', 'd2pdf'),
+          ('text_to_images', 'fromText', 'etext'),
+        ]),
+        _Tile(key: 'to_text', title: t('toText'), icon: 'p2doc', sources: const [
+          ('extract_text', 'fromPdf', 'p2doc'),
+          ('extract_text', 'fromPhotos', 'photos'),
+          ('docx_to_text', 'fromWord', 'd2pdf'),
+        ]),
+      ];
+    }
+    return [
+      for (final tool in allTools)
+        if (tool.inToolsGrid && tool.category == cat)
+          _Tile(key: tool.id, title: t(tool.titleKey), icon: tool.iconName, tool: tool),
+    ];
+  }
+
+  void _showSources(_Tile tile) {
+    showGlassSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            NSheetTitle(tile.title),
+            for (final (toolId, labelKey, icon) in tile.sources)
+              NSheetRow(
+                sf: icon,
+                hue: hueOfTool(tile.key),
+                title: t(labelKey),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  final tool = findToolById(toolId);
+                  if (tool != null) widget.onRunTool(tool);
+                },
+              ),
+            const SizedBox(height: AppSpace.s8),
+          ],
+        ),
+      ),
+    );
+  }
 
   void _showToolOptions(ToolSpec tool) {
     final pinned = widget.quickToolIds.contains(tool.id);
@@ -61,7 +125,7 @@ class _ToolsScreenState extends State<ToolsScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              leading: Icon(pinned ? Icons.star_rounded : Icons.star_outline_rounded),
+              leading: SfIcon('star', filled: pinned),
               title: Text(pinned ? t('unpinFromHome') : t('pinToHome')),
               onTap: () {
                 Navigator.pop(ctx);
@@ -70,7 +134,7 @@ class _ToolsScreenState extends State<ToolsScreen> {
             ),
             if (widget.onShowGuide != null)
               ListTile(
-                leading: const Icon(Icons.help_outline_rounded),
+                leading: const SfIcon('help'),
                 title: Text(t('howToUse')),
                 onTap: () {
                   Navigator.pop(ctx);
@@ -86,207 +150,128 @@ class _ToolsScreenState extends State<ToolsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final tk = AppTokens.of(context);
     final w = MediaQuery.sizeOf(context).width;
     final margin = pageHorizontalMargin(w);
     final textScale = MediaQuery.textScalerOf(context).scale(1.0);
-    final cols = w < 340 || textScale >= 1.8 ? 2 : 3;
 
     const sections = ToolCategory.values;
 
     final content = ListView(
-      padding: EdgeInsets.fromLTRB(margin, widget.embedded ? 4 : 12, margin, widget.bottomClearance),
+      padding: EdgeInsets.fromLTRB(margin, 8, margin, widget.bottomClearance),
       children: [
-        if (widget.embedded) ...[
-          Text(t('tools'), style: AppType.pageTitle(context)),
-          const SizedBox(height: AppSpace.s16),
-        ],
-        for (var sIdx = 0; sIdx < sections.length; sIdx++) ...[
-          Row(children: [
-            Container(
-              width: 5,
-              height: 18,
-              decoration: BoxDecoration(
-                color: groupTint(sections[sIdx], Theme.of(context).brightness == Brightness.dark, tk.primary),
-                borderRadius: BorderRadius.circular(3),
-              ),
+        if (!widget.embedded)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: IconButton(
+              icon: const Icon(Icons.arrow_back_rounded),
+              onPressed: () => Navigator.maybePop(context),
             ),
-            const SizedBox(width: 10),
-            Text(_sectionLabel(sections[sIdx]), style: AppType.section(context)),
-          ]),
-          const SizedBox(height: AppSpace.s12),
-          _V2ToolGrid(
-            tools: _toolsFor(sections[sIdx]),
-            columns: cols,
-            onTap: (tool) {
+          ),
+        NHeader(label: t('toolsLead'), title: t('tools')),
+        const SizedBox(height: 16),
+        NSearchPill(
+          hint: t('findToolHint'),
+          onTap: widget.onOpenSearch,
+        ),
+        for (final cat in sections) ...[
+          const SizedBox(height: 16),
+          Text(
+            _sectionLabel(cat),
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800).copyWith(
+              color: AppTokens.of(context).textPrimary,
+            ),
+          ),
+          const SizedBox(height: 10),
+          _NToolGrid(
+            tiles: _tilesFor(cat),
+            textScale: textScale,
+            onTap: (tile) {
               HapticFeedback.selectionClick();
-              widget.onRunTool(tool);
+              if (tile.tool != null) {
+                widget.onRunTool(tile.tool!);
+              } else {
+                _showSources(tile);
+              }
             },
-            onLongPress: (tool) {
+            onLongPress: (tile) {
+              if (tile.tool == null) return;
               HapticFeedback.mediumImpact();
-              _showToolOptions(tool);
+              _showToolOptions(tile.tool!);
             },
           ),
-          if (sIdx + 1 < sections.length) const SizedBox(height: AppSpace.s24),
         ],
       ],
     );
 
-    if (widget.embedded) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          V2AppHeader(
-            onOpenSearch: widget.onOpenSearch ?? () {},
-          ),
-          Expanded(child: content),
-        ],
-      );
-    }
-
     return Scaffold(
-      backgroundColor: tk.canvas,
-      appBar: AppBar(
-        backgroundColor: tk.canvas,
-        foregroundColor: tk.textPrimary,
-        title: Text(t('allToolsTitle'), style: AppType.section(context)),
-      ),
-      body: content,
+      backgroundColor: Colors.transparent,
+      body: SafeArea(bottom: false, child: content),
     );
   }
 }
 
-class _V2ToolGrid extends StatelessWidget {
-  const _V2ToolGrid({
-    required this.tools,
-    required this.columns,
+/// Tools of one group as small glass tiles: four across in every group, same size everywhere.
+class _NToolGrid extends StatelessWidget {
+  const _NToolGrid({
+    required this.tiles,
+    required this.textScale,
     required this.onTap,
     required this.onLongPress,
   });
 
-  final List<ToolSpec> tools;
-  final int columns;
-  final ValueChanged<ToolSpec> onTap;
-  final ValueChanged<ToolSpec> onLongPress;
-
-  @override
-  Widget build(BuildContext context) {
-    final rows = <Widget>[];
-    for (var i = 0; i < tools.length; i += columns) {
-      rows.add(
-        Padding(
-          padding: EdgeInsets.only(bottom: i + columns < tools.length ? AppSpace.s12 : 0),
-          child: IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (var c = 0; c < columns; c++) ...[
-                  if (c > 0) const SizedBox(width: AppSpace.s12),
-                  Expanded(
-                    child: i + c < tools.length
-                        ? _V2ToolTile(
-                            tool: tools[i + c],
-                            onTap: () => onTap(tools[i + c]),
-                            onLongPress: () => onLongPress(tools[i + c]),
-                          )
-                        : const SizedBox.shrink(),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
-      );
-    }
-    return Column(children: rows);
-  }
-}
-
-class _V2ToolTile extends StatefulWidget {
-  const _V2ToolTile({
-    required this.tool,
-    required this.onTap,
-    required this.onLongPress,
-  });
-
-  final ToolSpec tool;
-  final VoidCallback onTap;
-  final VoidCallback onLongPress;
-
-  @override
-  State<_V2ToolTile> createState() => _V2ToolTileState();
-}
-
-class _V2ToolTileState extends State<_V2ToolTile> {
-  bool _pressed = false;
+  final List<_Tile> tiles;
+  final double textScale;
+  final ValueChanged<_Tile> onTap;
+  final ValueChanged<_Tile> onLongPress;
 
   @override
   Widget build(BuildContext context) {
     final tk = AppTokens.of(context);
-    final reduce = shouldReduceMotion(context);
-    final label = t(widget.tool.titleKey);
-
-    Widget tile = Container(
-      constraints: const BoxConstraints(minHeight: 104),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-      decoration: BoxDecoration(
-        color: tk.panel,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: tk.glassBorder),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.center,
+    return LayoutBuilder(builder: (context, c) {
+      final cols = textScale >= 1.5 ? 3 : 4;
+      const gap = 10.0;
+      final tileW = (c.maxWidth - gap * (cols - 1)) / cols;
+      return Wrap(
+        spacing: gap,
+        runSpacing: gap,
+        alignment: WrapAlignment.start,
         children: [
-          ToolIcon(toolId: widget.tool.id, size: 46),
-          const SizedBox(height: 8),
-          Text(
-            label,
-            textAlign: TextAlign.center,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: tk.textPrimary,
-              fontSize: 13,
-              height: 1.2,
-              fontWeight: FontWeight.w600,
+          for (final tile in tiles)
+            SizedBox(
+              width: tileW,
+              child: Semantics(
+                button: true,
+                label: tile.title,
+                child: NGlass(
+                  radius: 24,
+                  height: 96,
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                  onTap: () => onTap(tile),
+                  onLongPress: () => onLongPress(tile),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      NIconTile(sf: tile.icon, hue: hueOfTool(tile.key), size: 36),
+                      const SizedBox(height: 6),
+                      Text(
+                        tile.title,
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: tk.textPrimary,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          height: 1.15,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
-          ),
         ],
-      ),
-    );
-
-    if (!reduce) {
-      tile = AnimatedScale(
-        scale: _pressed ? 0.96 : 1.0,
-        duration: const Duration(milliseconds: 90),
-        child: tile,
       );
-    }
-
-    final btn = Semantics(
-      button: true,
-      label: label,
-      child: InkWell(
-        onTap: widget.onTap,
-        onLongPress: widget.onLongPress,
-        onHighlightChanged: (v) {
-          if (_pressed != v && mounted) setState(() => _pressed = v);
-        },
-        borderRadius: BorderRadius.circular(22),
-        child: tile,
-      ),
-    );
-    if (reduce) return btn;
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: 1),
-      duration: const Duration(milliseconds: 420),
-      curve: Curves.easeOutCubic,
-      builder: (_, v, child) => Opacity(
-        opacity: v,
-        child: Transform.translate(offset: Offset(0, 14 * (1 - v)), child: child),
-      ),
-      child: btn,
-    );
+    });
   }
 }

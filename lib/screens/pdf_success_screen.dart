@@ -5,6 +5,8 @@ import 'package:share_plus/share_plus.dart';
 
 import '../design/document_row.dart';
 import '../design/tokens.dart';
+import '../design/sf_icons.dart';
+import '../design/n_sheet.dart';
 import '../l10n.dart';
 import '../store.dart';
 import '../viewer_page.dart';
@@ -100,7 +102,7 @@ class _PdfSuccessScreenState extends State<PdfSuccessScreen>
         color: tk.capture.withValues(alpha: 0.16),
         shape: BoxShape.circle,
       ),
-      child: Icon(Icons.check_circle_rounded, size: 36, color: tk.capture),
+      child: SfIcon('check', size: 36, color: tk.capture),
     );
 
     if (!reduce) {
@@ -116,7 +118,7 @@ class _PdfSuccessScreenState extends State<PdfSuccessScreen>
     }
 
     return Scaffold(
-      backgroundColor: tk.canvas,
+      backgroundColor: Colors.transparent,
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, box) => SingleChildScrollView(
@@ -160,11 +162,7 @@ class _PdfSuccessScreenState extends State<PdfSuccessScreen>
                                         fit: BoxFit.contain,
                                         cacheWidth: 320,
                                       )
-                                    : Icon(
-                                        Icons.picture_as_pdf_rounded,
-                                        size: 48,
-                                        color: tk.textSupporting,
-                                      ),
+                                    : SfIcon('pdfpage', size: 48, color: tk.textSupporting),
                               ),
                             ),
                             const SizedBox(height: 14),
@@ -190,7 +188,7 @@ class _PdfSuccessScreenState extends State<PdfSuccessScreen>
                           Expanded(
                             child: OutlinedButton.icon(
                               onPressed: _share,
-                              icon: const Icon(Icons.ios_share_rounded, size: 18),
+                              icon: const SfIcon('share', size: 18),
                               label: Text(t('shareBtn')),
                             ),
                           ),
@@ -198,7 +196,7 @@ class _PdfSuccessScreenState extends State<PdfSuccessScreen>
                           Expanded(
                             child: OutlinedButton.icon(
                               onPressed: _openPdf,
-                              icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                              icon: SfIcon('files', size: 18, color: AppTokens.of(context).primary),
                               label: Text(t('openPdf')),
                             ),
                           ),
@@ -207,16 +205,13 @@ class _PdfSuccessScreenState extends State<PdfSuccessScreen>
                       const SizedBox(height: 10),
                       TextButton.icon(
                         onPressed: _savingToDevice ? null : _saveToDevice,
-                        icon: const Icon(Icons.download_rounded, size: 18),
+                        icon: SfIcon('imp', size: 18, color: AppTokens.of(context).primary),
                         label: Text(t('savePhone')),
                       ),
                     ],
                   ),
                   const SizedBox(height: 16),
-                  FilledButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: Text(t('done')),
-                  ),
+                  NGradientButton(label: t('done'), height: 52, onTap: () => Navigator.pop(context)),
                 ],
               ),
             ),
