@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const reducedEffectsKey = 'reduced_effects';
-const appBrandWorkingName = 'Scantra';
+const appBrandWorkingName = 'ScanFam';
 
 /// User preference to disable live blurs and non-essential motion.
 final ValueNotifier<bool> reducedEffects = ValueNotifier(false);
@@ -95,43 +95,43 @@ class AppTokens extends ThemeExtension<AppTokens> {
   final Color dockBorder;
 
   static const dark = AppTokens(
-    canvas: Color(0xFF16171C),
-    panel: Color(0xFF25262E),
-    raised: Color(0xFF2C2D3A),
-    textPrimary: Color(0xFFF5F5FA),
-    textSupporting: Color(0xFFA6A7BC),
-    divider: Color(0xFF323340),
-    primary: Color(0xFFB9B4FF),
-    onPrimary: Color(0xFF151522),
-    capture: Color(0xFF4338E0),
-    ocr: Color(0xFF2DD4BF),
-    edit: Color(0xFFB9B4FF),
-    protect: Color(0xFFFFBC47),
-    destructive: Color(0xFFFF606D),
-    glassFill: Color(0xEB25262E),
+    canvas: Color(0xFF0A1330),
+    panel: Color(0xFF14204A),
+    raised: Color(0xFF1B2A5E),
+    textPrimary: Color(0xFFF5F1E6),
+    textSupporting: Color(0xFF9AA6CC),
+    divider: Color(0xFF24336E),
+    primary: Color(0xFFE6C887),
+    onPrimary: Color(0xFF0A1330),
+    capture: Color(0xFFE6C887),
+    ocr: Color(0xFF5EEAD4),
+    edit: Color(0xFFB8C4FF),
+    protect: Color(0xFFE6C887),
+    destructive: Color(0xFFFF7A85),
+    glassFill: Color(0xEB14204A),
     glassBorder: Color(0x22FFFFFF),
-    dockFill: Color(0xF51E1F26),
+    dockFill: Color(0xF50F1938),
     dockBorder: Color(0x1EFFFFFF),
   );
 
   static const light = AppTokens(
-    canvas: Color(0xFFFAFAFD),
+    canvas: Color(0xFFFBF8F1),
     panel: Color(0xFFFFFFFF),
-    raised: Color(0xFFEFEEFF),
-    textPrimary: Color(0xFF151522),
-    textSupporting: Color(0xFF64657A),
-    divider: Color(0xFFE9E9F3),
-    primary: Color(0xFF4338E0),
+    raised: Color(0xFFEEE8D8),
+    textPrimary: Color(0xFF0A1330),
+    textSupporting: Color(0xFF6B7390),
+    divider: Color(0xFFE3DDCB),
+    primary: Color(0xFF1B2A6B),
     onPrimary: Color(0xFFFFFFFF),
-    capture: Color(0xFF4338E0),
+    capture: Color(0xFF1B2A6B),
     ocr: Color(0xFF0F766E),
-    edit: Color(0xFF5B4CE6),
-    protect: Color(0xFF9A5B00),
+    edit: Color(0xFF3B4FA8),
+    protect: Color(0xFF8A6A1F),
     destructive: Color(0xFFC82333),
     glassFill: Color(0xF5FFFFFF),
-    glassBorder: Color(0xFFE6E6F2),
+    glassBorder: Color(0xFFE3DDCB),
     dockFill: Color(0xFAFFFFFF),
-    dockBorder: Color(0xFFE6E6F2),
+    dockBorder: Color(0xFFE3DDCB),
   );
 
   static AppTokens of(BuildContext context) =>

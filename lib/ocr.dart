@@ -1,14 +1,129 @@
+import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/painting.dart' show Rect, decodeImageFromList;
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'dart:typed_data';
 
 import 'imaging.dart';
 import 'mask_match.dart';
 import 'pdf_builder.dart';
+
+/// Real runtime telemetry for MLKit OCR invocations (no hardcoded claims,
+/// never logs private document contents).
+class OcrTelemetry {
+  OcrTelemetry._();
+
+  static int invocationCount = 0;
+  static int activeRecognizers = 0;
+  static String? lastCaller;
+  static String? lastOperation;
+  static String? lastScript;
+  static int? lastDurationMs;
+  static bool? lastSucceeded;
+
+  static void reset() {
+    invocationCount = 0;
+    activeRecognizers = 0;
+    lastCaller = null;
+    lastOperation = null;
+    lastScript = null;
+    lastDurationMs = null;
+    lastSucceeded = null;
+  }
+
+  static Map<String, Object?> snapshot() => {
+    'invocationCount': invocationCount,
+    'activeRecognizers': activeRecognizers,
+    'lastCaller': lastCaller,
+    'lastOperation': lastOperation,
+    'lastScript': lastScript,
+    'lastDurationMs': lastDurationMs,
+    'lastSucceeded': lastSucceeded,
+  };
+}
+
+bool? _cachedNativeOcrAvailable;
+
+/// Checks whether the bundled native MLKit text-recognition model resources
+/// exist before calling `TextRecognizer`, preventing an unrecoverable native
+/// `NSException`/`SIGABRT` under iOS SwiftPM (`google-mlkit-swiftpm 9.0.3`
+/// ships a 6.4 KB stub framework without OCR detector resource bundles).
+bool isNativeOcrAvailable() {
+  final cached = _cachedNativeOcrAvailable;
+  if (cached != null) return cached;
+  if (!Platform.isIOS) {
+    _cachedNativeOcrAvailable = true;
+    return true;
+  }
+  try {
+    final exeDir = File(Platform.resolvedExecutable).parent;
+    final fwDir = Directory('${exeDir.path}/Frameworks/MLKitTextRecognition.framework');
+    final hasBundle =
+        fwDir.existsSync() &&
+        fwDir.listSync().any(
+          (e) =>
+              e.path.endsWith('.bundle') ||
+              e.path.toLowerCase().contains('resources'),
+        );
+    // Also check top-level app bundle for CocoaPods-style resource bundles.
+    final hasAppBundle = exeDir.existsSync() &&
+        exeDir.listSync().any((e) {
+          final name = e.path.split('/').last.toLowerCase();
+          return name.endsWith('.bundle') &&
+              (name.contains('textdetector') || name.contains('latinocr') || name.contains('mlkittextrecognition'));
+        });
+    _cachedNativeOcrAvailable = hasBundle || hasAppBundle;
+  } catch (_) {
+    _cachedNativeOcrAvailable = false;
+  }
+  return _cachedNativeOcrAvailable!;
+}
+
+Future<void> _ocrLock = Future<void>.value();
+
+Future<T> _withOcrLock<T>({
+  required String caller,
+  required String operation,
+  required OcrScript script,
+  required Future<T> Function() action,
+}) {
+  final prev = _ocrLock;
+  final completer = Completer<void>();
+  _ocrLock = completer.future;
+  return prev.then((_) async {
+    if (!isNativeOcrAvailable()) {
+      throw UnsupportedError(
+        'On-device OCR model resources are not bundled in this iOS SwiftPM build.',
+      );
+    }
+    final sw = Stopwatch()..start();
+    OcrTelemetry.invocationCount++;
+    OcrTelemetry.activeRecognizers++;
+    OcrTelemetry.lastCaller = caller;
+    OcrTelemetry.lastOperation = operation;
+    OcrTelemetry.lastScript = script.name;
+    var ok = false;
+    try {
+      final res = await action();
+      ok = true;
+      return res;
+    } finally {
+      sw.stop();
+      OcrTelemetry.activeRecognizers--;
+      OcrTelemetry.lastDurationMs = sw.elapsedMilliseconds;
+      OcrTelemetry.lastSucceeded = ok;
+      debugPrint(
+        '[OCR] caller=$caller op=$operation script=${script.name} '
+        'count=${OcrTelemetry.invocationCount} ms=${sw.elapsedMilliseconds} ok=$ok',
+      );
+      completer.complete();
+    }
+  });
+}
 
 /// Writing systems the text reader can be set to. Latin covers English.
 enum OcrScript {
@@ -94,96 +209,115 @@ Future<List<OcrPage>> recognizePages(
   OcrScript script, {
   void Function(int current, int total)? onProgress,
   bool Function()? isCancelled,
+  String caller = 'recognizePages',
 }) async {
-  final recognizer = TextRecognizer(script: script.mlkit);
-  final tmp = await getTemporaryDirectory();
-  final stamp = DateTime.now().microsecondsSinceEpoch;
-  final out = <OcrPage>[];
-  try {
-    for (var i = 0; i < pages.length; i++) {
-      if (isCancelled?.call() == true) throw StateError('Cancelled');
-      onProgress?.call(i + 1, pages.length);
-
-      final origBytes = pages[i];
-      final (origW, origH) = await readImageDimensions(origBytes);
-      final maxSide = origW > origH ? origW : origH;
-
-      Uint8List workBytes = origBytes;
-      var workW = origW;
-      var workH = origH;
-      if (maxSide > _ocrMaxWorkingSide) {
-        workBytes = await makePreview(origBytes, _ocrMaxWorkingSide);
-        (workW, workH) = await readImageDimensions(workBytes);
-      }
-
-      final scaleX = workW > 0 ? origW / workW : 1.0;
-      final scaleY = workH > 0 ? origH / workH : 1.0;
-
-      final file = File('${tmp.path}/ocr_${stamp}_$i.jpg');
+  return _withOcrLock<List<OcrPage>>(
+    caller: caller,
+    operation: 'recognizePages(${pages.length})',
+    script: script,
+    action: () async {
+      final recognizer = TextRecognizer(script: script.mlkit);
+      final tmp = await getTemporaryDirectory();
+      final stamp = DateTime.now().microsecondsSinceEpoch;
+      final out = <OcrPage>[];
       try {
-        await file.writeAsBytes(workBytes, flush: true);
+        for (var i = 0; i < pages.length; i++) {
+          if (isCancelled?.call() == true) throw StateError('Cancelled');
+          onProgress?.call(i + 1, pages.length);
+
+          final origBytes = pages[i];
+          final (origW, origH) = await readImageDimensions(origBytes);
+          final maxSide = origW > origH ? origW : origH;
+
+          Uint8List workBytes = origBytes;
+          var workW = origW;
+          var workH = origH;
+          if (maxSide > _ocrMaxWorkingSide) {
+            workBytes = await makePreview(origBytes, _ocrMaxWorkingSide);
+            (workW, workH) = await readImageDimensions(workBytes);
+          }
+
+          final scaleX = workW > 0 ? origW / workW : 1.0;
+          final scaleY = workH > 0 ? origH / workH : 1.0;
+
+          final file = File('${tmp.path}/ocr_${stamp}_$i.jpg');
+          try {
+            await file.writeAsBytes(workBytes, flush: true);
+            final result = await recognizer.processImage(InputImage.fromFilePath(file.path));
+            final lines = <(String, Rect)>[
+              for (final b in result.blocks)
+                for (final l in b.lines)
+                  (
+                    l.text,
+                    Rect.fromLTRB(
+                      l.boundingBox.left * scaleX,
+                      l.boundingBox.top * scaleY,
+                      l.boundingBox.right * scaleX,
+                      l.boundingBox.bottom * scaleY,
+                    ),
+                  ),
+            ];
+            out.add(OcrPage(origW, origH, lines));
+          } finally {
+            if (file.existsSync()) {
+              try {
+                await file.delete();
+              } catch (_) {}
+            }
+          }
+        }
+      } finally {
+        await recognizer.close();
+      }
+      return out;
+    },
+  );
+}
+
+/// Lines of words with their boxes in pixels, plus the image size. Used to find fields to mask.
+Future<(int, int, List<TextLineOfWords>)> recognizeWordLines(
+  Uint8List jpg,
+  OcrScript script, {
+  String caller = 'recognizeWordLines',
+}) async {
+  return _withOcrLock<(int, int, List<TextLineOfWords>)>(
+    caller: caller,
+    operation: 'recognizeWordLines',
+    script: script,
+    action: () async {
+      final recognizer = TextRecognizer(script: script.mlkit);
+      final tmp = await getTemporaryDirectory();
+      final stamp = DateTime.now().microsecondsSinceEpoch;
+      final file = File('${tmp.path}/words_$stamp.jpg');
+      try {
+        final (w, h) = await readImageDimensions(jpg);
+        await file.writeAsBytes(jpg, flush: true);
         final result = await recognizer.processImage(InputImage.fromFilePath(file.path));
-        final lines = <(String, Rect)>[
+        final lines = <TextLineOfWords>[
           for (final b in result.blocks)
             for (final l in b.lines)
-              (
-                l.text,
-                Rect.fromLTRB(
-                  l.boundingBox.left * scaleX,
-                  l.boundingBox.top * scaleY,
-                  l.boundingBox.right * scaleX,
-                  l.boundingBox.bottom * scaleY,
-                ),
-              ),
+              TextLineOfWords([
+                for (final e in l.elements)
+                  Word(
+                    e.text,
+                    Box(
+                      e.boundingBox.left,
+                      e.boundingBox.top,
+                      e.boundingBox.right,
+                      e.boundingBox.bottom,
+                    ),
+                  )
+              ])
         ];
-        out.add(OcrPage(origW, origH, lines));
+        return (w, h, lines);
       } finally {
+        await recognizer.close();
         if (file.existsSync()) {
           try {
             await file.delete();
           } catch (_) {}
         }
       }
-    }
-  } finally {
-    await recognizer.close();
-  }
-  return out;
-}
-
-/// Lines of words with their boxes in pixels, plus the image size. Used to find fields to mask.
-Future<(int, int, List<TextLineOfWords>)> recognizeWordLines(Uint8List jpg, OcrScript script) async {
-  final recognizer = TextRecognizer(script: script.mlkit);
-  final tmp = await getTemporaryDirectory();
-  final stamp = DateTime.now().microsecondsSinceEpoch;
-  final file = File('${tmp.path}/words_$stamp.jpg');
-  try {
-    final (w, h) = await readImageDimensions(jpg);
-    await file.writeAsBytes(jpg, flush: true);
-    final result = await recognizer.processImage(InputImage.fromFilePath(file.path));
-    final lines = <TextLineOfWords>[
-      for (final b in result.blocks)
-        for (final l in b.lines)
-          TextLineOfWords([
-            for (final e in l.elements)
-              Word(
-                e.text,
-                Box(
-                  e.boundingBox.left,
-                  e.boundingBox.top,
-                  e.boundingBox.right,
-                  e.boundingBox.bottom,
-                ),
-              )
-          ])
-    ];
-    return (w, h, lines);
-  } finally {
-    await recognizer.close();
-    if (file.existsSync()) {
-      try {
-        await file.delete();
-      } catch (_) {}
-    }
-  }
+    },
+  );
 }

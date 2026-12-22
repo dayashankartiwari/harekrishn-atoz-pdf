@@ -268,8 +268,8 @@ class Store {
     required List<PageSave> pages,
     List<OcrPage>? ocr,
     String text = '',
-    PdfPageSizeMode pageSize = PdfPageSizeMode.fit,
-    PdfMarginMode marginMode = PdfMarginMode.none,
+    PdfPageSizeMode? pageSize,
+    PdfMarginMode? marginMode,
     String? password,
     Uint8List? rawPdfBytes,
     String? sourceKind,
@@ -325,8 +325,8 @@ class Store {
             [for (final p in pages) p.finalJpg],
             ocr: ocr,
             password: password,
-            pageSize: pageSize,
-            marginMode: marginMode,
+            pageSize: pageSize ?? defaultPageSize.value,
+            marginMode: marginMode ?? defaultMargin.value,
           );
       final stagedPdf = File('${stagingDir.path}/doc.pdf');
       await stagedPdf.writeAsBytes(pdfBytes, flush: true);
@@ -663,6 +663,18 @@ class Store {
       for (final j in jsonDecode(f.readAsStringSync()) as List)
         OcrPage.fromJson(j as Map<String, dynamic>),
     ];
+  }
+
+  /// Stores text read in the background. Skips a document that got text or was removed meanwhile.
+  static Future<void> saveIndexedText(ScanDoc d, List<OcrPage> pages) async {
+    final meta = File('${d.dir.path}/meta.json');
+    if (!meta.existsSync()) return;
+    final m = jsonDecode(await meta.readAsString()) as Map<String, dynamic>;
+    final ocrFile = File('${d.dir.path}/ocr.json');
+    if ((m['text'] as String).trim().isNotEmpty || ocrFile.existsSync()) return;
+    await ocrFile.writeAsString(jsonEncode([for (final o in pages) o.toJson()]));
+    m['text'] = pages.map((p) => p.text).join('\n\n');
+    await meta.writeAsString(jsonEncode(m));
   }
 
   static Future<void> delete(ScanDoc d) async {

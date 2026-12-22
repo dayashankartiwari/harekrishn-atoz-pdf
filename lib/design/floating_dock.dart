@@ -3,25 +3,29 @@ import 'package:material_ui/material_ui.dart';
 
 import 'tokens.dart';
 
-/// V2 integrated full-width bottom navigation bar: Files · Camera · Tools.
+/// Full-width bottom navigation bar: Home · Files · Camera · Tools · Settings.
 class FloatingDock extends StatelessWidget {
   const FloatingDock({
     super.key,
     required this.currentIndex,
     required this.onSelect,
     required this.onCreate,
+    required this.homeLabel,
     required this.filesLabel,
     required this.toolsLabel,
     required this.cameraLabel,
+    required this.settingsLabel,
   });
 
-  /// Tab index among [0: Files, 1: Tools].
+  /// Tab index among [0: Home, 1: Files, 2: Tools, 3: Settings].
   final int currentIndex;
   final ValueChanged<int> onSelect;
   final VoidCallback onCreate;
+  final String homeLabel;
   final String filesLabel;
   final String toolsLabel;
   final String cameraLabel;
+  final String settingsLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -43,13 +47,25 @@ class FloatingDock extends StatelessWidget {
           children: [
             Expanded(
               child: _NavTab(
-                label: filesLabel,
-                icon: Icons.folder_outlined,
+                label: homeLabel,
+                icon: Icons.home_outlined,
                 active: currentIndex == 0,
                 reduceMotion: reduceMotion,
                 onTap: () {
                   HapticFeedback.selectionClick();
                   onSelect(0);
+                },
+              ),
+            ),
+            Expanded(
+              child: _NavTab(
+                label: filesLabel,
+                icon: Icons.folder_outlined,
+                active: currentIndex == 1,
+                reduceMotion: reduceMotion,
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  onSelect(1);
                 },
               ),
             ),
@@ -62,15 +78,11 @@ class FloatingDock extends StatelessWidget {
                   color: Colors.transparent,
                   shape: const CircleBorder(),
                   elevation: 2,
-                  shadowColor: const Color(0xFF4338E0).withValues(alpha: 0.25),
+                  shadowColor: tk.primary.withValues(alpha: 0.25),
                   child: Ink(
-                    decoration: const BoxDecoration(
+                    decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [Color(0xFF4338E0), Color(0xFF2621B8)],
-                      ),
+                      color: tk.primary,
                     ),
                     child: InkWell(
                       customBorder: const CircleBorder(),
@@ -78,13 +90,13 @@ class FloatingDock extends StatelessWidget {
                         HapticFeedback.mediumImpact();
                         onCreate();
                       },
-                      child: const SizedBox(
+                      child: SizedBox(
                         width: FloatingDockMetrics.scanButtonSize,
                         height: FloatingDockMetrics.scanButtonSize,
                         child: Icon(
-                          Icons.camera_alt_outlined,
-                          color: Colors.white,
-                          size: 25,
+                          Icons.add_rounded,
+                          color: tk.onPrimary,
+                          size: 34,
                         ),
                       ),
                     ),
@@ -96,11 +108,23 @@ class FloatingDock extends StatelessWidget {
               child: _NavTab(
                 label: toolsLabel,
                 icon: Icons.grid_view_outlined,
-                active: currentIndex == 1,
+                active: currentIndex == 2,
                 reduceMotion: reduceMotion,
                 onTap: () {
                   HapticFeedback.selectionClick();
-                  onSelect(1);
+                  onSelect(2);
+                },
+              ),
+            ),
+            Expanded(
+              child: _NavTab(
+                label: settingsLabel,
+                icon: Icons.settings_outlined,
+                active: currentIndex == 3,
+                reduceMotion: reduceMotion,
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  onSelect(3);
                 },
               ),
             ),
@@ -140,7 +164,9 @@ class _NavTab extends StatelessWidget {
           constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
           child: Center(
             child: AnimatedOpacity(
-              duration: reduceMotion ? Duration.zero : const Duration(milliseconds: 140),
+              duration: reduceMotion
+                  ? Duration.zero
+                  : const Duration(milliseconds: 140),
               opacity: 1.0,
               child: Column(
                 mainAxisSize: MainAxisSize.min,

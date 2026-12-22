@@ -26,7 +26,6 @@ class HomeScreen extends StatefulWidget {
     required this.isGridView,
     required this.onToggleViewMode,
     required this.onOpenSearch,
-    required this.onOpenSettings,
     required this.onOpenTools,
     required this.onOpenFolder,
     required this.onRunTool,
@@ -45,7 +44,6 @@ class HomeScreen extends StatefulWidget {
   final bool isGridView;
   final VoidCallback onToggleViewMode;
   final VoidCallback onOpenSearch;
-  final VoidCallback onOpenSettings;
   final VoidCallback onOpenTools;
   final ValueChanged<String> onOpenFolder;
   final ValueChanged<ToolSpec> onRunTool;
@@ -65,10 +63,10 @@ class _HomeScreenState extends State<HomeScreen> {
   HomeLibraryTab _libTab = HomeLibraryTab.recent;
 
   String _selectorLabel() => switch (_libTab) {
-        HomeLibraryTab.recent => t('recent'),
-        HomeLibraryTab.favourites => t('favourites'),
-        HomeLibraryTab.folders => t('folders'),
-      };
+    HomeLibraryTab.recent => t('recent'),
+    HomeLibraryTab.favourites => t('favourites'),
+    HomeLibraryTab.folders => t('folders'),
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -95,28 +93,30 @@ class _HomeScreenState extends State<HomeScreen> {
         final twoByTwo = w < 360 || textScale >= 1.5;
 
         Widget buildShortcut(ToolSpec tool) => _V2ShortcutTile(
-              icon: tool.icon,
-              label: switch (tool.id) {
-                'import_files' => t('importAction'),
-                'merge_pdfs' => t('mergeShort'),
-                'compress_pdf' => t('compressShort'),
-                _ => t(tool.titleKey),
-              },
-              onTap: tool.id == 'import_files'
-                  ? (widget.onImport ?? () => widget.onRunTool(tool))
-                  : () => widget.onRunTool(tool),
-            );
+          icon: tool.icon,
+          label: switch (tool.id) {
+            'import_files' => t('importAction'),
+            'merge_pdfs' => t('mergeShort'),
+            'compress_pdf' => t('compressShort'),
+            _ => t(tool.titleKey),
+          },
+          onTap: tool.id == 'import_files'
+              ? (widget.onImport ?? () => widget.onRunTool(tool))
+              : () => widget.onRunTool(tool),
+        );
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            V2AppHeader(
-              onOpenSearch: widget.onOpenSearch,
-              onOpenSettings: widget.onOpenSettings,
-            ),
+            V2AppHeader(onOpenSearch: widget.onOpenSearch),
             Expanded(
               child: ListView(
-                padding: EdgeInsets.fromLTRB(margin, 4, margin, widget.bottomClearance),
+                padding: EdgeInsets.fromLTRB(
+                  margin,
+                  4,
+                  margin,
+                  widget.bottomClearance,
+                ),
                 children: [
                   Text(t('myFiles'), style: AppType.pageTitle(context)),
                   const SizedBox(height: AppSpace.s16),
@@ -161,75 +161,83 @@ class _HomeScreenState extends State<HomeScreen> {
                         child: Align(
                           alignment: AlignmentDirectional.centerStart,
                           child: PopupMenuButton<String>(
-                          initialValue: _libTab.name,
-                          onSelected: (v) {
-                            if (v == 'safe') {
-                              widget.onOpenFolder(Store.safeFolder);
-                              return;
-                            }
-                            setState(() {
-                              _libTab = HomeLibraryTab.values.firstWhere(
-                                (e) => e.name == v,
-                                orElse: () => HomeLibraryTab.recent,
-                              );
-                            });
-                          },
-                          itemBuilder: (_) => [
-                            PopupMenuItem(
-                              value: HomeLibraryTab.recent.name,
-                              child: Text(t('recent')),
-                            ),
-                            PopupMenuItem(
-                              value: HomeLibraryTab.favourites.name,
-                              child: Text(t('favourites')),
-                            ),
-                            PopupMenuItem(
-                              value: HomeLibraryTab.folders.name,
-                              child: Text(t('folders')),
-                            ),
-                            const PopupMenuDivider(),
-                            PopupMenuItem(
-                              value: 'safe',
+                            initialValue: _libTab.name,
+                            onSelected: (v) {
+                              if (v == 'safe') {
+                                widget.onOpenFolder(Store.safeFolder);
+                                return;
+                              }
+                              setState(() {
+                                _libTab = HomeLibraryTab.values.firstWhere(
+                                  (e) => e.name == v,
+                                  orElse: () => HomeLibraryTab.recent,
+                                );
+                              });
+                            },
+                            itemBuilder: (_) => [
+                              PopupMenuItem(
+                                value: HomeLibraryTab.recent.name,
+                                child: Text(t('recent')),
+                              ),
+                              PopupMenuItem(
+                                value: HomeLibraryTab.favourites.name,
+                                child: Text(t('favourites')),
+                              ),
+                              PopupMenuItem(
+                                value: HomeLibraryTab.folders.name,
+                                child: Text(t('folders')),
+                              ),
+                              const PopupMenuDivider(),
+                              PopupMenuItem(
+                                value: 'safe',
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      Icons.lock_outline_rounded,
+                                      size: 18,
+                                      color: tk.protect,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(t('safe')),
+                                  ],
+                                ),
+                              ),
+                            ],
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(minHeight: 48),
                               child: Row(
+                                mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Icon(Icons.lock_outline_rounded, size: 18, color: tk.protect),
-                                  const SizedBox(width: 8),
-                                  Text(t('safe')),
+                                  Flexible(
+                                    child: Text(
+                                      _selectorLabel(),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppType.section(context),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Icon(
+                                    Icons.keyboard_arrow_down_rounded,
+                                    size: 22,
+                                    color: tk.textPrimary,
+                                  ),
                                 ],
                               ),
-                            ),
-                          ],
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(minHeight: 48),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    _selectorLabel(),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: AppType.section(context),
-                                  ),
-                                ),
-                                const SizedBox(width: 4),
-                                Icon(
-                                  Icons.keyboard_arrow_down_rounded,
-                                  size: 22,
-                                  color: tk.textPrimary,
-                                ),
-                              ],
                             ),
                           ),
                         ),
                       ),
-                      ),
                       const SizedBox(width: 8),
                       Tooltip(
-                        message: widget.isGridView ? t('listView') : t('gridView'),
+                        message: widget.isGridView
+                            ? t('listView')
+                            : t('gridView'),
                         child: Semantics(
                           button: true,
-                          label: widget.isGridView ? t('listView') : t('gridView'),
+                          label: widget.isGridView
+                              ? t('listView')
+                              : t('gridView'),
                           child: InkWell(
                             onTap: () {
                               HapticFeedback.selectionClick();
@@ -237,10 +245,16 @@ class _HomeScreenState extends State<HomeScreen> {
                             },
                             borderRadius: BorderRadius.circular(10),
                             child: ConstrainedBox(
-                              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                              constraints: const BoxConstraints(
+                                minWidth: 48,
+                                minHeight: 48,
+                              ),
                               child: Center(
                                 child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 6,
+                                  ),
                                   decoration: BoxDecoration(
                                     color: tk.panel,
                                     borderRadius: BorderRadius.circular(10),
@@ -252,17 +266,21 @@ class _HomeScreenState extends State<HomeScreen> {
                                       Icon(
                                         widget.isGridView
                                             ? Icons.grid_view_outlined
-                                            : Icons.format_list_bulleted_rounded,
+                                            : Icons
+                                                  .format_list_bulleted_rounded,
                                         size: 16,
                                         color: tk.textPrimary,
                                       ),
                                       const SizedBox(width: 6),
                                       Text(
-                                        widget.isGridView ? t('gridWord') : t('listWord'),
-                                        style: AppType.metadata(context).copyWith(
-                                          color: tk.textPrimary,
-                                          fontWeight: FontWeight.w600,
-                                        ),
+                                        widget.isGridView
+                                            ? t('gridWord')
+                                            : t('listWord'),
+                                        style: AppType.metadata(context)
+                                            .copyWith(
+                                              color: tk.textPrimary,
+                                              fontWeight: FontWeight.w600,
+                                            ),
                                       ),
                                     ],
                                   ),
@@ -292,7 +310,11 @@ class _HomeScreenState extends State<HomeScreen> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.error_outline_rounded, size: 32, color: tk.destructive),
+                          Icon(
+                            Icons.error_outline_rounded,
+                            size: 32,
+                            color: tk.destructive,
+                          ),
                           const SizedBox(height: AppSpace.s8),
                           Text(
                             widget.loadError!,
@@ -321,19 +343,35 @@ class _HomeScreenState extends State<HomeScreen> {
                         children: [
                           ListTile(
                             minVerticalPadding: 14,
-                            leading: Icon(Icons.lock_outline_rounded, color: tk.protect),
-                            title: Text(t('safe'), style: AppType.toolTitle(context)),
-                            trailing: Icon(Icons.chevron_right_rounded, color: tk.textSupporting),
+                            leading: Icon(
+                              Icons.lock_outline_rounded,
+                              color: tk.protect,
+                            ),
+                            title: Text(
+                              t('safe'),
+                              style: AppType.toolTitle(context),
+                            ),
+                            trailing: Icon(
+                              Icons.chevron_right_rounded,
+                              color: tk.textSupporting,
+                            ),
                             onTap: () => widget.onOpenFolder(Store.safeFolder),
                           ),
-                          for (final f in folders.where((f) => f != Store.safeFolder)) ...[
+                          for (final f in folders.where(
+                            (f) => f != Store.safeFolder,
+                          )) ...[
                             Divider(height: 1, color: tk.divider),
                             ListTile(
                               minVerticalPadding: 14,
-                              leading: Icon(Icons.folder_outlined, color: tk.primary),
+                              leading: Icon(
+                                Icons.folder_outlined,
+                                color: tk.primary,
+                              ),
                               title: Text(f, style: AppType.toolTitle(context)),
-                              trailing:
-                                  Icon(Icons.chevron_right_rounded, color: tk.textSupporting),
+                              trailing: Icon(
+                                Icons.chevron_right_rounded,
+                                color: tk.textSupporting,
+                              ),
                               onTap: () => widget.onOpenFolder(f),
                             ),
                           ],
@@ -405,7 +443,9 @@ class _HomeScreenState extends State<HomeScreen> {
                           child: Container(
                             decoration: BoxDecoration(
                               color: tk.panel,
-                              borderRadius: BorderRadius.circular(AppRadius.card),
+                              borderRadius: BorderRadius.circular(
+                                AppRadius.card,
+                              ),
                               border: Border.all(color: tk.glassBorder),
                             ),
                             padding: const EdgeInsets.all(10),
@@ -435,23 +475,22 @@ class _HomeScreenState extends State<HomeScreen> {
                                   children: [
                                     Expanded(
                                       child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
                                         children: [
                                           Text(
                                             d.name,
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
-                                            style: AppType.toolTitle(context).copyWith(
-                                              fontSize: 14.5,
-                                            ),
+                                            style: AppType.toolTitle(context)
+                                                .copyWith(fontSize: 14.5),
                                           ),
                                           Text(
                                             meta,
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
-                                            style: AppType.metadata(context).copyWith(
-                                              fontSize: 12,
-                                            ),
+                                            style: AppType.metadata(context)
+                                                .copyWith(fontSize: 12),
                                           ),
                                         ],
                                       ),
@@ -609,10 +648,15 @@ class _V2DocumentRow extends StatelessWidget {
                         doc.thumb,
                         fit: BoxFit.cover,
                         cacheWidth: 140,
-                        errorBuilder: (_, _, _) =>
-                            Icon(Icons.description_outlined, color: tk.textSupporting),
+                        errorBuilder: (_, _, _) => Icon(
+                          Icons.description_outlined,
+                          color: tk.textSupporting,
+                        ),
                       )
-                    : Icon(Icons.description_outlined, color: tk.textSupporting),
+                    : Icon(
+                        Icons.description_outlined,
+                        color: tk.textSupporting,
+                      ),
               ),
             ),
             const SizedBox(width: 14),

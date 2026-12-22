@@ -8,7 +8,6 @@ import 'package:image_picker/image_picker.dart';
 
 import 'dart:math' as math;
 
-import 'package:signature/signature.dart';
 
 import 'camera_page.dart';
 import 'crop_page.dart';
@@ -27,6 +26,7 @@ import 'ocr.dart';
 import 'pdf_builder.dart';
 import 'pick_words_page.dart';
 import 'pickers.dart';
+import 'signatures.dart';
 import 'store.dart';
 
 class _Page {
@@ -120,7 +120,15 @@ class EditPage extends StatefulWidget {
     this.folder = '',
     this.startTool = '',
     this.cleanLook = false,
+    this.initialName,
+    this.revealScan = false,
   });
+
+  /// Shows a scan line sweeping down the first page, from the photo to the cleaned page.
+  final bool revealScan;
+
+  /// Name suggested by the smart scanner for a new document.
+  final String? initialName;
 
   /// New photos start with the Clean filter (white, even paper). One tap on Original undoes it.
   final bool cleanLook;
@@ -181,6 +189,34 @@ class _EditPageState extends State<EditPage> {
   }
 
   int? _selOverlay;
+
+  // Words of each page, read in the background so tapping Edit text is instant.
+  final Map<String, (int, int, List<TextLineOfWords>)> _linesCache = {};
+  late bool _reveal = widget.revealScan;
+
+  String _linesKey(_Page p) => '${identityHashCode(p)}_${p.revision}';
+
+  // Type on the page: the lines found by OCR are tapped and edited in place.
+  bool _textMode = false;
+  _Page? _textPage;
+  List<TextLineOfWords> _lines = [];
+  int _linesW = 1, _linesH = 1;
+  int? _lineEditing;
+  final Map<int, String> _lineEdits = {};
+  // Look of the typed text: size (1 = size of the old line), colour (null = colour of the old
+  // text), bold, serif and alignment (0 left, 1 centre, 2 right).
+  double _tSize = 1.0;
+  Color? _tColor;
+  bool _tBold = false, _tSerif = false;
+  int _tAlign = 0;
+  final TextEditingController _inlineCtrl = TextEditingController();
+  final FocusNode _inlineFocus = FocusNode();
+
+  // Draw a signature straight on the page. Points are fractions of the page size.
+  bool _signMode = false;
+  final List<List<Offset>> _sigStrokes = [];
+  Color _penColor = Colors.black;
+  double _penFrac = 0.006; // pen width as a fraction of the page width
   bool _busy = false;
   bool _navigating = false;
   bool _deleting = false;
@@ -202,9 +238,15 @@ class _EditPageState extends State<EditPage> {
     super.initState();
     final d = widget.doc;
     _name = TextEditingController(
-      text: d?.name ?? 'Scan ${DateTime.now().toString().substring(0, 16)}',
+      text:
+          d?.name ??
+          widget.initialName ??
+          'Scan ${DateTime.now().toString().substring(0, 16)}',
     );
-    loadOcrScript().then((v) => mounted ? setState(() => _script = v) : null);
+    loadOcrScript().then((v) {
+      if (!mounted) return;
+      setState(() => _script = v);
+    });
     if (widget.preloaded.isNotEmpty) {
       for (final p in widget.preloaded) {
         final page = _Page(
@@ -267,6 +309,8 @@ class _EditPageState extends State<EditPage> {
         _watermark();
       case 'rotate':
         _rotate();
+      case 'highlight':
+        _highlight();
       case 'crop':
         _cropPage();
       case 'edittext':
@@ -279,6 +323,8 @@ class _EditPageState extends State<EditPage> {
   @override
   void dispose() {
     _zoomCtrl.dispose();
+    _inlineCtrl.dispose();
+    _inlineFocus.dispose();
     _name.dispose();
     super.dispose();
   }
@@ -584,56 +630,146 @@ class _EditPageState extends State<EditPage> {
     }
   }
 
+  TextStyle _lineStyle(double fontSize, Color color) => TextStyle(
+    fontSize: fontSize,
+    color: color,
+    fontWeight: _tBold ? FontWeight.w700 : FontWeight.w400,
+    fontFamily: _script == OcrScript.latin ? (_tSerif ? 'LibSerif' : 'LibSans') : null,
+  );
+
+  /// Picks Bold and Serif for the line [i] by drawing its text in all four Liberation styles and
+  /// keeping the one that looks most like the dark and light pattern of the real line.
+  Future<void> _matchFont(int i) async {
+    if (_script != OcrScript.latin) return;
+    final p = _textPage ?? _cur;
+    final line = _lines[i];
+    final text = line.words.map((x) => x.text).join(' ');
+    if (text.trim().length < 3) return;
+    final box = line.words.map((x) => x.box).reduce((a, b) => a.union(b));
+    final (paper, ink) = await sampleLineColours(p.shown, box.left, box.top, box.right, box.bottom);
+    double lum(List<int> c) => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+    final pl = lum(paper), il = lum(ink);
+    if (pl - il < 40) return; // too faint to compare
+    final bw = box.width.round().clamp(16, 1600), bh = box.height.round().clamp(8, 300);
+    const gw = 80, gh = 12;
+
+    // Average darkness (0 paper, 1 ink) of the box in a small gw x gh grid.
+    List<double> grid(Uint8List rgba, int w, int h, int ox, int oy, double Function(int r, int g, int b) dark) {
+      final sum = List<double>.filled(gw * gh, 0), n = List<int>.filled(gw * gh, 0);
+      for (var y = 0; y < bh; y++) {
+        for (var x = 0; x < bw; x++) {
+          final px = ox + x, py = oy + y;
+          if (px < 0 || py < 0 || px >= w || py >= h) continue;
+          final k = (py * w + px) * 4;
+          final c = (y * gh ~/ bh) * gw + (x * gw ~/ bw);
+          sum[c] += dark(rgba[k], rgba[k + 1], rgba[k + 2]);
+          n[c]++;
+        }
+      }
+      return [for (var c = 0; c < sum.length; c++) n[c] == 0 ? 0 : sum[c] / n[c]];
+    }
+
+    final shown = await decodeImageFromList(p.shown);
+    final sd = await shown.toByteData(format: ui.ImageByteFormat.rawRgba);
+    final sw = shown.width, sh = shown.height;
+    shown.dispose();
+    if (sd == null) return;
+    final real = grid(
+      sd.buffer.asUint8List(),
+      sw,
+      sh,
+      box.left.round(),
+      box.top.round(),
+      (r, g, b) => ((pl - (0.299 * r + 0.587 * g + 0.114 * b)) / (pl - il)).clamp(0.0, 1.0),
+    );
+
+    var best = double.infinity;
+    var bestBold = false, bestSerif = false;
+    for (final bold in [false, true]) {
+      for (final serif in [false, true]) {
+        final tp = TextPainter(
+          text: TextSpan(
+            text: text,
+            style: TextStyle(
+              fontSize: bh * 0.8,
+              color: const Color(0xFF000000),
+              fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
+              fontFamily: serif ? 'LibSerif' : 'LibSans',
+            ),
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        if (tp.width < 1) continue;
+        final rec = ui.PictureRecorder();
+        final cv = ui.Canvas(rec);
+        cv.drawRect(Rect.fromLTWH(0, 0, bw.toDouble(), bh.toDouble()), Paint()..color = const Color(0xFFFFFFFF));
+        cv.scale(bw / tp.width, 1); // same width as the real line
+        tp.paint(cv, Offset(0, (bh - tp.height) / 2));
+        final pic = rec.endRecording();
+        final im = await pic.toImage(bw, bh);
+        final cd = await im.toByteData(format: ui.ImageByteFormat.rawRgba);
+        im.dispose();
+        if (cd == null) continue;
+        final cand = grid(cd.buffer.asUint8List(), bw, bh, 0, 0, (r, g, b) => 1 - (0.299 * r + 0.587 * g + 0.114 * b) / 255);
+        var diff = 0.0;
+        for (var c = 0; c < cand.length; c++) {
+          diff += (cand[c] - real[c]).abs();
+        }
+        if (diff < best) {
+          best = diff;
+          bestBold = bold;
+          bestSerif = serif;
+        }
+      }
+    }
+    if (!mounted || _lineEditing != i) return;
+    setState(() {
+      _tBold = bestBold;
+      _tSerif = bestSerif;
+    });
+  }
+
   /// Changes a line of text on the page: the old line is covered with the paper colour and the
   /// new text is drawn in the same place, size and ink colour. Works on printed text.
   Future<void> _editText() => _guard(() async {
     final p = _cur;
-    final (w, h, lines) = await recognizeWordLines(p.shown, _script);
+    final (w, h, lines) =
+        _linesCache[_linesKey(p)] ?? await recognizeWordLines(p.shown, _script);
     if (lines.isEmpty) {
       _msg(t('noLines'));
       return;
     }
     if (!mounted) return;
-    final line = await showDialog<TextLineOfWords>(
-      context: context,
-      builder: (ctx) => SimpleDialog(
-        title: Text(t('tapLine')),
-        children: [
-          for (final l in lines)
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(ctx, l),
-              child: Text(
-                l.words.map((x) => x.text).join(' '),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-        ],
-      ),
-    );
-    if (line == null || !mounted) return;
+    setState(() {
+      _textMode = true;
+      _signMode = false;
+      _textPage = p;
+      _lines = lines;
+      _linesW = w;
+      _linesH = h;
+      _lineEditing = null;
+      _lineEdits.clear();
+      _selOverlay = null;
+      _tSize = 1.0;
+      _tColor = null;
+      _tBold = false;
+      _tSerif = false;
+      _tAlign = 0;
+    });
+    _msg(t('tapLine'));
+  });
+
+  /// Puts [replacement] on the page in place of OCR line [i]: the old line is covered with the
+  /// paper colour and the new text is drawn in the same place, size and ink colour.
+  Future<void> _applyLineEdit(int i, String replacement) => _guard(() async {
+    final p = _textPage ?? _cur;
+    final line = _lines[i];
+    final w = _linesW, h = _linesH;
     final box = line.words.map((x) => x.box).reduce((a, b) => a.union(b));
-    final old = line.words.map((x) => x.text).join(' ');
-    final c = TextEditingController(text: old);
-    final replacement = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(t('editText')),
-        content: TextField(controller: c, autofocus: true, maxLines: null),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(t('cancel')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, c.text),
-            child: Text(t('apply')),
-          ),
-        ],
-      ),
-    );
-    c.dispose();
-    if (replacement == null || replacement == old) return;
+    final old = _lineEdits[i] ?? line.words.map((x) => x.text).join(' ');
+    if (replacement == old) return;
+    _pushUndo();
+    _lineEdits[i] = replacement;
     final (paper, ink) = await sampleLineColours(
       p.shown,
       box.left,
@@ -652,34 +788,480 @@ class _EditPageState extends State<EditPage> {
         ch / cw,
       ),
     );
-    // Draw the new text to a picture the same height as the old line.
-    final fontSize = box.height * 0.8;
+    final fontSize = box.height * 0.8 * _tSize;
     final tp = TextPainter(
       text: TextSpan(
         text: replacement,
-        style: TextStyle(
-          fontSize: fontSize,
-          color: Color.fromARGB(255, ink[0], ink[1], ink[2]),
+        style: _lineStyle(
+          fontSize,
+          _tColor ?? Color.fromARGB(255, ink[0], ink[1], ink[2]),
         ),
       ),
       textDirection: TextDirection.ltr,
     )..layout();
-    final tw = tp.width.ceil(), th = (box.height).ceil();
+    final tw = math.max(1, tp.width.ceil()), th = math.max(1, math.max(box.height, tp.height).ceil());
     final rec = ui.PictureRecorder();
     tp.paint(ui.Canvas(rec), Offset(0, (th - tp.height) / 2));
-    final png = await _pngOf(
-      rec.endRecording(),
-      tw < 1 ? 1 : tw,
-      th < 1 ? 1 : th,
-    );
-    final maxW = (w - box.left).clamp(10.0, w.toDouble());
+    final png = await _pngOf(rec.endRecording(), tw, th);
+    final left = switch (_tAlign) {
+      1 => box.left + (box.width - tw) / 2,
+      2 => box.right - tw,
+      _ => box.left,
+    }.clamp(0.0, w - 10.0);
+    final top = box.top - (th - box.height) / 2;
+    final maxW = w - left;
     final fw = (tw > maxW ? maxW : tw.toDouble()) / w;
-    p.overlays.add(
-      PageOverlay(png, box.left / w, box.top / h, fw, th / (tw < 1 ? 1 : tw)),
-    );
-    _selOverlay = p.overlays.length - 1;
+    p.overlays.add(PageOverlay(png, left / w, math.max(0.0, top) / h, fw, th / tw));
+    p.revision++;
     setState(() {});
   });
+
+  List<Widget> _textLayer(double w, double h) {
+    final sx = w / _linesW, sy = h / _linesH;
+    Rect rectOf(int i) {
+      final b = _lines[i].words.map((x) => x.box).reduce((a, c) => a.union(c));
+      return Rect.fromLTRB(
+        b.left * sx,
+        b.top * sy,
+        b.right * sx,
+        b.bottom * sy,
+      );
+    }
+
+    final out = <Widget>[];
+    for (var i = 0; i < _lines.length; i++) {
+      if (_lineEditing == i) continue;
+      out.add(
+        Positioned.fromRect(
+          rect: rectOf(i).inflate(2),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              _inlineCtrl.text =
+                  _lineEdits[i] ?? _lines[i].words.map((x) => x.text).join(' ');
+              setState(() => _lineEditing = i);
+              _inlineFocus.requestFocus();
+              _matchFont(i);
+            },
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: _accent.withValues(alpha: 0.10),
+                border: Border.all(color: _accent.withValues(alpha: 0.7)),
+                borderRadius: BorderRadius.circular(3),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    final e = _lineEditing;
+    if (e != null) {
+      final r = rectOf(e);
+      final width = math.min(
+        math.max(r.width + 60, 160.0),
+        w - math.max(r.left - 4, 0),
+      );
+      out.add(
+        Positioned(
+          left: math.max(r.left - 4, 0),
+          top: math.max(r.top - 4, 0),
+          width: width,
+          child: Material(
+            color: Colors.white,
+            elevation: 4,
+            child: TextField(
+              controller: _inlineCtrl,
+              focusNode: _inlineFocus,
+              autofocus: true,
+              textAlign: switch (_tAlign) {
+                1 => TextAlign.center,
+                2 => TextAlign.right,
+                _ => TextAlign.left,
+              },
+              style: _lineStyle(
+                (r.height * 0.8 * _tSize).clamp(10.0, 60.0),
+                _tColor ?? Colors.black,
+              ),
+              decoration: InputDecoration(
+                isDense: true,
+                filled: true,
+                fillColor: Colors.white,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 4,
+                  vertical: 4,
+                ),
+                border: OutlineInputBorder(
+                  borderSide: BorderSide(color: _accent, width: 1.5),
+                ),
+              ),
+              textInputAction: TextInputAction.done,
+              onSubmitted: (v) {
+                setState(() => _lineEditing = null);
+                _applyLineEdit(e, v);
+              },
+            ),
+          ),
+        ),
+      );
+    }
+    return out;
+  }
+
+  Widget _signLayer(double w, double h) => GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    onPanStart: (d) => setState(
+      () => _sigStrokes.add([
+        Offset(d.localPosition.dx / w, d.localPosition.dy / h),
+      ]),
+    ),
+    onPanUpdate: (d) => setState(
+      () => _sigStrokes.last.add(
+        Offset(d.localPosition.dx / w, d.localPosition.dy / h),
+      ),
+    ),
+    child: CustomPaint(
+      painter: _StrokesPainter(_sigStrokes, w, h, _penColor, _penFrac),
+      size: Size(w, h),
+    ),
+  );
+
+  /// Turns the strokes drawn on the page into a signature picture that can be moved and resized.
+  Future<void> _finishSign() => _guard(() async {
+    final strokes = _sigStrokes.where((s) => s.length > 1).toList();
+    setState(() => _signMode = false);
+    if (strokes.isEmpty) {
+      _sigStrokes.clear();
+      return;
+    }
+    final p = _cur;
+    var minX = 1.0, minY = 1.0, maxX = 0.0, maxY = 0.0;
+    for (final st in strokes) {
+      for (final o in st) {
+        minX = math.min(minX, o.dx);
+        minY = math.min(minY, o.dy);
+        maxX = math.max(maxX, o.dx);
+        maxY = math.max(maxY, o.dy);
+      }
+    }
+    const pad = 0.01;
+    final l = (minX - pad).clamp(0.0, 1.0), tp = (minY - pad).clamp(0.0, 1.0);
+    final r = (maxX + pad).clamp(0.0, 1.0), b = (maxY + pad).clamp(0.0, 1.0);
+    const pw = 1000.0; // the page is drawn 1000 units wide
+    final wpx = ((r - l) * pw).ceil().clamp(2, 4000);
+    final hpx = ((b - tp) * pw * p.aspect).ceil().clamp(2, 4000);
+    final rec = ui.PictureRecorder();
+    final canvas = ui.Canvas(rec);
+    final pen = Paint()
+      ..color = _penColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = _penFrac * pw
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    for (final st in strokes) {
+      canvas.drawPath(
+        _smoothPath(st, (o) => Offset((o.dx - l) * pw, (o.dy - tp) * pw * p.aspect)),
+        pen,
+      );
+    }
+    final png = await _pngOf(rec.endRecording(), wpx, hpx);
+    SignatureLibrary.save(png);
+    _pushUndo();
+    p.overlays.add(PageOverlay(png, l, tp, r - l, hpx / wpx));
+    _selOverlay = p.overlays.length - 1;
+    _sigStrokes.clear();
+    p.revision++;
+    setState(() {});
+  });
+
+  static const _penColors = [
+    Colors.black,
+    Color(0xFF1B2A6B),
+    Color(0xFF1E6FD9),
+    Color(0xFFD32F2F),
+  ];
+
+  /// Puts a saved or imported signature picture on the page, low on the right, ready to move.
+  Future<void> _placeSignature(Uint8List png) async {
+    final im = await decodeImageFromList(png);
+    final aspect = im.height / im.width;
+    im.dispose();
+    final p = _cur;
+    const fw = 0.36;
+    final fy = (0.82 - fw * aspect * p.aspect).clamp(0.02, 0.9);
+    _pushUndo();
+    p.overlays.add(PageOverlay(png, 0.58, fy, fw, aspect));
+    _selOverlay = p.overlays.length - 1;
+    p.revision++;
+    setState(() {
+      _signMode = false;
+      _sigStrokes.clear();
+    });
+  }
+
+  Future<void> _pickSavedSignature() async {
+    final files = await SignatureLibrary.list();
+    if (!mounted) return;
+    if (files.isEmpty) {
+      _msg(t('sigNone'));
+      return;
+    }
+    final picked = await showModalBottomSheet<File>(
+      context: context,
+      backgroundColor: _surface,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => GridView.count(
+          crossAxisCount: 2,
+          padding: const EdgeInsets.all(14),
+          mainAxisSpacing: 10,
+          crossAxisSpacing: 10,
+          childAspectRatio: 2,
+          children: [
+            for (final f in files)
+              GestureDetector(
+                onTap: () => Navigator.pop(ctx, f),
+                onLongPress: () async {
+                  await SignatureLibrary.delete(f);
+                  files.remove(f);
+                  setSheet(() {});
+                  if (files.isEmpty && ctx.mounted) Navigator.pop(ctx);
+                },
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  padding: const EdgeInsets.all(6),
+                  child: Image.file(f, fit: BoxFit.contain),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    await _guard(() async => _placeSignature(await picked.readAsBytes()));
+  }
+
+  Future<void> _signatureFromPhoto() async {
+    final x = await ImagePicker().pickImage(source: ImageSource.gallery);
+    if (x == null || !mounted) return;
+    await _guard(() async {
+      final png = await signatureFromPhoto(
+        await x.readAsBytes(),
+        _penColor.toARGB32() & 0xFFFFFF,
+      );
+      if (png == null) {
+        _msg(t('sigNoInk'));
+        return;
+      }
+      await SignatureLibrary.save(png);
+      await _placeSignature(png);
+    });
+  }
+
+  /// Pen colour and thickness, saved signatures and a signature from a photo. Sits at the top of
+  /// the page because signatures are usually drawn low on it.
+  Widget _signPanel() => Positioned(
+    left: 8,
+    right: 8,
+    top: 4,
+    child: Material(
+      color: _surface,
+      borderRadius: BorderRadius.circular(14),
+      elevation: 6,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 6, 8, 6),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                for (final c in _penColors)
+                  GestureDetector(
+                    onTap: () => setState(() => _penColor = c),
+                    child: Container(
+                      width: 26,
+                      height: 26,
+                      margin: const EdgeInsets.only(right: 8),
+                      decoration: BoxDecoration(
+                        color: c,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: _penColor == c ? _accent : Colors.white38,
+                          width: _penColor == c ? 2.5 : 1,
+                        ),
+                      ),
+                    ),
+                  ),
+                Expanded(
+                  child: Slider(
+                    value: _penFrac,
+                    min: 0.003,
+                    max: 0.014,
+                    activeColor: _accent,
+                    onChanged: (v) => setState(() => _penFrac = v),
+                  ),
+                ),
+              ],
+            ),
+            Row(
+              children: [
+                IconButton(
+                  tooltip: t('sigSaved'),
+                  onPressed: _pickSavedSignature,
+                  icon: const Icon(Icons.history_edu_rounded, color: _fg),
+                ),
+                IconButton(
+                  tooltip: t('sigPhoto'),
+                  onPressed: _signatureFromPhoto,
+                  icon: const Icon(Icons.add_photo_alternate_rounded, color: _fg),
+                ),
+                const Spacer(),
+                TextButton(
+                  onPressed: () => setState(_sigStrokes.clear),
+                  child: Text(t('clear')),
+                ),
+                TextButton(
+                  onPressed: () => setState(() {
+                    _signMode = false;
+                    _sigStrokes.clear();
+                  }),
+                  child: Text(t('cancel')),
+                ),
+                FilledButton(onPressed: _finishSign, child: Text(t('add'))),
+              ],
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  /// Size, colour, bold, serif and alignment of the line being typed. Sits at the top of the page
+  /// when the line is in the lower half, so it never covers the line.
+  Widget _textPanel(int line) {
+    final box = _lines[line].words.map((x) => x.box).reduce((a, b) => a.union(b));
+    final lowerHalf = (((box.top + box.bottom) / 2) / _linesH) > 0.5;
+    const dots = [
+      Color(0xFF111111),
+      Color(0xFF1B2A6B),
+      Color(0xFF1E6FD9),
+      Color(0xFFD32F2F),
+      Color(0xFF2E7D32),
+      Color(0xFF616161),
+    ];
+    Widget dot(Color? c) => GestureDetector(
+      onTap: () => setState(() => _tColor = c),
+      child: Container(
+        width: 26,
+        height: 26,
+        margin: const EdgeInsets.only(right: 8),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: c ?? _surface,
+          shape: BoxShape.circle,
+          border: Border.all(
+            color: _tColor == c ? _accent : Colors.white38,
+            width: _tColor == c ? 2.5 : 1,
+          ),
+        ),
+        child: c == null
+            ? const Text('A', style: TextStyle(color: _fg, fontSize: 12, fontWeight: FontWeight.w700))
+            : null,
+      ),
+    );
+    Widget align(int v, IconData icon) => IconButton(
+      visualDensity: VisualDensity.compact,
+      onPressed: () => setState(() => _tAlign = v),
+      icon: Icon(icon, size: 20, color: _tAlign == v ? _accent : _fg),
+    );
+    return Positioned(
+      left: 8,
+      right: 8,
+      top: lowerHalf ? 4 : null,
+      bottom: lowerHalf ? null : 4,
+      child: Material(
+        color: _surface,
+        borderRadius: BorderRadius.circular(14),
+        elevation: 6,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Text(t('textSize'), style: const TextStyle(color: _fg, fontSize: 12.5)),
+                  Expanded(
+                    child: Slider(
+                      value: _tSize,
+                      min: 0.6,
+                      max: 2.0,
+                      activeColor: _accent,
+                      onChanged: (v) => setState(() => _tSize = v),
+                    ),
+                  ),
+                  FilledButton(
+                    onPressed: () {
+                      final e = _lineEditing;
+                      if (e == null) return;
+                      setState(() => _lineEditing = null);
+                      _applyLineEdit(e, _inlineCtrl.text);
+                    },
+                    child: Text(t('apply')),
+                  ),
+                ],
+              ),
+              Row(
+                children: [
+                  dot(null),
+                  for (final c in dots) dot(c),
+                ],
+              ),
+              Row(
+                children: [
+                  FilterChip(
+                    label: Text(t('textBold')),
+                    selected: _tBold,
+                    onSelected: (v) => setState(() => _tBold = v),
+                  ),
+                  const SizedBox(width: 8),
+                  FilterChip(
+                    label: Text(t('textSerif')),
+                    selected: _tSerif,
+                    onSelected: (v) => setState(() => _tSerif = v),
+                  ),
+                  const Spacer(),
+                  align(0, Icons.format_align_left_rounded),
+                  align(1, Icons.format_align_center_rounded),
+                  align(2, Icons.format_align_right_rounded),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _modeBar(String hint, List<Widget> actions) => Positioned(
+    left: 12,
+    right: 12,
+    bottom: 4,
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(
+            hint,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: Colors.white70, fontSize: 13),
+          ),
+        ),
+        ...actions,
+      ],
+    ),
+  );
 
   /// Crops the current page. Warns before discarding overlays if any exist.
   Future<void> _cropPage() async {
@@ -1053,55 +1635,28 @@ class _EditPageState extends State<EditPage> {
   }
 
   Future<void> _sign() async {
-    final c = SignatureController(
-      penStrokeWidth: 4,
-      penColor: Colors.black,
-      exportPenColor: Colors.black,
-    );
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: Text(t('drawSignature')),
-        content: Container(
-          decoration: BoxDecoration(border: Border.all()),
-          child: Signature(
-            controller: c,
-            width: 280,
-            height: 140,
-            backgroundColor: Colors.white,
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: c.clear, child: Text(t('clear'))),
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(t('cancel')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(t('add')),
-          ),
-        ],
-      ),
-    );
-    if (ok == true && c.isNotEmpty) {
-      final png = await c.toPngBytes();
-      c.dispose();
-      if (png != null) _addOverlay(png, await _aspectOf(png), 0.35);
-    } else {
-      c.dispose();
-    }
+    setState(() {
+      _signMode = true;
+      _textMode = false;
+      _lineEditing = null;
+      _selOverlay = null;
+      _sigStrokes.clear();
+    });
+    _msg(t('drawSignature'));
   }
 
   Future<void> _addText({int? replaceIndex}) async {
-    final res = await showDialog<({String text, Color color, String fontKind, bool bold})>(
-      context: context,
-      builder: (_) => _AddTextDialog(
-        title: t('addText'),
-        cancelLabel: t('cancel'),
-        confirmLabel: replaceIndex != null ? t('done') : t('add'),
-      ),
-    );
+    final res =
+        await showDialog<
+          ({String text, Color color, String fontKind, bool bold})
+        >(
+          context: context,
+          builder: (_) => _AddTextDialog(
+            title: t('addText'),
+            cancelLabel: t('cancel'),
+            confirmLabel: replaceIndex != null ? t('done') : t('add'),
+          ),
+        );
     if (res == null || res.text.trim().isEmpty) return;
     final text = res.text;
     final color = res.color;
@@ -1427,9 +1982,9 @@ class _EditPageState extends State<EditPage> {
     return baseDoc;
   }
 
-  static const _surface = Color(0xFF19212D);
-  static const _accent = Color(0xFF86B5FF);
-  static const _fg = Color(0xFFF4F6FA);
+  static const _surface = Color(0xFF14204A);
+  static const _accent = Color(0xFFE6C887);
+  static const _fg = Color(0xFFF5F1E6);
   static const _fgMuted = Color(0xFFB6C0CE);
 
   @override
@@ -1740,7 +2295,7 @@ class _EditPageState extends State<EditPage> {
     final p = _cur;
     final displayBytes = _comparingOriginal ? p.prev : p.shown;
     final reduceMotion = shouldReduceMotion(context);
-    return Padding(
+    final page = Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 42),
       child: LayoutBuilder(
         builder: (_, box) {
@@ -1796,6 +2351,62 @@ class _EditPageState extends State<EditPage> {
                             gaplessPlayback: true,
                           ),
                         ),
+                        if (_reveal &&
+                            !reduceMotion &&
+                            _sel == widget.initialIndex &&
+                            p.filter != PageFilter.original)
+                          Positioned.fill(
+                            child: IgnorePointer(
+                              child: TweenAnimationBuilder<double>(
+                                tween: Tween(begin: 0, end: 1),
+                                duration: const Duration(milliseconds: 1800),
+                                curve: Curves.easeInOut,
+                                onEnd: () {
+                                  if (mounted) setState(() => _reveal = false);
+                                },
+                                builder: (_, v, _) => Stack(
+                                  children: [
+                                    // The photo as scanned stays below the line, the clean page is above it.
+                                    Positioned.fill(
+                                      child: ClipRect(
+                                        child: Align(
+                                          alignment: Alignment.bottomCenter,
+                                          heightFactor: 1 - v,
+                                          child: SizedBox(
+                                            width: w,
+                                            height: h,
+                                            child: Image.memory(
+                                              p.prev,
+                                              fit: BoxFit.fill,
+                                              gaplessPlayback: true,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    Positioned(
+                                      left: 0,
+                                      right: 0,
+                                      top: v * h - 1.5,
+                                      height: 3,
+                                      child: DecoratedBox(
+                                        decoration: BoxDecoration(
+                                          color: _accent,
+                                          boxShadow: [
+                                            BoxShadow(
+                                              color: _accent.withValues(alpha: 0.7),
+                                              blurRadius: 10,
+                                              spreadRadius: 1,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
                         if (!_comparingOriginal)
                           for (var i = 0; i < p.overlays.length; i++)
                             Positioned(
@@ -1890,6 +2501,11 @@ class _EditPageState extends State<EditPage> {
                                 ],
                               ),
                             ),
+                        if (_textMode &&
+                            identical(_textPage, p) &&
+                            !_comparingOriginal)
+                          ..._textLayer(w, h),
+                        if (_signMode) Positioned.fill(child: _signLayer(w, h)),
                       ],
                     ),
                   ),
@@ -1899,6 +2515,24 @@ class _EditPageState extends State<EditPage> {
           );
         },
       ),
+    );
+    return Stack(
+      children: [
+        Positioned.fill(child: page),
+        if (_textMode && identical(_textPage, p) && _lineEditing != null)
+          _textPanel(_lineEditing!),
+        if (_textMode && identical(_textPage, p) && _lineEditing == null)
+          _modeBar(t('tapLine'), [
+            FilledButton(
+              onPressed: () => setState(() {
+                _textMode = false;
+                _lineEditing = null;
+              }),
+              child: Text(t('apply')),
+            ),
+          ]),
+        if (_signMode) _signPanel(),
+      ],
     );
   }
 
@@ -1979,8 +2613,18 @@ class _EditPageState extends State<EditPage> {
                   ),
                   Expanded(
                     child: _barAction(
+                      Icons.rotate_left_rounded,
+                      t('rotateLeft'),
+                      () {
+                        _pushUndo();
+                        _rotate(3);
+                      },
+                    ),
+                  ),
+                  Expanded(
+                    child: _barAction(
                       Icons.rotate_right_rounded,
-                      t('rotateShort'),
+                      t('rotateRight'),
                       () {
                         _pushUndo();
                         _rotate();
@@ -2019,6 +2663,7 @@ class _EditPageState extends State<EditPage> {
       PageFilter.grayscale: t('pGray'),
       PageFilter.blackWhite: t('filterBW'),
       PageFilter.clean: t('filterClean'),
+      PageFilter.smart: t('filterAuto'),
     };
 
     return SafeArea(
@@ -2187,8 +2832,8 @@ class _EditPageState extends State<EditPage> {
                   FilledButton(
                     onPressed: () => setState(() => _showAdjust = false),
                     style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF2D7FF9),
-                      foregroundColor: Colors.white,
+                      backgroundColor: const Color(0xFFE6C887),
+                      foregroundColor: const Color(0xFF0A1330),
                       minimumSize: const Size(76, 36),
                       padding: const EdgeInsets.symmetric(horizontal: 14),
                       shape: RoundedRectangleBorder(
@@ -2212,7 +2857,7 @@ class _EditPageState extends State<EditPage> {
                     final thumb = f == PageFilter.original
                         ? p.prev
                         : _filterThumbs['${pageKey}_${f.name}'];
-                    const ringBlue = Color(0xFF2D7FF9);
+                    const ringBlue = Color(0xFFE6C887);
                     return Semantics(
                       selected: selected,
                       button: true,
@@ -2245,7 +2890,7 @@ class _EditPageState extends State<EditPage> {
                                       borderRadius: BorderRadius.circular(8),
                                       child: thumb == null
                                           ? const ColoredBox(
-                                              color: Color(0xFF1F2430),
+                                              color: Color(0xFF14204A),
                                               child: Center(
                                                 child: Icon(
                                                   Icons.auto_awesome_outlined,
@@ -2309,8 +2954,18 @@ class _EditPageState extends State<EditPage> {
                 ),
                 Expanded(
                   child: _barAction(
+                    Icons.rotate_left_rounded,
+                    t('rotateLeft'),
+                    () {
+                      _pushUndo();
+                      _rotate(3);
+                    },
+                  ),
+                ),
+                Expanded(
+                  child: _barAction(
                     Icons.rotate_right_rounded,
-                    t('rotateShort'),
+                    t('rotateRight'),
                     () {
                       _pushUndo();
                       _rotate();
@@ -2347,7 +3002,7 @@ class _EditPageState extends State<EditPage> {
     bool active = false,
   }) {
     final color = onTap == null
-        ? const Color(0xFF5A6577)
+        ? const Color(0xFF6B78A8)
         : (active ? _accent : _fg);
     return InkWell(
       onTap: _busy ? null : onTap,
@@ -2718,4 +3373,50 @@ class _AddTextDialogState extends State<_AddTextDialog> {
       ],
     );
   }
+}
+
+/// A smooth line through the points: each point is a control point and the line passes through
+/// the middle of each pair, so a shaky finger stroke comes out as a clean curve.
+Path _smoothPath(List<Offset> pts, Offset Function(Offset) at) {
+  final path = Path();
+  final first = at(pts.first);
+  path.moveTo(first.dx, first.dy);
+  if (pts.length == 2) {
+    final l = at(pts.last);
+    path.lineTo(l.dx, l.dy);
+    return path;
+  }
+  for (var i = 1; i < pts.length - 1; i++) {
+    final c = at(pts[i]), n = at(pts[i + 1]);
+    path.quadraticBezierTo(c.dx, c.dy, (c.dx + n.dx) / 2, (c.dy + n.dy) / 2);
+  }
+  final l = at(pts.last);
+  path.lineTo(l.dx, l.dy);
+  return path;
+}
+
+class _StrokesPainter extends CustomPainter {
+  _StrokesPainter(this.strokes, this.w, this.h, this.color, this.frac);
+
+  final List<List<Offset>> strokes;
+  final double w, h;
+  final Color color;
+  final double frac;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final pen = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = frac * w
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    for (final st in strokes) {
+      if (st.length < 2) continue;
+      canvas.drawPath(_smoothPath(st, (o) => Offset(o.dx * w, o.dy * h)), pen);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_StrokesPainter old) => true;
 }

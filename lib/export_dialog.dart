@@ -61,8 +61,8 @@ Future<void> exportDialog(
   var masked = true;
   var watermark = true;
   var protectWithPassword = false;
-  var pageSize = PdfPageSizeMode.fit;
-  var marginMode = PdfMarginMode.none;
+  var pageSize = defaultPageSize.value;
+  var marginMode = defaultMargin.value;
   var unit = _SizeUnit.kb;
   var compressPreset = 'recommended'; // recommended | high | small | custom
   final origBytes = d.pdfSizeBytes ?? 0;

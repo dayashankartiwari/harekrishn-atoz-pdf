@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -8,7 +9,10 @@ import 'l10n.dart';
 
 /// Reads QR codes and barcodes with the camera or from a picture in the gallery.
 class QrPage extends StatefulWidget {
-  const QrPage({super.key});
+  const QrPage({super.key, this.source = 'camera'});
+
+  /// camera, gallery or files: gallery and files open the picture chooser at once.
+  final String source;
 
   @override
   State<QrPage> createState() => _QrPageState();
@@ -17,6 +21,16 @@ class QrPage extends StatefulWidget {
 class _QrPageState extends State<QrPage> {
   final _controller = MobileScannerController();
   bool _showing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.source == 'gallery') {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _fromGallery());
+    } else if (widget.source == 'files') {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _fromFiles());
+    }
+  }
 
   @override
   void dispose() {
@@ -68,10 +82,23 @@ class _QrPageState extends State<QrPage> {
     if (mounted) await _controller.start();
   }
 
+  Future<void> _fromFiles() async {
+    final files = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['jpg', 'jpeg', 'png'],
+    );
+    final path = files.isEmpty ? null : files.first.path;
+    if (path != null) await _readPicture(path);
+  }
+
   Future<void> _fromGallery() async {
     final f = await ImagePicker().pickImage(source: ImageSource.gallery);
     if (f == null) return;
-    final r = await _controller.analyzeImage(f.path);
+    await _readPicture(f.path);
+  }
+
+  Future<void> _readPicture(String path) async {
+    final r = await _controller.analyzeImage(path);
     final v = r?.barcodes.map((b) => b.rawValue).whereType<String>().firstOrNull;
     if (!mounted) return;
     if (v == null) {

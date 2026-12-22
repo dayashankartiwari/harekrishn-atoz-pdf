@@ -4,18 +4,15 @@ import '../l10n.dart';
 import 'brand_mark.dart';
 import 'tokens.dart';
 
-/// Shared V2 top header: Brand mark + wordmark on the left,
-/// outlined Search and Settings icon buttons on the right.
+/// Shared top header: brand mark and name, then a full-width search bar.
 class V2AppHeader extends StatelessWidget {
   const V2AppHeader({
     super.key,
     required this.onOpenSearch,
-    required this.onOpenSettings,
     this.brandTitle = appBrandWorkingName,
   });
 
   final VoidCallback onOpenSearch;
-  final VoidCallback onOpenSettings;
   final String brandTitle;
 
   @override
@@ -27,79 +24,68 @@ class V2AppHeader extends StatelessWidget {
     return SafeArea(
       bottom: false,
       child: Padding(
-        padding: EdgeInsets.fromLTRB(margin, 10, margin, 6),
-        child: Row(
+        padding: EdgeInsets.fromLTRB(margin, 10, margin, 8),
+        child: Column(
           children: [
-            const BrandMark(size: 32, framed: true),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                brandTitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: tk.textPrimary,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.3,
+            Row(
+              children: [
+                const BrandMark(size: 38),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    brandTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: tk.textPrimary,
+                      fontSize: 22,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.3,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Semantics(
+              button: true,
+              label: t('search'),
+              child: InkWell(
+                onTap: onOpenSearch,
+                borderRadius: BorderRadius.circular(26),
+                child: Container(
+                  height: 50,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  decoration: BoxDecoration(
+                    color: tk.panel,
+                    borderRadius: BorderRadius.circular(26),
+                    border: Border.all(color: tk.glassBorder),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.search_rounded,
+                        size: 24,
+                        color: tk.textPrimary,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          t('search'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: tk.textSupporting,
+                            fontSize: 16,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-            _HeaderIconBtn(
-              tooltip: t('search'),
-              icon: Icons.search_outlined,
-              onTap: onOpenSearch,
-            ),
-            const SizedBox(width: 8),
-            _HeaderIconBtn(
-              tooltip: t('settings'),
-              icon: Icons.settings_outlined,
-              onTap: onOpenSettings,
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _HeaderIconBtn extends StatelessWidget {
-  const _HeaderIconBtn({
-    required this.tooltip,
-    required this.icon,
-    required this.onTap,
-  });
-
-  final String tooltip;
-  final IconData icon;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final tk = AppTokens.of(context);
-    return Tooltip(
-      message: tooltip,
-      child: Semantics(
-        button: true,
-        label: tooltip,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(12),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-            child: Center(
-              child: Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: tk.panel,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: tk.glassBorder),
-                ),
-                child: Icon(icon, size: 21, color: tk.textPrimary),
-              ),
-            ),
-          ),
         ),
       ),
     );

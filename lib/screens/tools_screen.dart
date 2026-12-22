@@ -34,7 +34,7 @@ class ToolsScreen extends StatefulWidget {
 
 class _ToolsScreenState extends State<ToolsScreen> {
   String _sectionLabel(ToolCategory cat) => switch (cat) {
-        ToolCategory.organise => t('catOrganise'),
+        ToolCategory.organise => '${t('catOrganise')} & ${t('pdfTools')}',
         ToolCategory.pdfTools => t('pdfTools'),
         ToolCategory.watermarks => t('catWatermarks'),
         ToolCategory.convert => t('catConvert'),
@@ -44,7 +44,15 @@ class _ToolsScreenState extends State<ToolsScreen> {
       };
 
   List<ToolSpec> _toolsFor(ToolCategory cat) =>
-      allTools.where((tool) => tool.inToolsGrid && tool.category == cat).toList();
+      allTools
+          .where(
+            (tool) =>
+                tool.inToolsGrid &&
+                (tool.category == cat ||
+                    (cat == ToolCategory.organise &&
+                        tool.category == ToolCategory.pdfTools)),
+          )
+          .toList();
 
   void _showToolOptions(ToolSpec tool) {
     final pinned = widget.quickToolIds.contains(tool.id);
@@ -89,7 +97,6 @@ class _ToolsScreenState extends State<ToolsScreen> {
 
     const sections = [
       ToolCategory.organise,
-      ToolCategory.pdfTools,
       ToolCategory.watermarks,
       ToolCategory.convert,
       ToolCategory.markup,
@@ -133,7 +140,6 @@ class _ToolsScreenState extends State<ToolsScreen> {
         children: [
           V2AppHeader(
             onOpenSearch: widget.onOpenSearch ?? () {},
-            onOpenSettings: widget.onOpenSettings ?? () {},
           ),
           Expanded(child: content),
         ],

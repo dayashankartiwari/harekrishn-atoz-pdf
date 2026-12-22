@@ -6,8 +6,9 @@ import 'package:image/image.dart' as img;
 
 import 'doc_detect.dart';
 import 'ocr.dart' show readImageDimensions;
+import 'vision/vision_engine.dart';
 
-enum PageFilter { original, magic, grayscale, blackWhite, clean }
+enum PageFilter { original, magic, grayscale, blackWhite, clean, smart }
 
 /// Keeps the picture exactly as it is. Only a photo that carries a "turn me"
 /// tag is turned and saved again, at the highest JPEG quality. Never resized.
@@ -19,6 +20,14 @@ Uint8List _normalize(Uint8List bytes) {
   final turn = im.exif.imageIfd.orientation;
   if (turn == null || turn == 1) return bytes;
   return img.encodeJpg(img.bakeOrientation(im), quality: 100);
+}
+
+/// Upright copy for smart scan. A photo longer than [maxSide] is shrunk by the phone's own
+/// decoder first, so a 48 MP iPhone photo is never decoded whole in Dart (that ran out of memory).
+Future<Uint8List> normalizeForSmart(Uint8List bytes, {int maxSide = 3200}) async {
+  final (w, h) = await readImageDimensions(bytes);
+  if (w > maxSide || h > maxSide) return makeFastPreview(bytes, maxSide);
+  return normalizeImage(bytes);
 }
 
 Future<Uint8List> rotate90(Uint8List bytes) => compute(_rotate, bytes);
@@ -181,6 +190,11 @@ Uint8List _filter((Uint8List, PageFilter) a) {
       _sharpen(px, w, h);
     case PageFilter.blackWhite:
       _adaptiveBlackWhite(px, w, h);
+    case PageFilter.smart:
+      final res = VisionEngine.enhanceSmart(
+        img.Image.fromBytes(width: w, height: h, bytes: px.buffer, numChannels: 3),
+      );
+      px.setAll(0, res.value.getBytes(order: img.ChannelOrder.rgb));
   }
   return img.encodeJpg(
     img.Image.fromBytes(width: w, height: h, bytes: px.buffer, numChannels: 3),

@@ -30,15 +30,19 @@ Quad? detectDocument(img.Image src) {
   final scale = 400 / math.max(src.width, src.height);
   final w = math.max(16, (src.width * scale).round()), h = math.max(16, (src.height * scale).round());
   final small = img.copyResize(src, width: w, height: h, interpolation: img.Interpolation.average);
-  final cs = candidates(edgeMap(small))
-      .where((c) => c.min >= 0.6 && c.avg >= 0.8 && c.area >= 0.22 && c.area < 0.95)
-      .toList()
-    ..sort((a, b) => b.area.compareTo(a.area));
-  if (cs.isNotEmpty) {
-    (double, double) f((double, double) p) => ((p.$1 / w).clamp(0.0, 1.0), (p.$2 / h).clamp(0.0, 1.0));
-    final q = cs.first.pts;
-    final quad = Quad(f(q[0]), f(q[1]), f(q[2]), f(q[3]));
-    if (isValidQuad(quad)) return quad;
+  final all = candidates(edgeMap(small));
+  (double, double) f((double, double) p) => ((p.$1 / w).clamp(0.0, 1.0), (p.$2 / h).clamp(0.0, 1.0));
+  // Clear straight edges first. A crumpled or shadowed page gets a second, looser pass.
+  for (final (minE, avgE, minArea) in const [(0.6, 0.8, 0.22), (0.45, 0.65, 0.2)]) {
+    final cs = all
+        .where((c) => c.min >= minE && c.avg >= avgE && c.area >= minArea && c.area < 0.95)
+        .toList()
+      ..sort((a, b) => (b.area * b.avg).compareTo(a.area * a.avg));
+    for (final c in cs) {
+      final q = c.pts;
+      final quad = Quad(f(q[0]), f(q[1]), f(q[2]), f(q[3]));
+      if (isValidQuad(quad)) return quad;
+    }
   }
   final blob = _detectBlob(src);
   return (blob != null && isValidQuad(blob)) ? blob : null;
