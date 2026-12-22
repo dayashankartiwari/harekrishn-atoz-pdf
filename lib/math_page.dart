@@ -4,6 +4,7 @@ import 'package:image_picker/image_picker.dart';
 
 import 'ink_page.dart';
 import 'math_solve.dart';
+import 'ocr.dart' show isNativeOcrAvailable;
 import 'l10n.dart';
 
 /// Type, write or photograph a sum or an equation and get the answer.
@@ -35,6 +36,16 @@ class _MathPageState extends State<MathPage> {
   Future<void> _photo(ImageSource source) async {
     final f = await ImagePicker().pickImage(source: source);
     if (f == null) return;
+    if (!isNativeOcrAvailable()) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('On-device OCR model resources are not bundled in this iOS SwiftPM build.'),
+          ),
+        );
+      }
+      return;
+    }
     final r = TextRecognizer();
     try {
       final res = await r.processImage(InputImage.fromFilePath(f.path));

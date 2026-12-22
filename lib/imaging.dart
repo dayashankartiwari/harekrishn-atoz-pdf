@@ -5,8 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
 
 import 'doc_detect.dart';
-import 'smart_scan.dart';
 import 'ocr.dart' show readImageDimensions;
+import 'vision/vision_engine.dart';
 
 enum PageFilter { original, magic, grayscale, blackWhite, clean, smart }
 
@@ -191,10 +191,10 @@ Uint8List _filter((Uint8List, PageFilter) a) {
     case PageFilter.blackWhite:
       _adaptiveBlackWhite(px, w, h);
     case PageFilter.smart:
-      final e = autoEnhance(
+      final res = VisionEngine.enhanceSmart(
         img.Image.fromBytes(width: w, height: h, bytes: px.buffer, numChannels: 3),
       );
-      px.setAll(0, e.getBytes(order: img.ChannelOrder.rgb));
+      px.setAll(0, res.value.getBytes(order: img.ChannelOrder.rgb));
   }
   return img.encodeJpg(
     img.Image.fromBytes(width: w, height: h, bytes: px.buffer, numChannels: 3),

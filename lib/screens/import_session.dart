@@ -10,7 +10,9 @@ import '../doc_detect.dart';
 import '../edit_page.dart';
 import '../imaging.dart';
 import '../l10n.dart';
+import '../ocr.dart' show OcrTelemetry;
 import '../onboarding.dart' show freshLook;
+import '../pickers.dart' show PickedImportBatch;
 import '../smart_prepare.dart';
 import '../smart_scan.dart';
 import '../store.dart';
@@ -91,6 +93,7 @@ class ImportSessionPage extends StatefulWidget {
     super.key,
     this.loadImages,
     this.loadPaths,
+    this.loadBatchWithContext,
     this.folder = '',
     this.cleanLook = false,
     this.skipCrop = false,
@@ -100,6 +103,7 @@ class ImportSessionPage extends StatefulWidget {
 
   final Future<List<Uint8List>> Function()? loadImages;
   final Future<List<String>> Function()? loadPaths;
+  final Future<PickedImportBatch> Function(BuildContext context)? loadBatchWithContext;
   final String folder;
   final bool cleanLook;
   final bool skipCrop;
@@ -122,6 +126,8 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
   final List<PageFilter> _filters = [];
   final List<double> _brightness = [];
   final List<double> _contrast = [];
+  final List<bool> _isPdfPage = [];
+  Directory? _ownedTempDir;
   int _cropIndex = 0;
   int _prepCurrent = 0;
   int _prepTotal = 0;
@@ -138,12 +144,68 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
   @override
   void dispose() {
     _disposed = true;
+    final dir = _ownedTempDir;
+    _ownedTempDir = null;
+    if (dir != null) {
+      dir.delete(recursive: true).catchError((_) => dir);
+    }
     super.dispose();
   }
 
   Future<void> _startPicking() async {
     try {
-      if (widget.loadPaths != null) {
+      if (widget.loadBatchWithContext != null) {
+        final batch = await widget.loadBatchWithContext!(context);
+        _ownedTempDir = batch.tempDir;
+        if (_disposed || !mounted) return;
+        if (batch.isEmpty) {
+          Navigator.pop(context);
+          return;
+        }
+        final n = batch.paths.length;
+        _ids
+          ..clear()
+          ..addAll([for (var i = 0; i < n; i++) 'draft_${++_nextDraftPageId}']);
+        _paths
+          ..clear()
+          ..addAll(batch.paths);
+        _isPdfPage
+          ..clear()
+          ..addAll(batch.isPdfPage);
+        _titles
+          ..clear()
+          ..addAll([
+            for (var i = 0; i < n; i++)
+              batch.isPdfPage[i]
+                  ? '${t('page')} ${i + 1}'
+                  : batch.paths[i].split('/').last.replaceFirst(RegExp(r'\.[^.]+$'), ''),
+          ]);
+        _rawImages
+          ..clear()
+          ..addAll(List<Uint8List?>.filled(n, null));
+        _previews
+          ..clear()
+          ..addAll(List<Uint8List?>.filled(n, null));
+        _chosenQuads
+          ..clear()
+          ..addAll(List<Quad?>.filled(n, null));
+        _turns
+          ..clear()
+          ..addAll(List<int>.filled(n, 0));
+        _filters
+          ..clear()
+          ..addAll(List<PageFilter>.filled(n, PageFilter.original));
+        _brightness
+          ..clear()
+          ..addAll(List<double>.filled(n, 0.0));
+        _contrast
+          ..clear()
+          ..addAll(List<double>.filled(n, 1.0));
+
+        await _ensurePreview(0);
+        if (_disposed || !mounted) return;
+        if (!widget.skipCrop) _warmRemainingPreviews();
+      } else if (widget.loadPaths != null) {
         final paths = await widget.loadPaths!();
         if (_disposed || !mounted) return;
         if (paths.isEmpty) {
@@ -156,6 +218,9 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
         _paths
           ..clear()
           ..addAll(paths);
+        _isPdfPage
+          ..clear()
+          ..addAll(List<bool>.filled(paths.length, false));
         _titles
           ..clear()
           ..addAll([
@@ -202,6 +267,9 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
         _paths
           ..clear()
           ..addAll(List<String?>.filled(imgs.length, null));
+        _isPdfPage
+          ..clear()
+          ..addAll(List<bool>.filled(imgs.length, false));
         _titles
           ..clear()
           ..addAll([for (var i = 0; i < imgs.length; i++) '${t('page')} ${i + 1}']);
@@ -346,27 +414,40 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
 
       for (var i = 0; i < total; i++) {
         if (_disposed || !mounted) return;
-        setState(() => _prepCurrent = i + 1);
+        final ocrBefore = OcrTelemetry.invocationCount;
+        final pageSw = Stopwatch()..start();
+        setState(() => _prepCurrent = i);
         await _ensurePreview(i);
         var preview = _previews[i]!;
         final q = _chosenQuads[i];
         Uint8List? smartBase;
         var f = _filters[i];
-        if (freshLook.value) {
-          // Smart scan: crop at full size, remove fingers, straighten, turn upright, inspect.
-          var full = _rawImages[i] ?? await File(_paths[i]!).readAsBytes();
-          await _crumb('page ${i + 1} of $total: shrinking the photo');
-          full = await normalizeForSmart(full);
-          if (_turns[i] % 4 != 0) full = await rotateTurns(full, _turns[i] % 4);
-          if (q != null && !q.isFull) full = await cropToQuad(full, q);
-          final (done, info) = await smartPrepare(full, onStep: (st) => _crumb('page ${i + 1} of $total: $st'));
-          smartBase = done;
-          await _crumb('page ${i + 1} of $total: making the preview');
-          preview = await makePreview(done);
-          infos.add(info);
-          smartDone.add(i);
-          if (f == PageFilter.original) {
-            f = info.kind == DocKind.idCard ? PageFilter.smart : PageFilter.clean;
+        final isPdf = i < _isPdfPage.length && _isPdfPage[i];
+        if (freshLook.value && !isPdf) {
+          try {
+            // Smart scan: crop at full size, remove fingers, straighten, inspect (ZERO blocking OCR).
+            var full = _rawImages[i] ?? await File(_paths[i]!).readAsBytes();
+            await _crumb('page ${i + 1} of $total: shrinking the photo');
+            full = await normalizeForSmart(full);
+            if (_turns[i] % 4 != 0) full = await rotateTurns(full, _turns[i] % 4);
+            if (q != null && !q.isFull) full = await cropToQuad(full, q);
+            final (done, info) = await smartPrepare(
+              full,
+              onStep: (st) => _crumb('page ${i + 1} of $total: $st'),
+            );
+            smartBase = done;
+            await _crumb('page ${i + 1} of $total: making the preview');
+            preview = await makePreview(done);
+            infos.add(info);
+            smartDone.add(i);
+            if (f == PageFilter.original) {
+              f = info.kind == DocKind.idCard ? PageFilter.smart : PageFilter.clean;
+            }
+          } catch (_) {
+            // Safe fallback: never block a valid original document from reaching the editor.
+            if (q != null && !q.isFull) {
+              preview = await cropToQuad(preview, q);
+            }
           }
         } else if (q != null && !q.isFull) {
           preview = await cropToQuad(preview, q);
@@ -375,14 +456,21 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
         final c = _contrast[i];
         final shown = await applyFilterAndAdjust(preview, f, brightness: b, contrast: c);
         final im = await decodeImageFromList(shown);
-        final aspect = im.height / im.width;
-        im.dispose();
+        final double aspect;
+        try {
+          aspect = im.height / im.width;
+        } finally {
+          im.dispose();
+        }
+        final baseBytes = smartBase ?? _rawImages[i] ?? (_paths[i] != null ? await File(_paths[i]!).readAsBytes() : Uint8List(0));
+        // Release session copy once handed off so large multi-page PDFs do not double memory usage.
+        if (isPdf) _rawImages[i] = null;
 
         prepared.add(PreparedEditorPage(
           id: _ids[i],
           title: _titles[i],
           sourcePath: _paths[i],
-          base: smartBase ?? _rawImages[i] ?? Uint8List(0),
+          base: baseBytes,
           preview: preview,
           shown: shown,
           aspect: aspect,
@@ -392,6 +480,10 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
           contrast: c,
           turns: smartBase != null ? 0 : _turns[i],
         ));
+        pageSw.stop();
+        final ocrDelta = OcrTelemetry.invocationCount - ocrBefore;
+        if (mounted) setState(() => _prepCurrent = i + 1);
+        debugPrint('[V5.1.1] prep page ${i + 1}/$total (pdf=$isPdf, ocrDelta=$ocrDelta): ${pageSw.elapsedMilliseconds}ms');
       }
 
       if (_disposed || !mounted) return;
@@ -417,6 +509,7 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
           );
       }
       await _crumb(null);
+      if (_disposed || !mounted) return;
       final suggested = infos.isNotEmpty ? suggestName(infos.first) : null;
       if (widget.returnPreparedOnly) {
         Navigator.pop(context, prepared);

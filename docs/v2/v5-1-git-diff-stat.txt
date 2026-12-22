@@ -1,0 +1,15 @@
+ ios/Runner.xcodeproj/project.pbxproj               |  11 +-
+ .../LaunchImage.imageset/Contents.json             |  43 ++-
+ .../LaunchImage.imageset/LaunchImage.png           | Bin 5708 -> 1826 bytes
+ .../LaunchImage.imageset/LaunchImage@2x.png        | Bin 14467 -> 5187 bytes
+ .../LaunchImage.imageset/LaunchImage@3x.png        | Bin 24615 -> 10128 bytes
+ .../SplashBackground.colorset/Contents.json        |  12 +-
+ lib/design/printer_splash.dart                     |   8 +-
+ lib/imaging.dart                                   |   6 +-
+ lib/library_page.dart                              |   4 +-
+ lib/pickers.dart                                   | 306 ++++++++++++++++++---
+ lib/screens/import_session.dart                    | 130 +++++++--
+ lib/smart_prepare.dart                             |  80 ++----
+ test/v2_milestone1_test.dart                       |   1 -
+ test/v2_milestone2_test.dart                       |   1 -
+ 14 files changed, 453 insertions(+), 149 deletions(-)
