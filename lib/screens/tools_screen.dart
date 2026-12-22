@@ -5,6 +5,7 @@ import '../design/tokens.dart';
 import '../design/sf_icons.dart';
 import '../design/n_sheet.dart';
 import '../design/n_widgets.dart';
+import '../design/scanfam_action_tile.dart';
 import '../l10n.dart';
 import '../tools/tool_registry.dart';
 import '../design/glass_surface.dart' show showGlassSheet;
@@ -228,6 +229,31 @@ class _NToolGrid extends StatelessWidget {
   Widget build(BuildContext context) {
     final tk = AppTokens.of(context);
     return LayoutBuilder(builder: (context, c) {
+      if (kScanFamOptionC) {
+        final metrics = ScanFamActionGridMetrics.tools(
+          maxWidth: c.maxWidth,
+          textScale: textScale,
+        );
+        return Wrap(
+          spacing: metrics.horizontalSpacing,
+          runSpacing: metrics.verticalSpacing,
+          alignment: WrapAlignment.start,
+          children: [
+            for (final tile in tiles)
+              SizedBox(
+                width: metrics.tileWidth,
+                child: ScanFamActionTile(
+                  sfIcon: tile.icon,
+                  hue: hueOfTool(tile.key),
+                  label: tile.title,
+                  metrics: metrics,
+                  onTap: () => onTap(tile),
+                  onLongPress: () => onLongPress(tile),
+                ),
+              ),
+          ],
+        );
+      }
       final cols = textScale >= 1.5 ? 3 : 4;
       const gap = 10.0;
       final tileW = (c.maxWidth - gap * (cols - 1)) / cols;

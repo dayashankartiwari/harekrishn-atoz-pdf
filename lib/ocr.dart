@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/painting.dart' show Rect, decodeImageFromList;
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -85,6 +86,24 @@ bool isNativeOcrAvailable() {
 
 Future<void> _ocrLock = Future<void>.value();
 
+const _visionOcrChannel = MethodChannel('com.scanfam.vision_ocr');
+
+/// True when either bundled MLKit OCR model resources exist OR we are on iOS
+/// where the built-in offline Apple Vision (`VNRecognizeTextRequest`) channel
+/// provides full on-device text recognition without SwiftPM resource crashes.
+bool isOcrBackendAvailable() => Platform.isIOS || isNativeOcrAvailable();
+
+Future<Map<String, dynamic>> _invokeAppleVision(String filePath, OcrScript script) async {
+  final raw = await _visionOcrChannel.invokeMethod<dynamic>('recognizeText', {
+    'path': filePath,
+    'script': script.name,
+  });
+  if (raw is! Map) {
+    throw StateError('Invalid response from Apple Vision OCR');
+  }
+  return Map<String, dynamic>.from(raw);
+}
+
 Future<T> _withOcrLock<T>({
   required String caller,
   required String operation,
@@ -95,10 +114,8 @@ Future<T> _withOcrLock<T>({
   final completer = Completer<void>();
   _ocrLock = completer.future;
   return prev.then((_) async {
-    if (!isNativeOcrAvailable()) {
-      throw UnsupportedError(
-        'On-device OCR model resources are not bundled in this iOS SwiftPM build.',
-      );
+    if (!isOcrBackendAvailable()) {
+      throw UnsupportedError('On-device OCR backend is unavailable.');
     }
     final sw = Stopwatch()..start();
     OcrTelemetry.invocationCount++;
@@ -116,8 +133,9 @@ Future<T> _withOcrLock<T>({
       OcrTelemetry.activeRecognizers--;
       OcrTelemetry.lastDurationMs = sw.elapsedMilliseconds;
       OcrTelemetry.lastSucceeded = ok;
+      final backend = (Platform.isIOS && !isNativeOcrAvailable()) ? 'apple_vision' : 'mlkit';
       debugPrint(
-        '[OCR] caller=$caller op=$operation script=${script.name} '
+        '[OCR] backend=$backend caller=$caller op=$operation script=${script.name} '
         'count=${OcrTelemetry.invocationCount} ms=${sw.elapsedMilliseconds} ok=$ok',
       );
       completer.complete();
@@ -216,7 +234,8 @@ Future<List<OcrPage>> recognizePages(
     operation: 'recognizePages(${pages.length})',
     script: script,
     action: () async {
-      final recognizer = TextRecognizer(script: script.mlkit);
+      final useAppleVision = Platform.isIOS && !isNativeOcrAvailable();
+      final recognizer = useAppleVision ? null : TextRecognizer(script: script.mlkit);
       final tmp = await getTemporaryDirectory();
       final stamp = DateTime.now().microsecondsSinceEpoch;
       final out = <OcrPage>[];
@@ -243,21 +262,40 @@ Future<List<OcrPage>> recognizePages(
           final file = File('${tmp.path}/ocr_${stamp}_$i.jpg');
           try {
             await file.writeAsBytes(workBytes, flush: true);
-            final result = await recognizer.processImage(InputImage.fromFilePath(file.path));
-            final lines = <(String, Rect)>[
-              for (final b in result.blocks)
-                for (final l in b.lines)
-                  (
-                    l.text,
-                    Rect.fromLTRB(
-                      l.boundingBox.left * scaleX,
-                      l.boundingBox.top * scaleY,
-                      l.boundingBox.right * scaleX,
-                      l.boundingBox.bottom * scaleY,
+            if (useAppleVision) {
+              final res = await _invokeAppleVision(file.path, script);
+              final rawLines = (res['lines'] as List?) ?? const [];
+              final lines = <(String, Rect)>[
+                for (final item in rawLines)
+                  if (item is Map)
+                    (
+                      (item['text'] ?? '').toString(),
+                      Rect.fromLTRB(
+                        ((item['left'] as num?)?.toDouble() ?? 0) * scaleX,
+                        ((item['top'] as num?)?.toDouble() ?? 0) * scaleY,
+                        ((item['right'] as num?)?.toDouble() ?? 0) * scaleX,
+                        ((item['bottom'] as num?)?.toDouble() ?? 0) * scaleY,
+                      ),
                     ),
-                  ),
-            ];
-            out.add(OcrPage(origW, origH, lines));
+              ];
+              out.add(OcrPage(origW, origH, lines));
+            } else {
+              final result = await recognizer!.processImage(InputImage.fromFilePath(file.path));
+              final lines = <(String, Rect)>[
+                for (final b in result.blocks)
+                  for (final l in b.lines)
+                    (
+                      l.text,
+                      Rect.fromLTRB(
+                        l.boundingBox.left * scaleX,
+                        l.boundingBox.top * scaleY,
+                        l.boundingBox.right * scaleX,
+                        l.boundingBox.bottom * scaleY,
+                      ),
+                    ),
+              ];
+              out.add(OcrPage(origW, origH, lines));
+            }
           } finally {
             if (file.existsSync()) {
               try {
@@ -267,7 +305,7 @@ Future<List<OcrPage>> recognizePages(
           }
         }
       } finally {
-        await recognizer.close();
+        await recognizer?.close();
       }
       return out;
     },
@@ -285,14 +323,37 @@ Future<(int, int, List<TextLineOfWords>)> recognizeWordLines(
     operation: 'recognizeWordLines',
     script: script,
     action: () async {
-      final recognizer = TextRecognizer(script: script.mlkit);
+      final useAppleVision = Platform.isIOS && !isNativeOcrAvailable();
+      final recognizer = useAppleVision ? null : TextRecognizer(script: script.mlkit);
       final tmp = await getTemporaryDirectory();
       final stamp = DateTime.now().microsecondsSinceEpoch;
       final file = File('${tmp.path}/words_$stamp.jpg');
       try {
         final (w, h) = await readImageDimensions(jpg);
         await file.writeAsBytes(jpg, flush: true);
-        final result = await recognizer.processImage(InputImage.fromFilePath(file.path));
+        if (useAppleVision) {
+          final res = await _invokeAppleVision(file.path, script);
+          final rawLines = (res['lines'] as List?) ?? const [];
+          final lines = <TextLineOfWords>[
+            for (final item in rawLines)
+              if (item is Map)
+                TextLineOfWords([
+                  for (final wm in ((item['words'] as List?) ?? const []))
+                    if (wm is Map)
+                      Word(
+                        (wm['text'] ?? '').toString(),
+                        Box(
+                          (wm['left'] as num?)?.toDouble() ?? 0,
+                          (wm['top'] as num?)?.toDouble() ?? 0,
+                          (wm['right'] as num?)?.toDouble() ?? 0,
+                          (wm['bottom'] as num?)?.toDouble() ?? 0,
+                        ),
+                      ),
+                ]),
+          ];
+          return (w, h, lines);
+        }
+        final result = await recognizer!.processImage(InputImage.fromFilePath(file.path));
         final lines = <TextLineOfWords>[
           for (final b in result.blocks)
             for (final l in b.lines)
@@ -311,7 +372,7 @@ Future<(int, int, List<TextLineOfWords>)> recognizeWordLines(
         ];
         return (w, h, lines);
       } finally {
-        await recognizer.close();
+        await recognizer?.close();
         if (file.existsSync()) {
           try {
             await file.delete();

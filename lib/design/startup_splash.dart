@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
@@ -31,11 +32,19 @@ class _StartupHostState extends State<StartupHost> {
   SharedPreferences? _prefs;
   Object? _error;
   StackTrace? _stack;
+  final Completer<void> _splashDone = Completer<void>();
 
   @override
   void initState() {
     super.initState();
+    debugPrint('[SPLASH] host_init t=${DateTime.now().millisecondsSinceEpoch}');
     _init();
+  }
+
+  void _onSplashComplete() {
+    if (!_splashDone.isCompleted) {
+      _splashDone.complete();
+    }
   }
 
   Future<void> _init() async {
@@ -48,22 +57,45 @@ class _StartupHostState extends State<StartupHost> {
       final prev = prefs.getString(_bootKey);
       widget.onBootStep?.call(prev);
       await prefs.setString(_bootKey, 'opening storage');
-      final initFuture = Store.init();
+      final initFuture = Store.init().then((_) {
+        debugPrint('[SPLASH] storage_ready t=${DateTime.now().millisecondsSinceEpoch}');
+      });
       final isTestEnv =
           WidgetsBinding.instance.runtimeType.toString().contains('Test');
       final reduceMotion =
           ui.PlatformDispatcher.instance.accessibilityFeatures.reduceMotion;
+      final savedReduced = prefs.getBool(reducedEffectsKey) ?? false;
+      final savedTheme = prefs.getString(themeKey) ?? 'default(light)';
+      final savedLang = prefs.getString(langKey) ?? 'system';
+      debugPrint(
+        '[SPLASH] prefs_ready t=${DateTime.now().millisecondsSinceEpoch} '
+        'isTestEnv=$isTestEnv reduceMotion=$reduceMotion '
+        'savedReduced=$savedReduced theme=$savedTheme lang=$savedLang '
+        'prevBootStep=${prev ?? "none"}',
+      );
+      // Only automated tests skip waiting. Real cold launches ALWAYS wait for
+      // PrinterSplash (full printer animation, or static brand hold when
+      // reduced motion / Reduced Effects is enabled).
+      final skipWait = isTestEnv;
+      if (!skipWait) {
+        debugPrint('[SPLASH] waiting_for_splash t=${DateTime.now().millisecondsSinceEpoch}');
+      }
       await Future.wait([
         initFuture,
-        if (!isTestEnv && !reduceMotion)
-          Future<void>.delayed(const Duration(milliseconds: 4800)),
+        if (!skipWait)
+          _splashDone.future.timeout(
+            const Duration(milliseconds: 6500),
+            onTimeout: () {
+              debugPrint('[SPLASH] safety_timeout t=${DateTime.now().millisecondsSinceEpoch}');
+            },
+          ),
       ]);
 
       SearchIndex.start();
 
-      final savedLang = prefs.getString(langKey);
-      if (savedLang != null && langs.containsKey(savedLang)) {
-        appLang.value = savedLang;
+      final resolvedLang = prefs.getString(langKey);
+      if (resolvedLang != null && langs.containsKey(resolvedLang)) {
+        appLang.value = resolvedLang;
       } else {
         final sysCode = ui.PlatformDispatcher.instance.locale.languageCode;
         appLang.value = langs.containsKey(sysCode) ? sysCode : 'en';
@@ -123,12 +155,13 @@ class _StartupHostState extends State<StartupHost> {
 
     final prefs = _prefs;
     if (prefs == null) {
-      return const MaterialApp(
+      return MaterialApp(
         debugShowCheckedModeBanner: false,
-        home: StartupSplashScreen(),
+        home: StartupSplashScreen(onComplete: _onSplashComplete),
       );
     }
 
+    debugPrint('[SPLASH] transition_to_home t=${DateTime.now().millisecondsSinceEpoch}');
     return _AppWithPrefs(prefs: prefs);
   }
 }
@@ -144,8 +177,10 @@ class _AppWithPrefs extends StatelessWidget {
 
 /// Start screen shown while the app opens: the logo page comes out of a printer.
 class StartupSplashScreen extends StatelessWidget {
-  const StartupSplashScreen({super.key});
+  const StartupSplashScreen({super.key, this.onComplete});
+
+  final VoidCallback? onComplete;
 
   @override
-  Widget build(BuildContext context) => const PrinterSplash();
+  Widget build(BuildContext context) => PrinterSplash(onComplete: onComplete);
 }

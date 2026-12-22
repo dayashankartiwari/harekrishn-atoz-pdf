@@ -38,108 +38,116 @@ class FloatingDock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tk = AppTokens.of(context);
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final bottomPad = MediaQuery.paddingOf(context).bottom;
-    final reduceMotion = shouldReduceMotion(context);
-    final opaque = shouldUseOpaqueFallback(context);
-    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
-    final height = textScale > 1.3 ? 72.0 : 66.0;
-    final radius = BorderRadius.circular(height / 2);
+    return ValueListenableBuilder<bool>(
+      valueListenable: reducedEffects,
+      builder: (context, _, _) {
+        final tk = AppTokens.of(context);
+        final dark = Theme.of(context).brightness == Brightness.dark;
+        final bottomPad = MediaQuery.paddingOf(context).bottom;
+        final reduceMotion = shouldReduceMotion(context);
+        final opaque = shouldUseOpaqueFallback(context);
+        final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+        final height = textScale > 1.3 ? 72.0 : 66.0;
+        final radius = BorderRadius.circular(height / 2);
 
-    Widget bar = Container(
-      height: height,
-      decoration: BoxDecoration(
-        color: tk.dockFill,
-        borderRadius: radius,
-        border: Border.all(color: tk.dockBorder),
-      ),
-      child: Row(
-        children: [
-          for (final (i, icon, label) in [
-            (0, _DockIcon.home, homeLabel),
-            (1, _DockIcon.files, filesLabel),
-            (-1, null, ''),
-            (2, _DockIcon.tools, toolsLabel),
-            (3, _DockIcon.settings, settingsLabel),
-          ])
-            Expanded(
-              child: icon == null
-                  ? const SizedBox.shrink()
-                  : _NavTab(
-                      label: label,
-                      icon: icon,
-                      active: currentIndex == i,
-                      reduceMotion: reduceMotion,
+        final dockBg = opaque
+            ? (dark ? const Color(0xFF141E3C) : const Color(0xFFFFFFFF))
+            : tk.dockFill;
+
+        Widget bar = Container(
+          height: height,
+          decoration: BoxDecoration(
+            color: dockBg,
+            borderRadius: radius,
+            border: Border.all(color: tk.dockBorder),
+          ),
+          child: Row(
+            children: [
+              for (final (i, icon, label) in [
+                (0, _DockIcon.home, homeLabel),
+                (1, _DockIcon.files, filesLabel),
+                (-1, null, ''),
+                (2, _DockIcon.tools, toolsLabel),
+                (3, _DockIcon.settings, settingsLabel),
+              ])
+                Expanded(
+                  child: icon == null
+                      ? const SizedBox.shrink()
+                      : _NavTab(
+                          label: label,
+                          icon: icon,
+                          active: currentIndex == i,
+                          reduceMotion: reduceMotion,
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            onSelect(i);
+                          },
+                        ),
+                ),
+            ],
+          ),
+        );
+        if (!opaque) {
+          bar = ClipRRect(
+            borderRadius: radius,
+            child: BackdropFilter(filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24), child: bar),
+          );
+        }
+        const button = 58.0;
+        final borderColor = dark ? const Color(0xFF17142D) : const Color(0xE6FFFFFF);
+        return Padding(
+          padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + bottomPad),
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: button / 2),
+                child: CustomPaint(
+                  painter: NOuterShadow(
+                    radius: height / 2,
+                    color: dark ? const Color(0x59000000) : const Color(0x1A3C5AA0),
+                  ),
+                  child: bar,
+                ),
+              ),
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: Center(
+                  child: Semantics(
+                    button: true,
+                    label: addLabel,
+                    child: GestureDetector(
                       onTap: () {
                         HapticFeedback.selectionClick();
-                        onSelect(i);
+                        onAdd();
                       },
-                    ),
-            ),
-        ],
-      ),
-    );
-    if (!opaque) {
-      bar = ClipRRect(
-        borderRadius: radius,
-        child: BackdropFilter(filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24), child: bar),
-      );
-    }
-    const button = 58.0;
-    final borderColor = dark ? const Color(0xFF17142D) : const Color(0xE6FFFFFF);
-    return Padding(
-      padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + bottomPad),
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          // Room above the bar so the half of the Scan button that rises above it can be tapped.
-          Padding(
-            padding: const EdgeInsets.only(top: button / 2),
-            child: CustomPaint(
-              painter: NOuterShadow(
-                radius: height / 2,
-                color: dark ? const Color(0x59000000) : const Color(0x1A3C5AA0),
-              ),
-              child: bar,
-            ),
-          ),
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            child: Center(
-              child: Semantics(
-                button: true,
-                label: addLabel,
-                child: GestureDetector(
-                  onTap: () {
-                    HapticFeedback.selectionClick();
-                    onAdd();
-                  },
-                  child: Container(
-                    width: button,
-                    height: button,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(20),
-                      gradient: const LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [Color(0xFF6E96FF), Color(0xFF916EFF)],
+                      child: Container(
+                        width: button,
+                        height: button,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(20),
+                          gradient: const LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [Color(0xFF6E96FF), Color(0xFF916EFF)],
+                          ),
+                          border: Border.all(color: borderColor, width: 3),
+                          boxShadow: const [
+                            BoxShadow(color: Color(0x6B5A64E6), blurRadius: 24, offset: Offset(0, 10)),
+                          ],
+                        ),
+                        child: const Center(child: SfIcon('plus', size: 28, color: Colors.white)),
                       ),
-                      border: Border.all(color: borderColor, width: 3),
-                      boxShadow: const [
-                        BoxShadow(color: Color(0x6B5A64E6), blurRadius: 24, offset: Offset(0, 10)),
-                      ],
                     ),
-                    child: const Center(child: SfIcon('plus', size: 28, color: Colors.white)),
                   ),
                 ),
               ),
-            ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }

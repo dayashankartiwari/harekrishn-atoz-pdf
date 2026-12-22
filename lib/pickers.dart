@@ -220,6 +220,20 @@ Future<PickedImportBatch> pickFilesAsTempPaths(
     }
     return const PickedImportBatch(paths: [], isPdfPage: []);
   }
+  return importSharedPaths(context, [
+    for (final file in files) file.path ?? (throw StateError('Missing file path')),
+  ], names: [for (final file in files) file.name], onProgress: onProgress);
+}
+
+Future<PickedImportBatch> importSharedPaths(
+  BuildContext context, List<String> paths, {
+  List<String>? names,
+  void Function(int done, int total)? onProgress,
+}) async {
+  final files = [
+    for (int i = 0; i < paths.length; i++)
+      (path: paths[i] as String?, name: names?[i] ?? File(paths[i]).uri.pathSegments.last),
+  ];
   final tmp = await (await getTemporaryDirectory()).createTemp('scanfam_import_');
   final outPaths = <String>[];
   final isPdf = <bool>[];

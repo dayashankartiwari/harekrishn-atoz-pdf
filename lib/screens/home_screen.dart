@@ -5,6 +5,7 @@ import '../design/add_sheet.dart' show galleryName;
 import '../design/document_row.dart';
 import '../design/tokens.dart';
 import '../design/n_widgets.dart';
+import '../design/scanfam_action_tile.dart';
 import '../design/sf_icons.dart';
 import '../l10n.dart';
 import '../store.dart';
@@ -80,35 +81,60 @@ class _HomeScreenState extends State<HomeScreen> {
     if (tool != null) widget.onRunTool(tool);
   }
 
-  Widget _tile(String id, String icon, NHue hue, String label, int index) {
+  double get _compactScanHeight {
+    final label = MediaQuery.textScalerOf(context).scale(13);
+    return 76.0 + (label > 13 ? (label - 13) * 1.6 : 0.0);
+  }
+
+  void _handleTileTap(String id) {
+    HapticFeedback.selectionClick();
+    final direct = switch (id) {
+      'scan_doc' => widget.onCamera,
+      'import_photos' => widget.onGallery,
+      'import_files' => widget.onFiles,
+      _ => null,
+    };
+    direct != null ? direct() : _run(id);
+  }
+
+  Widget _tile(
+    String id,
+    String icon,
+    NHue hue,
+    String label,
+    int index,
+    ScanFamActionGridMetrics? optionCMetrics,
+  ) {
     final tk = AppTokens.of(context);
-    final tile = NGlass(
-      radius: 30,
-      height: 104,
-      onTap: () {
-        HapticFeedback.selectionClick();
-        final direct = switch (id) {
-          'scan_doc' => widget.onCamera,
-          'import_photos' => widget.onGallery,
-          'import_files' => widget.onFiles,
-          _ => null,
-        };
-        direct != null ? direct() : _run(id);
-      },
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          NIconTile(sf: icon, hue: hue),
-          const SizedBox(height: 9),
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: tk.textPrimary),
-          ),
-        ],
-      ),
-    );
+    final Widget tile;
+    if (kScanFamOptionC && optionCMetrics != null) {
+      tile = ScanFamActionTile(
+        sfIcon: icon,
+        hue: hue,
+        label: label,
+        metrics: optionCMetrics,
+        onTap: () => _handleTileTap(id),
+      );
+    } else {
+      tile = NGlass(
+        radius: 20,
+        height: _compactScanHeight,
+        onTap: () => _handleTileTap(id),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            NIconTile(sf: icon, hue: hue),
+            const SizedBox(height: 3),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: tk.textPrimary),
+            ),
+          ],
+        ),
+      );
+    }
     if (shouldReduceMotion(context)) return tile;
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
@@ -134,15 +160,54 @@ class _HomeScreenState extends State<HomeScreen> {
     final folders = Store.folders();
     final w = MediaQuery.sizeOf(context).width;
     final margin = pageHorizontalMargin(w);
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final useHome4x2 = kScanFamOptionC && kScanFamHome4x2;
+    final homeMetrics = kScanFamOptionC
+        ? (useHome4x2
+            ? ScanFamActionGridMetrics.home4x2(
+                maxWidth: w - margin * 2,
+                textScale: textScale,
+              )
+            : ScanFamActionGridMetrics.home(
+                maxWidth: w - margin * 2,
+                textScale: textScale,
+              ))
+        : null;
 
-    final tiles = [
+    final defaultTiles = [
       ('scan_doc', 'camera', NHue.blue, t('camera')),
       ('import_photos', 'gallery', NHue.pink, galleryName()),
       ('import_files', 'files', NHue.green, t('files')),
       ('sign_pdf', 'sign', NHue.orange, t('sign')),
       ('merge_pdfs', 'merge', NHue.violet, t('mergeShort')),
       ('add_text', 'atext', NHue.yellow, t('textTile')),
+      ('split_pdf', 'split', NHue.pink, t('splitShort')),
+      ('compress_pdf', 'compress', NHue.blue, t('compressShort')),
     ];
+    final byId = {for (final item in defaultTiles) item.$1: item};
+    final tiles = <(String, String, NHue, String)>[];
+    if (useHome4x2) {
+      final sourceIds = widget.quickToolIds.isNotEmpty
+          ? widget.quickToolIds
+          : defaultQuickToolIds;
+      final seen = <String>{};
+      for (final rawId in sourceIds) {
+        if (tiles.length >= maxHomeShortcuts) break;
+        if (!seen.add(rawId)) continue;
+        final preset = byId[rawId];
+        if (preset != null) {
+          tiles.add(preset);
+        } else {
+          final spec = findToolById(rawId);
+          if (spec != null) {
+            tiles.add((spec.id, spec.iconName, hueOfTool(spec.id), t(spec.titleKey)));
+          }
+        }
+      }
+      if (tiles.isEmpty) tiles.addAll(defaultTiles);
+    } else {
+      tiles.addAll(defaultTiles.take(6));
+    }
 
     Widget docList() {
       if (widget.isLoading) {
@@ -278,19 +343,46 @@ class _HomeScreenState extends State<HomeScreen> {
           NHeader(label: t('helloLabel'), title: appBrandWorkingName),
           const SizedBox(height: 18),
           NSearchPill(hint: t('searchDocuments'), onTap: widget.onOpenSearch),
-          const SizedBox(height: 18),
-          GridView.count(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            crossAxisCount: 3,
-            mainAxisSpacing: 12,
-            crossAxisSpacing: 12,
-            mainAxisExtent: 104,
-            children: [
-              for (var i = 0; i < tiles.length; i++) _tile(tiles[i].$1, tiles[i].$2, tiles[i].$3, tiles[i].$4, i),
-            ],
-          ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 10),
+          if (homeMetrics != null)
+            Center(
+              child: SizedBox(
+                width: homeMetrics.tileWidth * homeMetrics.columns +
+                    homeMetrics.horizontalSpacing * (homeMetrics.columns - 1),
+                child: Wrap(
+                  spacing: homeMetrics.horizontalSpacing,
+                  runSpacing: homeMetrics.verticalSpacing,
+                  children: [
+                    for (var i = 0; i < tiles.length; i++)
+                      SizedBox(
+                        width: homeMetrics.tileWidth,
+                        child: _tile(
+                          tiles[i].$1,
+                          tiles[i].$2,
+                          tiles[i].$3,
+                          tiles[i].$4,
+                          i,
+                          homeMetrics,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            )
+          else
+            GridView.count(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              crossAxisCount: 3,
+              mainAxisSpacing: 8,
+              crossAxisSpacing: 10,
+              mainAxisExtent: _compactScanHeight,
+              children: [
+                for (var i = 0; i < tiles.length; i++)
+                  _tile(tiles[i].$1, tiles[i].$2, tiles[i].$3, tiles[i].$4, i, null),
+              ],
+            ),
+          const SizedBox(height: 10),
           Row(children: [
             Expanded(
               child: Align(

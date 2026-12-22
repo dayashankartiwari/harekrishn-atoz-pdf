@@ -2,6 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>ScanFamGroup</key><string>group.com.harekrishn.atozpdf.inbox</string>
 		<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Save your documents to the Photos library when you choose to.</string>
 	<key>CFBundleLocalizations</key>

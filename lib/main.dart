@@ -15,6 +15,8 @@ String? lastStartStoppedAt;
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  debugPrint('[SPLASH] main_entry t=${DateTime.now().millisecondsSinceEpoch}');
+  debugPrint('[SPLASH] run_app t=${DateTime.now().millisecondsSinceEpoch}');
   runApp(StartupHost(onBootStep: (prev) => lastStartStoppedAt = prev));
 }
 

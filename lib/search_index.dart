@@ -24,8 +24,8 @@ class SearchIndex {
 
   /// Starts watching the store. Call once after [Store.init].
   static void start() {
-    if (!isNativeOcrAvailable()) {
-      debugPrint('SearchIndex: skipping automatic background OCR (native OCR resources unavailable)');
+    if (!isOcrBackendAvailable()) {
+      debugPrint('SearchIndex: skipping automatic background OCR (OCR backend unavailable)');
       return;
     }
     Store.revision.addListener(_schedule);
@@ -33,7 +33,7 @@ class SearchIndex {
   }
 
   static void _schedule() {
-    if (!isNativeOcrAvailable()) return;
+    if (!isOcrBackendAvailable()) return;
     _later?.cancel();
     _later = Timer(const Duration(seconds: 4), run);
   }
