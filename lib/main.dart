@@ -123,7 +123,7 @@ ThemeData buildAppTheme(Brightness b) {
         backgroundColor: tk.primary,
         foregroundColor: tk.onPrimary,
         minimumSize: const Size(48, 48),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
@@ -131,7 +131,7 @@ ThemeData buildAppTheme(Brightness b) {
         foregroundColor: tk.textPrimary,
         side: BorderSide(color: tk.divider),
         minimumSize: const Size(48, 48),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
       ),
     ),
     chipTheme: ChipThemeData(
@@ -142,7 +142,7 @@ ThemeData buildAppTheme(Brightness b) {
         color: tk.onPrimary,
         fontWeight: FontWeight.w600,
       ),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      shape: const StadiumBorder(),
       side: BorderSide(color: tk.glassBorder),
     ),
     segmentedButtonTheme: SegmentedButtonThemeData(
@@ -168,7 +168,7 @@ ThemeData buildAppTheme(Brightness b) {
       behavior: SnackBarBehavior.floating,
       backgroundColor: tk.raised,
       contentTextStyle: TextStyle(color: tk.textPrimary),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
     ),
   );
 }

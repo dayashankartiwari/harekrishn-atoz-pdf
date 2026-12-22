@@ -130,7 +130,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               children: [
                 Row(
                   children: [
-                    Icon(Icons.palette_outlined, color: tk.primary),
+                    _IconSquare(Icons.palette_outlined, tk.primary),
                     const SizedBox(width: AppSpace.s12),
                     Text(t('theme'), style: AppType.toolTitle(context)),
                   ],
@@ -207,7 +207,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _SectionLabel(t('language')),
           GlassSurface(
             child: ListTile(
-              leading: Icon(Icons.translate_rounded, color: tk.ocr),
+              leading: _IconSquare(Icons.translate_rounded, tk.ocr),
               title: Text(t('language'), style: AppType.toolTitle(context)),
               subtitle: Text(
                 langs[appLang.value] ?? 'English',
@@ -233,7 +233,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _SectionLabel(t('scannerLabel')),
           GlassSurface(
             child: ListTile(
-              leading: Icon(Icons.document_scanner_outlined, color: tk.ocr),
+              leading: _IconSquare(Icons.document_scanner_outlined, tk.ocr),
               title: Text(
                 t('ocrScriptTitle'),
                 style: AppType.toolTitle(context),
@@ -276,7 +276,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _SectionLabel(t('pdfDefaultsLabel')),
           GlassSurface(
             child: ListTile(
-              leading: Icon(Icons.picture_as_pdf_outlined, color: tk.primary),
+              leading: _IconSquare(Icons.picture_as_pdf_outlined, tk.primary),
               title: Text(
                 t('recommendedQuality'),
                 style: AppType.toolTitle(context),
@@ -321,7 +321,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _SectionLabel(t('privacy')),
           GlassSurface(
             child: ListTile(
-              leading: Icon(Icons.lock_outline_rounded, color: tk.protect),
+              leading: _IconSquare(Icons.lock_outline_rounded, tk.protect),
               title: Text(t('appLock'), style: AppType.toolTitle(context)),
               trailing: const AppLockSwitch(),
             ),
@@ -336,7 +336,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 children: [
                   if (widget.onOpenWriteHand != null)
                     ListTile(
-                      leading: Icon(Icons.gesture_rounded, color: tk.ocr),
+                      leading: _IconSquare(Icons.gesture_rounded, tk.ocr),
                       title: Text(
                         t('writeByHandTitle'),
                         style: AppType.toolTitle(context),
@@ -359,7 +359,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   if (widget.onOpenSolveMath != null)
                     ListTile(
-                      leading: Icon(Icons.calculate_outlined, color: tk.ocr),
+                      leading: _IconSquare(Icons.calculate_outlined, tk.ocr),
                       title: Text(t('math'), style: AppType.toolTitle(context)),
                       subtitle: Text(
                         t('toolSubMath'),
@@ -380,7 +380,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _SectionLabel(t('helpSection')),
           GlassSurface(
             child: ListTile(
-              leading: Icon(Icons.help_outline_rounded, color: tk.primary),
+              leading: _IconSquare(Icons.help_outline_rounded, tk.primary),
               title: Text(
                 t('showTipsAgain'),
                 style: AppType.toolTitle(context),
@@ -398,7 +398,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
           GlassSurface(
             child: ListTile(
-              leading: Icon(Icons.slideshow_rounded, color: tk.primary),
+              leading: _IconSquare(Icons.slideshow_rounded, tk.primary),
               title: Text(t('showTour'), style: AppType.toolTitle(context)),
               onTap: () => Navigator.push(
                 context,
@@ -419,7 +419,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               title: const Text(appBrandWorkingName),
               subtitle: Text(
-                'v1.2.23 · Offline PDF & Scanner',
+                'v1.2.25 · Offline PDF & Scanner',
                 style: AppType.metadata(context),
               ),
             ),
@@ -428,6 +428,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
     );
   }
+}
+
+/// Icon in a soft rounded tile, as on the tool tiles.
+class _IconSquare extends StatelessWidget {
+  const _IconSquare(this.icon, this.color);
+
+  final IconData icon;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.15),
+          borderRadius: BorderRadius.circular(13),
+          border: Border.all(color: color.withValues(alpha: 0.3)),
+        ),
+        child: Icon(icon, size: 22, color: color),
+      );
 }
 
 class _SectionLabel extends StatelessWidget {

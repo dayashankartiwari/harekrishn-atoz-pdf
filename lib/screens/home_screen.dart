@@ -6,6 +6,7 @@ import '../design/tokens.dart';
 import '../design/v2_header.dart';
 import '../l10n.dart';
 import '../store.dart';
+import '../tools/tool_icon.dart';
 import '../tools/tool_registry.dart';
 
 enum HomeLibraryTab { recent, favourites, folders }
@@ -93,7 +94,8 @@ class _HomeScreenState extends State<HomeScreen> {
         final twoByTwo = w < 360 || textScale >= 1.5;
 
         Widget buildShortcut(ToolSpec tool) => _V2ShortcutTile(
-          icon: tool.displayIcon,
+          toolId: tool.id,
+          index: shortcuts.indexOf(tool),
           label: switch (tool.id) {
             'import_files' => t('importAction'),
             'merge_pdfs' => t('mergeShort'),
@@ -527,12 +529,14 @@ class _HomeScreenState extends State<HomeScreen> {
 
 class _V2ShortcutTile extends StatefulWidget {
   const _V2ShortcutTile({
-    required this.icon,
+    required this.toolId,
+    required this.index,
     required this.label,
     required this.onTap,
   });
 
-  final IconData icon;
+  final String toolId;
+  final int index;
   final String label;
   final VoidCallback onTap;
 
@@ -548,17 +552,18 @@ class _V2ShortcutTileState extends State<_V2ShortcutTile> {
     final tk = AppTokens.of(context);
     final reduce = shouldReduceMotion(context);
     Widget card = Container(
-      constraints: const BoxConstraints(minHeight: 80),
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 14),
+      constraints: const BoxConstraints(minHeight: 100),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 12),
       decoration: BoxDecoration(
-        color: tk.raised,
-        borderRadius: BorderRadius.circular(16),
+        color: tk.panel,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: tk.glassBorder),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(widget.icon, size: 24, color: tk.primary),
+          ToolIcon(toolId: widget.toolId, size: 46),
           const SizedBox(height: 8),
           FittedBox(
             fit: BoxFit.scaleDown,
@@ -586,7 +591,7 @@ class _V2ShortcutTileState extends State<_V2ShortcutTile> {
       );
     }
 
-    return Semantics(
+    final tile = Semantics(
       button: true,
       label: widget.label,
       child: InkWell(
@@ -597,9 +602,21 @@ class _V2ShortcutTileState extends State<_V2ShortcutTile> {
         onHighlightChanged: (v) {
           if (_pressed != v && mounted) setState(() => _pressed = v);
         },
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(22),
         child: card,
       ),
+    );
+    if (reduce) return tile;
+    // Tiles rise and fade in one after the other.
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: Duration(milliseconds: 380 + 90 * widget.index),
+      curve: Curves.easeOutCubic,
+      builder: (_, v, child) => Opacity(
+        opacity: v,
+        child: Transform.translate(offset: Offset(0, 16 * (1 - v)), child: child),
+      ),
+      child: tile,
     );
   }
 }

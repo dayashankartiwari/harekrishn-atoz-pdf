@@ -100,7 +100,7 @@ class MultiPageReviewScreen extends StatefulWidget {
 class _MultiPageReviewScreenState extends State<MultiPageReviewScreen> {
   static const _canvas = Color(0xFF0A1330);
   static const _surface = Color(0xFF14204A);
-  static const _fg = Color(0xFFF5F1E6);
+  static const _fg = Color(0xFFF3F5FF);
   static const _fgMuted = Color(0xFFA6B1C4);
   static const _accent = Color(0xFF9DB2FF);
 
@@ -533,11 +533,11 @@ class _MultiPageReviewScreenState extends State<MultiPageReviewScreen> {
                   if (index == _pages.length) {
                     return InkWell(
                       onTap: _saving ? null : _addPages,
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(18),
                       child: Container(
                         decoration: BoxDecoration(
                           color: _surface.withValues(alpha: 0.7),
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: BorderRadius.circular(18),
                           border: Border.all(
                             color: Colors.white.withValues(alpha: 0.16),
                           ),
@@ -576,7 +576,7 @@ class _MultiPageReviewScreenState extends State<MultiPageReviewScreen> {
                         duration: const Duration(milliseconds: 160),
                         decoration: BoxDecoration(
                           color: _surface,
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: BorderRadius.circular(18),
                           border: Border.all(
                             color: isTarget
                                 ? _accent
@@ -685,14 +685,14 @@ class _MultiPageReviewScreenState extends State<MultiPageReviewScreen> {
                           feedback: Material(
                             color: Colors.transparent,
                             elevation: 8,
-                            borderRadius: BorderRadius.circular(14),
+                            borderRadius: BorderRadius.circular(18),
                             child: Transform.scale(
                               scale: 1.05,
                               child: SizedBox(
                                 width: 140,
                                 height: 186,
                                 child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(14),
+                                  borderRadius: BorderRadius.circular(18),
                                   child: Image.memory(
                                     page.shown,
                                     fit: BoxFit.cover,

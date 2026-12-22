@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../design/tokens.dart';
 import '../design/v2_header.dart';
 import '../l10n.dart';
+import '../tools/tool_icon.dart';
 import '../tools/tool_registry.dart';
 import '../design/glass_surface.dart' show showGlassSheet;
 
@@ -101,10 +102,18 @@ class _ToolsScreenState extends State<ToolsScreen> {
           const SizedBox(height: AppSpace.s16),
         ],
         for (var sIdx = 0; sIdx < sections.length; sIdx++) ...[
-          Text(
-            _sectionLabel(sections[sIdx]),
-            style: AppType.section(context),
-          ),
+          Row(children: [
+            Container(
+              width: 5,
+              height: 18,
+              decoration: BoxDecoration(
+                color: groupTint(sections[sIdx], Theme.of(context).brightness == Brightness.dark, tk.primary),
+                borderRadius: BorderRadius.circular(3),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Text(_sectionLabel(sections[sIdx]), style: AppType.section(context)),
+          ]),
           const SizedBox(height: AppSpace.s12),
           _V2ToolGrid(
             tools: _toolsFor(sections[sIdx]),
@@ -218,17 +227,18 @@ class _V2ToolTileState extends State<_V2ToolTile> {
     final label = t(widget.tool.titleKey);
 
     Widget tile = Container(
-      constraints: const BoxConstraints(minHeight: 88),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 14),
+      constraints: const BoxConstraints(minHeight: 104),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
       decoration: BoxDecoration(
-        color: tk.raised,
-        borderRadius: BorderRadius.circular(16),
+        color: tk.panel,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: tk.glassBorder),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(widget.tool.displayIcon, size: 24, color: tk.primary),
+          ToolIcon(toolId: widget.tool.id, size: 46),
           const SizedBox(height: 8),
           Text(
             label,
@@ -254,7 +264,7 @@ class _V2ToolTileState extends State<_V2ToolTile> {
       );
     }
 
-    return Semantics(
+    final btn = Semantics(
       button: true,
       label: label,
       child: InkWell(
@@ -263,9 +273,20 @@ class _V2ToolTileState extends State<_V2ToolTile> {
         onHighlightChanged: (v) {
           if (_pressed != v && mounted) setState(() => _pressed = v);
         },
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(22),
         child: tile,
       ),
+    );
+    if (reduce) return btn;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 420),
+      curve: Curves.easeOutCubic,
+      builder: (_, v, child) => Opacity(
+        opacity: v,
+        child: Transform.translate(offset: Offset(0, 14 * (1 - v)), child: child),
+      ),
+      child: btn,
     );
   }
 }

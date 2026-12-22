@@ -634,7 +634,7 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
                               .replaceAll('{total}', '$_prepTotal'),
                           textAlign: TextAlign.center,
                           style: const TextStyle(
-                            color: Color(0xFFF5F1E6),
+                            color: Color(0xFFF3F5FF),
                             fontSize: 16,
                             fontWeight: FontWeight.w500,
                           ),
@@ -668,7 +668,7 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
                       Text(
                         _errorMsg ?? t('couldNotFinish'),
                         textAlign: TextAlign.center,
-                        style: const TextStyle(color: Color(0xFFF5F1E6), fontSize: 15),
+                        style: const TextStyle(color: Color(0xFFF3F5FF), fontSize: 15),
                       ),
                       const SizedBox(height: 20),
                       Row(

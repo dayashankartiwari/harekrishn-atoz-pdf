@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -47,7 +49,9 @@ class WelcomeTour extends StatefulWidget {
   State<WelcomeTour> createState() => _WelcomeTourState();
 }
 
-class _WelcomeTourState extends State<WelcomeTour> {
+class _WelcomeTourState extends State<WelcomeTour> with SingleTickerProviderStateMixin {
+  late final AnimationController _bg =
+      AnimationController(vsync: this, duration: const Duration(seconds: 9))..repeat();
   final _pages = PageController();
   int _index = 0;
   static const _count = 5;
@@ -55,6 +59,7 @@ class _WelcomeTourState extends State<WelcomeTour> {
   @override
   void dispose() {
     _pages.dispose();
+    _bg.dispose();
     super.dispose();
   }
 
@@ -104,7 +109,9 @@ class _WelcomeTourState extends State<WelcomeTour> {
     final tk = AppTokens.of(context);
     return Scaffold(
       backgroundColor: tk.canvas,
-      body: SafeArea(
+      body: Stack(children: [
+        Positioned.fill(child: _Blobs(ctl: _bg)),
+        SafeArea(
         child: Column(
           children: [
             Align(
@@ -132,8 +139,8 @@ class _WelcomeTourState extends State<WelcomeTour> {
                 onPageChanged: (i) => setState(() => _index = i),
                 itemBuilder: (_, i) => Center(
                   child: i == 0
-                      ? const BrandMark(size: 260, framed: true)
-                      : _FeatureGrid(ids: groups[i]),
+                      ? _Hero(ctl: _bg)
+                      : _FeatureGrid(ids: groups[i], active: i == _index, scan: i == 1),
                 ),
               ),
             ),
@@ -204,64 +211,208 @@ class _WelcomeTourState extends State<WelcomeTour> {
           ],
         ),
       ),
+      ]),
     );
   }
 }
 
-/// Six tools of one group as soft rounded tiles, each with its own icon and name.
-class _FeatureGrid extends StatelessWidget {
-  const _FeatureGrid({required this.ids});
+/// Two soft colour clouds that drift behind the pages.
+class _Blobs extends StatelessWidget {
+  const _Blobs({required this.ctl});
 
-  final List<String> ids;
+  final Animation<double> ctl;
 
   @override
   Widget build(BuildContext context) {
     final tk = AppTokens.of(context);
-    final tints = [tk.primary, tk.edit, tk.protect, tk.ocr];
+    return IgnorePointer(
+      child: AnimatedBuilder(
+        animation: ctl,
+        builder: (_, __) {
+          final a = ctl.value * 2 * math.pi;
+          Widget blob(Color c, Alignment al, double size) => Align(
+                alignment: al,
+                child: Container(
+                  width: size,
+                  height: size,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: RadialGradient(colors: [c.withValues(alpha: 0.30), c.withValues(alpha: 0)]),
+                  ),
+                ),
+              );
+          return Stack(children: [
+            blob(tk.primary, Alignment(-0.9 + 0.25 * math.sin(a), -0.8 + 0.2 * math.cos(a)), 380),
+            blob(tk.protect, Alignment(0.95 - 0.25 * math.cos(a), 0.55 + 0.25 * math.sin(a)), 420),
+          ]);
+        },
+      ),
+    );
+  }
+}
+
+/// The logo with a pulsing ring and three tool icons floating around it.
+class _Hero extends StatelessWidget {
+  const _Hero({required this.ctl});
+
+  final Animation<double> ctl;
+
+  @override
+  Widget build(BuildContext context) {
+    final tk = AppTokens.of(context);
+    const floats = [
+      (Icons.document_scanner_outlined, -1.0, -0.8, 0.0),
+      (Icons.picture_as_pdf_outlined, 1.0, -0.2, 2.1),
+      (Icons.lock_outline_rounded, -0.85, 0.85, 4.2),
+    ];
+    return SizedBox(
+      width: 300,
+      height: 300,
+      child: AnimatedBuilder(
+        animation: ctl,
+        builder: (_, __) {
+          final a = ctl.value * 2 * math.pi;
+          final pulse = 0.5 + 0.5 * math.sin(a * 2);
+          return Stack(alignment: Alignment.center, children: [
+            Container(
+              width: 250 + 24 * pulse,
+              height: 250 + 24 * pulse,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: tk.primary.withValues(alpha: 0.35 - 0.25 * pulse), width: 2),
+              ),
+            ),
+            const BrandMark(size: 220, framed: true),
+            for (final (icon, x, y, ph) in floats)
+              Align(
+                alignment: Alignment(x * 0.92, y * 0.92 + 0.07 * math.sin(a * 3 + ph)),
+                child: Container(
+                  width: 54,
+                  height: 54,
+                  decoration: BoxDecoration(
+                    color: tk.panel,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: tk.glassBorder),
+                  ),
+                  child: Icon(icon, color: tk.primary, size: 26),
+                ),
+              ),
+          ]);
+        },
+      ),
+    );
+  }
+}
+
+/// Six tools of one group as soft rounded tiles. They pop in one by one each time the page opens,
+/// and on the scan page a light bar sweeps over them.
+class _FeatureGrid extends StatefulWidget {
+  const _FeatureGrid({required this.ids, required this.active, required this.scan});
+
+  final List<String> ids;
+  final bool active;
+  final bool scan;
+
+  @override
+  State<_FeatureGrid> createState() => _FeatureGridState();
+}
+
+class _FeatureGridState extends State<_FeatureGrid> with TickerProviderStateMixin {
+  late final AnimationController _in =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 1100));
+  late final AnimationController _sweep =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 1800));
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.active) _play();
+  }
+
+  @override
+  void didUpdateWidget(_FeatureGrid old) {
+    super.didUpdateWidget(old);
+    if (widget.active && !old.active) _play();
+    if (!widget.active) _sweep.stop();
+  }
+
+  void _play() {
+    _in.forward(from: 0);
+    if (widget.scan) _sweep.repeat();
+  }
+
+  @override
+  void dispose() {
+    _in.dispose();
+    _sweep.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tk = AppTokens.of(context);
+    final ids = widget.ids;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 24),
-      child: GridView.count(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        crossAxisCount: 3,
-        mainAxisSpacing: 14,
-        crossAxisSpacing: 14,
-        childAspectRatio: 0.86,
-        children: [
-          for (var n = 0; n < ids.length; n++)
-            () {
-              final spec = findToolById(ids[n])!;
-              final tint = tints[n % tints.length];
-              return Column(
-                children: [
-                  Container(
-                    width: 72,
-                    height: 72,
-                    decoration: BoxDecoration(
-                      color: tint.withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(24),
-                      border: Border.all(color: tint.withValues(alpha: 0.35)),
-                    ),
-                    child: Icon(ToolIcon.iconById[spec.id] ?? spec.icon, size: 34, color: tint),
-                  ),
+      child: Stack(children: [
+        GridView.count(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          crossAxisCount: 3,
+          mainAxisSpacing: 14,
+          crossAxisSpacing: 14,
+          childAspectRatio: 0.86,
+          children: [
+            for (var n = 0; n < ids.length; n++)
+              AnimatedBuilder(
+                animation: _in,
+                builder: (_, child) {
+                  final v = Curves.easeOutBack.transform(
+                    Interval(n * 0.1, n * 0.1 + 0.5, curve: Curves.linear).transform(_in.value),
+                  );
+                  return Opacity(
+                    opacity: v.clamp(0.0, 1.0),
+                    child: Transform.scale(scale: 0.5 + 0.5 * v, child: child),
+                  );
+                },
+                child: Column(children: [
+                  ToolIcon(toolId: ids[n], size: 72),
                   const SizedBox(height: 8),
                   Text(
-                    t(spec.titleKey),
+                    t(findToolById(ids[n])!.titleKey),
                     textAlign: TextAlign.center,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: tk.textPrimary,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      height: 1.2,
+                    style: TextStyle(color: tk.textPrimary, fontSize: 12.5, fontWeight: FontWeight.w600, height: 1.2),
+                  ),
+                ]),
+              ),
+          ],
+        ),
+        if (widget.scan)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: AnimatedBuilder(
+                animation: _sweep,
+                builder: (_, __) => Align(
+                  alignment: Alignment(0, -1 + 2 * _sweep.value),
+                  child: Container(
+                    height: 3,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(2),
+                      gradient: LinearGradient(colors: [
+                        tk.primary.withValues(alpha: 0),
+                        tk.primary,
+                        tk.primary.withValues(alpha: 0),
+                      ]),
+                      boxShadow: [BoxShadow(color: tk.primary.withValues(alpha: 0.6), blurRadius: 12)],
                     ),
                   ),
-                ],
-              );
-            }(),
-        ],
-      ),
+                ),
+              ),
+            ),
+          ),
+      ]),
     );
   }
 }

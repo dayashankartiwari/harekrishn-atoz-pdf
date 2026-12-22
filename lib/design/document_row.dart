@@ -163,11 +163,11 @@ class _DocThumb extends StatelessWidget {
       alignment: Alignment.center,
       children: [
         ClipRRect(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(14),
           child: Container(
             width: 46,
             height: 60,
-            color: tk.raised,
+            color: tk.primary.withValues(alpha: 0.10),
             child: doc.locked
                 ? Icon(Icons.lock_outline_rounded, color: tk.protect, size: 22)
                 : (doc.thumb.existsSync()
