@@ -1,11 +1,12 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
-import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'ink_page.dart';
 import 'math_solve.dart';
-import 'ocr.dart' show isNativeOcrAvailable;
+import 'ocr.dart' show OcrScript, recognizePages;
 import 'l10n.dart';
 import 'design/add_sheet.dart' show galleryName;
 import 'design/n_widgets.dart';
@@ -63,22 +64,21 @@ class _MathPageState extends State<MathPage> {
   }
 
   Future<void> _readPath(String path) async {
-    if (!isNativeOcrAvailable()) {
+    try {
+      final bytes = await File(path).readAsBytes();
+      final pages = await recognizePages([bytes], OcrScript.latin, caller: 'math_page');
+      final joined = pages
+          .expand((p) => p.lines.map((l) => l.$1))
+          .join(' ')
+          .replaceAll('\n', ' ')
+          .trim();
+      if (mounted) setState(() => _text.text = joined);
+    } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('On-device OCR model resources are not bundled in this iOS SwiftPM build.'),
-          ),
+          SnackBar(content: Text('Could not read text: $e')),
         );
       }
-      return;
-    }
-    final r = TextRecognizer();
-    try {
-      final res = await r.processImage(InputImage.fromFilePath(path));
-      setState(() => _text.text = res.text.replaceAll('\n', ' ').trim());
-    } finally {
-      await r.close();
     }
   }
 

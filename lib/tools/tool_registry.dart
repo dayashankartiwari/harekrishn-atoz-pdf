@@ -72,20 +72,27 @@ class ToolSpec {
       };
 }
 
-const quickToolsPrefsKey = 'quick_tools_ids_v6';
+const maxHomeShortcuts = 8;
+const quickToolsPrefsKey = 'quick_tools_ids_v7';
 const _legacyQuickToolsKeys = [
+  'quick_tools_ids_v6',
   'quick_tools_ids_v5',
   'quick_tools_ids_v4_1',
   'quick_tools_ids_v4',
   'quick_tools_ids',
 ];
 
-/// Milestone 2 My Files 4-slot shortcuts: Import | Merge | Compress | Edit PDF.
+/// Default 8-slot Home 4×2 shortcuts:
+/// Camera | Photos/Gallery | Files | Sign | Merge | Text | Split | Compress.
 const defaultQuickToolIds = <String>[
+  'scan_doc',
+  'import_photos',
   'import_files',
+  'sign_pdf',
   'merge_pdfs',
+  'add_text',
+  'split_pdf',
   'compress_pdf',
-  'edit_pdf',
 ];
 
 String _canonicalToolId(String id) => switch (id) {
@@ -97,7 +104,9 @@ String _canonicalToolId(String id) => switch (id) {
       _ => id,
     };
 
-/// Loads the 4 customizable My Files shortcut IDs, migrating legacy lists without duplicates.
+/// Loads the customizable Home shortcut IDs (up to [maxHomeShortcuts]),
+/// migrating legacy 4- or 6-slot lists safely without duplicates and filling
+/// remaining slots with unused defaults.
 Future<List<String>> loadQuickToolIds() async {
   final prefs = await SharedPreferences.getInstance();
   List<String>? raw = prefs.getStringList(quickToolsPrefsKey);
@@ -106,7 +115,6 @@ Future<List<String>> loadQuickToolIds() async {
     for (final legacyKey in _legacyQuickToolsKeys) {
       final legacy = prefs.getStringList(legacyKey);
       if (legacy != null && legacy.isNotEmpty) {
-        // Migrate old saved custom preferences cleanly into 4 slots
         raw = legacy;
         break;
       }
@@ -122,11 +130,11 @@ Future<List<String>> loadQuickToolIds() async {
     if (validIds.contains(id) && !deduped.contains(id)) {
       deduped.add(id);
     }
-    if (deduped.length == 4) break;
+    if (deduped.length == maxHomeShortcuts) break;
   }
 
   for (final fallback in defaultQuickToolIds) {
-    if (deduped.length >= 4) break;
+    if (deduped.length >= maxHomeShortcuts) break;
     if (!deduped.contains(fallback)) deduped.add(fallback);
   }
   return deduped;
@@ -139,7 +147,7 @@ Future<void> saveQuickToolIds(List<String> ids) async {
   for (final item in ids) {
     final id = _canonicalToolId(item);
     if (validIds.contains(id) && !clean.contains(id)) clean.add(id);
-    if (clean.length == 4) break;
+    if (clean.length == maxHomeShortcuts) break;
   }
   await prefs.setStringList(quickToolsPrefsKey, clean);
 }

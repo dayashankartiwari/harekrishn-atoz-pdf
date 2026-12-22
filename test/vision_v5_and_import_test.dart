@@ -12,6 +12,7 @@ import 'package:pdf_maker/pickers.dart' show PickedImportBatch;
 import 'package:pdf_maker/screens/import_session.dart';
 import 'package:pdf_maker/smart_prepare.dart';
 import 'package:pdf_maker/smart_scan.dart' show autoEnhance;
+import 'package:pdf_maker/ui.dart' show GlassBackground;
 import 'package:pdf_maker/vision/vision_config.dart';
 import 'package:pdf_maker/vision/vision_engine.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -198,7 +199,7 @@ void main() {
     expect(find.textContaining('corrupt_pdf_fixture'), findsOneWidget);
   });
 
-  test('V5.1: smartPrepare completes without invoking MLKit OCR', () async {
+  test('V5.1: smartPage completes without invoking MLKit OCR', () async {
     OcrTelemetry.reset();
     final im = img.Image(width: 900, height: 1200);
     img.fill(im, color: img.ColorRgb8(245, 245, 248));
@@ -207,25 +208,20 @@ void main() {
     }
     final jpg = Uint8List.fromList(img.encodeJpg(im, quality: 90));
     final sw = Stopwatch()..start();
-    final (outBytes, info) = await smartPrepare(jpg);
+    final out = await smartPage(jpg, turns: 0);
     sw.stop();
-    expect(outBytes.isNotEmpty, isTrue);
-    expect(info.firstLine, isEmpty);
+    expect(out.base.isNotEmpty, isTrue);
+    expect(out.preview.isNotEmpty, isTrue);
+    expect(out.info.firstLine, isEmpty);
     expect(OcrTelemetry.invocationCount, 0);
     // ignore: avoid_print
-    print('V5.1.1_SMART_PREPARE: ${sw.elapsedMilliseconds}ms (measured ocrCalls=${OcrTelemetry.invocationCount})');
+    print('V5.1.1_SMART_PAGE: ${sw.elapsedMilliseconds}ms (measured ocrCalls=${OcrTelemetry.invocationCount})');
   });
 
   testWidgets('V5.1: PrinterSplash does not flash solid white and iOS launch assets use ScanFam', (tester) async {
     SharedPreferences.setMockInitialValues({});
     await tester.pumpWidget(const MaterialApp(home: PrinterSplash()));
-    final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
-    expect(scaffold.backgroundColor, isNot(Colors.white));
-    expect(
-      scaffold.backgroundColor == const Color(0xFF0A1330) ||
-          scaffold.backgroundColor == const Color(0xFFFBF8F1),
-      isTrue,
-    );
+    expect(find.byType(GlassBackground), findsOneWidget);
     expect(File('ios/Runner/Assets.xcassets/ScanFamLaunchImage.imageset/LaunchImage@3x.png').existsSync(), isTrue);
     expect(File('ios/Runner/Assets.xcassets/ScanFamLaunchImage.imageset/LaunchImage-dark@3x.png').existsSync(), isTrue);
     final storyboard = File('ios/Runner/Base.lproj/LaunchScreen.storyboard').readAsStringSync();

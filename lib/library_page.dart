@@ -74,6 +74,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _checkInbox();
     Store.revision.addListener(_onStoreChanged);
     _refresh();
     SharedPreferences.getInstance().then((prefs) {
@@ -111,12 +112,58 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     }
   }
 
+  bool _readingShares = false;
+  static const _shareChannel = MethodChannel('com.scanfam.inbox');
+
+  void _checkInbox() {
+    if (!Platform.isIOS) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted || _readingShares || ModalRoute.of(context)?.isCurrent != true) return;
+      _readingShares = true;
+      try {
+        final root = await _shareChannel.invokeMethod<String>('root');
+        if (root == null) return;
+        final queue = Directory('$root/ImportQueue');
+        if (!await queue.exists()) return;
+        final batches = await queue.list(followLinks: false).where((e) =>
+          e is Directory && RegExp(r'^[A-Fa-f0-9-]{36}$').hasMatch(e.uri.pathSegments.where((s) => s.isNotEmpty).last)
+        ).toList();
+        for (final batch in batches.whereType<Directory>()) {
+          final paths = await batch.list(followLinks: false).where((f) => f is File &&
+            RegExp(r'^\d{3}\.(jpg|png|pdf|docx)$').hasMatch(f.uri.pathSegments.last)).map((f) => f.path).toList();
+          paths.sort();
+          if (paths.isEmpty || paths.length > 20) continue;
+          if (!mounted || ModalRoute.of(context)?.isCurrent != true ||
+              WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) break;
+          await _openImportSession(
+            skipCrop: paths.any((p) => p.endsWith('.pdf') || p.endsWith('.docx')),
+            loadBatchWithContext: (ctx) async {
+              final result = await importSharedPaths(ctx, paths);
+              if (result.paths.isNotEmpty) {
+                try { await batch.delete(recursive: true); } on FileSystemException { /* keep for retry */ }
+              }
+              return result;
+            },
+          );
+        }
+      } on MissingPluginException {
+        debugPrint('Share channel not registered');
+      } on Exception {
+        if (mounted) _msg('Could not read shared files. Please retry.');
+      } finally {
+        _readingShares = false;
+      }
+    });
+    WidgetsBinding.instance.scheduleFrame();
+  }
+
   void _onStoreChanged() {
     if (mounted) _refresh();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _checkInbox();
     if (state == AppLifecycleState.paused) {
       _lastBackAt = null;
     }
@@ -1185,7 +1232,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       if (updated.length <= 1) return;
       updated.remove(tool.id);
     } else {
-      if (updated.length >= 7) updated.removeLast();
+      if (updated.length >= maxHomeShortcuts) updated.removeLast();
       updated.insert(0, tool.id);
     }
     setState(() => _quickToolIds = updated);
@@ -1215,8 +1262,8 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
         builder: (ctx, setSheet) => SafeArea(
           child: DraggableScrollableSheet(
             expand: false,
-            initialChildSize: 0.7,
-            maxChildSize: 0.9,
+            initialChildSize: 0.8,
+            maxChildSize: 0.92,
             builder: (_, sc) => Padding(
               padding: const EdgeInsets.symmetric(horizontal: AppSpace.s16),
               child: Column(
@@ -1225,7 +1272,14 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(t('myFilesShortcuts'), style: AppType.section(ctx)),
+                      Expanded(
+                        child: Text(
+                          '${t('homeShortcuts')} (${working.length}/$maxHomeShortcuts)',
+                          style: AppType.section(ctx),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
                       TextButton(
                         onPressed: () async {
                           final defaults = await resetQuickToolIds();
@@ -1239,54 +1293,81 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
                       ),
                     ],
                   ),
-                  Text(t('myFilesShortcutsSub'), style: AppType.metadata(ctx)),
+                  Text(t('homeShortcutsSub'), style: AppType.metadata(ctx)),
                   const SizedBox(height: AppSpace.s8),
                   Expanded(
-                    child: ListView.builder(
+                    child: ListView(
                       controller: sc,
-                      itemCount: allTools.length,
-                      itemBuilder: (_, i) {
-                        final tool = allTools[i];
-                        final checked = working.contains(tool.id);
-                        return CheckboxListTile(
-                          value: checked,
-                          title: Text(t(tool.titleKey)),
-                          subtitle: Text(
-                            t(tool.subtitleKey),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          secondary: SfIcon(
-                            tool.iconName,
-                            color: tool.resolveColor(AppTokens.of(ctx)),
-                          ),
-                          onChanged: (v) {
+                      children: [
+                        ReorderableListView.builder(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          buildDefaultDragHandles: false,
+                          itemCount: working.length,
+                          onReorderItem: (oldIndex, newIndex) {
                             setSheet(() {
-                              if (v == true) {
-                                if (working.length >= 4) working.removeLast();
-                                working.add(tool.id);
-                              } else if (working.length > 1) {
-                                working.remove(tool.id);
-                              }
+                              final item = working.removeAt(oldIndex);
+                              working.insert(newIndex, item);
                             });
                           },
-                        );
-                      },
+                          itemBuilder: (_, i) {
+                            final tool = findToolById(working[i]);
+                            if (tool == null) {
+                              return SizedBox.shrink(key: ValueKey('missing_$i'));
+                            }
+                            return ListTile(
+                              key: ValueKey('sel_${tool.id}'),
+                              leading: ReorderableDragStartListener(
+                                index: i,
+                                child: const Icon(Icons.drag_handle_rounded),
+                              ),
+                              title: Text(t(tool.titleKey)),
+                              trailing: IconButton(
+                                icon: const Icon(Icons.remove_circle_outline_rounded),
+                                onPressed: working.length > 1
+                                    ? () => setSheet(() => working.removeAt(i))
+                                    : null,
+                              ),
+                            );
+                          },
+                        ),
+                        const Divider(),
+                        for (final tool in allTools)
+                          CheckboxListTile(
+                            value: working.contains(tool.id),
+                            title: Text(t(tool.titleKey)),
+                            subtitle: Text(
+                              t(tool.subtitleKey),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            secondary: SfIcon(
+                              tool.iconName,
+                              color: tool.resolveColor(AppTokens.of(ctx)),
+                            ),
+                            onChanged: (v) {
+                              setSheet(() {
+                                if (v == true) {
+                                  if (!working.contains(tool.id)) {
+                                    if (working.length >= maxHomeShortcuts) {
+                                      working.removeLast();
+                                    }
+                                    working.add(tool.id);
+                                  }
+                                } else if (working.length > 1) {
+                                  working.remove(tool.id);
+                                }
+                              });
+                            },
+                          ),
+                      ],
                     ),
                   ),
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: AppSpace.s12),
                     child: FilledButton(
                       onPressed: () async {
-                        while (working.length < 4) {
-                          for (final id in defaultQuickToolIds) {
-                            if (!working.contains(id)) {
-                              working.add(id);
-                              break;
-                            }
-                          }
-                        }
-                        setState(() => _quickToolIds = working);
+                        setState(() => _quickToolIds = List.of(working));
                         await saveQuickToolIds(working);
                         if (ctx.mounted) Navigator.pop(ctx);
                       },

@@ -3,10 +3,12 @@
 	archiveVersion = 1;
 	classes = {
 	};
-	objectVersion = 54;
+	objectVersion = 60;
 	objects = {
 
 /* Begin PBXBuildFile section */
+		5CAFA0000000000000000004 = {isa = PBXBuildFile; fileRef = 5CAFA0000000000000000001; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		5CAFA0000000000000000003 = {isa = PBXBuildFile; fileRef = 5CAFA0000000000000000002; };
 		1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */ = {isa = PBXBuildFile; fileRef = 1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */; };
 		331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 331C807B294A618700263BE5 /* RunnerTests.swift */; };
 		3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */ = {isa = PBXBuildFile; fileRef = 3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */; };
@@ -29,6 +31,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
+		5CAFA0000000000000000005 = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (5CAFA0000000000000000004, ); name = "Embed App Extensions"; runOnlyForDeploymentPostprocessing = 0; };
 		9705A1C41CF9048500538489 /* Embed Frameworks */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
@@ -42,6 +45,9 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		5CAFA0000000000000000009 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Flutter/Generated.xcconfig; sourceTree = SOURCE_ROOT; };
+		5CAFA0000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanFamShare/ShareController.swift; sourceTree = SOURCE_ROOT; };
+		5CAFA0000000000000000001 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; path = ScanFamShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GeneratedPluginRegistrant.h; sourceTree = "<group>"; };
 		1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = GeneratedPluginRegistrant.m; sourceTree = "<group>"; };
 		331C807B294A618700263BE5 /* RunnerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunnerTests.swift; sourceTree = "<group>"; };
@@ -107,6 +113,7 @@
 			isa = PBXGroup;
 			children = (
 				97C146EE1CF9000F007C117D /* Runner.app */,
+				5CAFA0000000000000000001,
 				331C8081294A63A400263BE5 /* RunnerTests.xctest */,
 			);
 			name = Products;
@@ -131,6 +138,7 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		5CAFA0000000000000000000 = {isa = PBXNativeTarget; buildConfigurationList = 5CAFA0000000000000000008; buildPhases = (5CAFA0000000000000000007, ); buildRules = (); dependencies = (); name = ScanFamShare; productName = ScanFamShare; productReference = 5CAFA0000000000000000001; productType = "com.apple.product-type.app-extension"; };
 		331C8080294A63A400263BE5 /* RunnerTests */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 331C8087294A63A400263BE5 /* Build configuration list for PBXNativeTarget "RunnerTests" */;
@@ -152,6 +160,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 97C147051CF9000F007C117D /* Build configuration list for PBXNativeTarget "Runner" */;
 			buildPhases = (
+				5CAFA0000000000000000005,
 				9740EEB61CF901F6004384FC /* Run Script */,
 				97C146EA1CF9000F007C117D /* Sources */,
 				97C146EB1CF9000F007C117D /* Frameworks */,
@@ -162,6 +171,7 @@
 			buildRules = (
 			);
 			dependencies = (
+				5CAFA0000000000000000006,
 			);
 			name = Runner;
 			packageProductDependencies = (
@@ -207,6 +217,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
+				5CAFA0000000000000000000,
 				97C146ED1CF9000F007C117D /* Runner */,
 				331C8080294A63A400263BE5 /* RunnerTests */,
 			);
@@ -269,6 +280,7 @@
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		5CAFA0000000000000000007 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (5CAFA0000000000000000003, ); runOnlyForDeploymentPostprocessing = 0; };
 		331C807D294A63A400263BE5 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -290,6 +302,7 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		5CAFA0000000000000000006 = {isa = PBXTargetDependency; target = 5CAFA0000000000000000000; };
 		331C8086294A63A400263BE5 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = 97C146ED1CF9000F007C117D /* Runner */;
@@ -317,6 +330,9 @@
 /* End PBXVariantGroup section */
 
 /* Begin XCBuildConfiguration section */
+		5CAFA000000000000000000C = {isa = XCBuildConfiguration; baseConfigurationReference = 5CAFA0000000000000000009; buildSettings = { APPLICATION_EXTENSION_API_ONLY = YES; CODE_SIGN_STYLE = Automatic; CODE_SIGN_ENTITLEMENTS = ScanFamShare/Share.entitlements; INFOPLIST_FILE = ScanFamShare/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 15.5; PRODUCT_BUNDLE_IDENTIFIER = com.harekrishn.atozpdf.Share; PRODUCT_NAME = ScanFamShare; SKIP_INSTALL = YES; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", ); }; name = Release; };
+		5CAFA000000000000000000B = {isa = XCBuildConfiguration; baseConfigurationReference = 5CAFA0000000000000000009; buildSettings = { APPLICATION_EXTENSION_API_ONLY = YES; CODE_SIGN_STYLE = Automatic; CODE_SIGN_ENTITLEMENTS = ScanFamShare/Share.entitlements; INFOPLIST_FILE = ScanFamShare/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 15.5; PRODUCT_BUNDLE_IDENTIFIER = com.harekrishn.atozpdf.Share; PRODUCT_NAME = ScanFamShare; SKIP_INSTALL = YES; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", ); }; name = Debug; };
+		5CAFA000000000000000000A = {isa = XCBuildConfiguration; baseConfigurationReference = 5CAFA0000000000000000009; buildSettings = { APPLICATION_EXTENSION_API_ONLY = YES; CODE_SIGN_STYLE = Automatic; CODE_SIGN_ENTITLEMENTS = ScanFamShare/Share.entitlements; INFOPLIST_FILE = ScanFamShare/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 15.5; PRODUCT_BUNDLE_IDENTIFIER = com.harekrishn.atozpdf.Share; PRODUCT_NAME = ScanFamShare; SKIP_INSTALL = YES; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", ); }; name = Profile; };
 		249021D3217E4FDB00AE95B9 /* Profile */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -379,6 +395,7 @@
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				ENABLE_BITCODE = NO;
 				INFOPLIST_FILE = Runner/Info.plist;
+				CODE_SIGN_ENTITLEMENTS = Runner/ScanFamInbox.entitlements;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -560,6 +577,7 @@
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				ENABLE_BITCODE = NO;
 				INFOPLIST_FILE = Runner/Info.plist;
+				CODE_SIGN_ENTITLEMENTS = Runner/ScanFamInbox.entitlements;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -582,6 +600,7 @@
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				ENABLE_BITCODE = NO;
 				INFOPLIST_FILE = Runner/Info.plist;
+				CODE_SIGN_ENTITLEMENTS = Runner/ScanFamInbox.entitlements;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -597,6 +616,7 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		5CAFA0000000000000000008 = {isa = XCConfigurationList; buildConfigurations = (5CAFA000000000000000000A, 5CAFA000000000000000000B, 5CAFA000000000000000000C, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		331C8087294A63A400263BE5 /* Build configuration list for PBXNativeTarget "RunnerTests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
