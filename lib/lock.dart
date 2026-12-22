@@ -85,7 +85,7 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
               const Icon(
                 Icons.lock_outline_rounded,
                 size: 28,
-                color: Color(0xFFE6C887),
+                color: Color(0xFF9DB2FF),
               ),
               const SizedBox(height: 12),
               if (_error != null)

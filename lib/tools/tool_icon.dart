@@ -57,6 +57,10 @@ class ToolIcon extends StatelessWidget {
     'solve_math': Icons.calculate_outlined,
     // Save as
     'pdf_to_images': Icons.image_outlined,
+    'image_to_docx': Icons.feed_outlined,
+    'pdf_to_docx': Icons.file_present_outlined,
+    'docx_to_pdf': Icons.picture_as_pdf_outlined,
+    'docx_to_images': Icons.collections_outlined,
     'export_jpg': Icons.image_outlined,
     'export_png': Icons.image_outlined,
     'save_text': Icons.text_snippet_outlined,

@@ -1984,7 +1984,7 @@ class _EditPageState extends State<EditPage> {
   }
 
   static const _surface = Color(0xFF14204A);
-  static const _accent = Color(0xFFE6C887);
+  static const _accent = Color(0xFF9DB2FF);
   static const _fg = Color(0xFFF5F1E6);
   static const _fgMuted = Color(0xFFB6C0CE);
 
@@ -2833,7 +2833,7 @@ class _EditPageState extends State<EditPage> {
                   FilledButton(
                     onPressed: () => setState(() => _showAdjust = false),
                     style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFFE6C887),
+                      backgroundColor: const Color(0xFF9DB2FF),
                       foregroundColor: const Color(0xFF0A1330),
                       minimumSize: const Size(76, 36),
                       padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -2858,7 +2858,7 @@ class _EditPageState extends State<EditPage> {
                     final thumb = f == PageFilter.original
                         ? p.prev
                         : _filterThumbs['${pageKey}_${f.name}'];
-                    const ringBlue = Color(0xFFE6C887);
+                    const ringBlue = Color(0xFF9DB2FF);
                     return Semantics(
                       selected: selected,
                       button: true,

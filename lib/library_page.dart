@@ -39,6 +39,7 @@ import 'tools/tool_guide.dart';
 import 'tools/tool_registry.dart';
 import 'translate_page.dart';
 import 'viewer_page.dart';
+import 'convert/convert_tools.dart';
 import 'design/glass_surface.dart' show showGlassSheet;
 import 'design/platform_icons.dart';
 
@@ -1076,6 +1077,15 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
           MaterialPageRoute(builder: (_) => ViewerPage(doc: d)),
         );
         if (mounted) _refresh();
+      case 'image_to_docx':
+        await convertImageToDocx(context, _pickAppDocument);
+      case 'pdf_to_docx':
+        await convertPdfToDocx(context, _pickPdfSource);
+      case 'docx_to_pdf':
+        await convertDocxToPdf(context, folder: _folder);
+        if (mounted) _refresh();
+      case 'docx_to_images':
+        await convertDocxToImages(context);
       case 'pdf_to_images':
         final d = await _pickDocument();
         if (d == null || !mounted) return;

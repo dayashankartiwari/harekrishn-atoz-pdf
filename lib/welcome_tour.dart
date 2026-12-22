@@ -6,9 +6,10 @@ import 'design/tokens.dart';
 import 'l10n.dart';
 import 'library_page.dart';
 import 'onboarding.dart' show LanguageList, welcomedKey;
+import 'tools/tool_icon.dart';
+import 'tools/tool_registry.dart';
 import 'design/glass_surface.dart' show showGlassSheet;
 
-const _green = Color(0xFF22C55E);
 
 /// Shows the welcome tour on the first start, then the app.
 class FirstRunGate extends StatefulWidget {
@@ -49,7 +50,7 @@ class WelcomeTour extends StatefulWidget {
 class _WelcomeTourState extends State<WelcomeTour> {
   final _pages = PageController();
   int _index = 0;
-  static const _count = 4;
+  static const _count = 5;
 
   @override
   void dispose() {
@@ -81,22 +82,24 @@ class _WelcomeTourState extends State<WelcomeTour> {
   Widget build(BuildContext context) {
     final titles = [
       t('welcomeHeadline'),
-      t('tour2Title'),
-      t('tour3Title'),
-      t('tour4Title'),
+      t('tourScanT'),
+      t('tourConvT'),
+      t('tourToolsT'),
+      t('tourSafeT'),
     ];
-    final subs = [t('w1s'), t('tour2Sub'), t('tour3Sub'), t('tour4Sub')];
-    const icons = [
-      Icons.document_scanner_outlined,
-      Icons.auto_fix_high_outlined,
-      Icons.draw_outlined,
-      Icons.ios_share_outlined,
+    final subs = [
+      t('w1s'),
+      t('tourScanS'),
+      t('tourConvS'),
+      t('tourToolsS'),
+      t('tourSafeS'),
     ];
-    final chips = [
+    const groups = [
       <String>[],
-      ['Auto crop', 'Straighten', 'Clean up'],
-      ['Type', 'Sign', 'Highlight'],
-      ['PDF', 'JPG', 'TXT'],
+      ['scan_doc', 'import_photos', 'import_files', 'id_card', 'qr_scan', 'extract_text'],
+      ['import_photos', 'pdf_to_images', 'image_to_docx', 'pdf_to_docx', 'docx_to_pdf', 'docx_to_images'],
+      ['merge_pdfs', 'split_pdf', 'reorder_pdf', 'compress_pdf', 'add_watermark', 'edit_pdf'],
+      ['lock_pdf', 'unlock_pdf', 'mask_details', 'sign_pdf', 'highlight', 'print_pdf'],
     ];
     final tk = AppTokens.of(context);
     return Scaffold(
@@ -130,51 +133,7 @@ class _WelcomeTourState extends State<WelcomeTour> {
                 itemBuilder: (_, i) => Center(
                   child: i == 0
                       ? const BrandMark(size: 260, framed: true)
-                      : Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 190,
-                              height: 190,
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(48),
-                                border: Border.all(
-                                  color: tk.textPrimary,
-                                  width: 3,
-                                ),
-                              ),
-                              child: Icon(
-                                icons[i],
-                                size: 96,
-                                color: tk.textPrimary,
-                              ),
-                            ),
-                            const SizedBox(height: 26),
-                            Wrap(
-                              spacing: 8,
-                              children: [
-                                for (final c in chips[i])
-                                  Chip(
-                                    label: Text(
-                                      c,
-                                      style: TextStyle(
-                                        color: tk.textPrimary,
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                    backgroundColor: tk.panel,
-                                    side: BorderSide(color: tk.divider),
-                                    avatar: const Icon(
-                                      Icons.check_rounded,
-                                      size: 16,
-                                      color: _green,
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ],
-                        ),
+                      : _FeatureGrid(ids: groups[i]),
                 ),
               ),
             ),
@@ -244,6 +203,64 @@ class _WelcomeTourState extends State<WelcomeTour> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Six tools of one group as soft rounded tiles, each with its own icon and name.
+class _FeatureGrid extends StatelessWidget {
+  const _FeatureGrid({required this.ids});
+
+  final List<String> ids;
+
+  @override
+  Widget build(BuildContext context) {
+    final tk = AppTokens.of(context);
+    final tints = [tk.primary, tk.edit, tk.protect, tk.ocr];
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      child: GridView.count(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        crossAxisCount: 3,
+        mainAxisSpacing: 14,
+        crossAxisSpacing: 14,
+        childAspectRatio: 0.86,
+        children: [
+          for (var n = 0; n < ids.length; n++)
+            () {
+              final spec = findToolById(ids[n])!;
+              final tint = tints[n % tints.length];
+              return Column(
+                children: [
+                  Container(
+                    width: 72,
+                    height: 72,
+                    decoration: BoxDecoration(
+                      color: tint.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(24),
+                      border: Border.all(color: tint.withValues(alpha: 0.35)),
+                    ),
+                    child: Icon(ToolIcon.iconById[spec.id] ?? spec.icon, size: 34, color: tint),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    t(spec.titleKey),
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: tk.textPrimary,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      height: 1.2,
+                    ),
+                  ),
+                ],
+              );
+            }(),
+        ],
       ),
     );
   }

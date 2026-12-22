@@ -594,7 +594,7 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
           _SessionPhase.picking => const Scaffold(
               backgroundColor: editorGraphiteCanvas,
               body: Center(
-                child: CircularProgressIndicator(color: Color(0xFFE6C887)),
+                child: CircularProgressIndicator(color: Color(0xFF9DB2FF)),
               ),
             ),
           _SessionPhase.cropping => CropView(
@@ -646,7 +646,7 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
                             value: _prepTotal > 0 ? _prepCurrent / _prepTotal : null,
                             minHeight: 5,
                             backgroundColor: const Color(0xFF1B2A5E),
-                            valueColor: const AlwaysStoppedAnimation(Color(0xFFE6C887)),
+                            valueColor: const AlwaysStoppedAnimation(Color(0xFF9DB2FF)),
                           ),
                         ),
                       ],

@@ -69,14 +69,14 @@ class _PrinterSplashState extends State<PrinterSplash>
       return Scaffold(
         backgroundColor: sysDark
             ? const Color(0xFF0A1330)
-            : const Color(0xFFFBF8F1),
+            : const Color(0xFFF4F6FF),
       );
     }
     _maybeStart();
     final side = MediaQuery.sizeOf(context).shortestSide * 0.8;
     final bg = mode == Brightness.dark
         ? const Color(0xFF0A1330)
-        : const Color(0xFFFBF8F1);
+        : const Color(0xFFF4F6FF);
     return Scaffold(
       backgroundColor: bg,
       body: Center(
