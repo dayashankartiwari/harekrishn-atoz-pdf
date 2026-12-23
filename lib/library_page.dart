@@ -21,7 +21,7 @@ import 'main.dart' show lastStartStoppedAt;
 import 'math_page.dart';
 import 'pdf_builder.dart';
 import 'pickers.dart';
-import 'qr_page.dart';
+import 'qr_result.dart';
 import 'rebuild_page.dart';
 import 'screens/files_screen.dart';
 import 'screens/home_screen.dart';
@@ -74,6 +74,10 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // Android tells the app when a file opened or shared with ScanFam has been copied.
+    _shareChannel.setMethodCallHandler((call) async {
+      if (call.method == 'inboxChanged') _checkInbox();
+    });
     _checkInbox();
     Store.revision.addListener(_onStoreChanged);
     _refresh();
@@ -116,7 +120,6 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
   static const _shareChannel = MethodChannel('com.scanfam.inbox');
 
   void _checkInbox() {
-    if (!Platform.isIOS) return;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted || _readingShares || ModalRoute.of(context)?.isCurrent != true) return;
       _readingShares = true;
@@ -173,6 +176,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
   void dispose() {
     Store.revision.removeListener(_onStoreChanged);
     WidgetsBinding.instance.removeObserver(this);
+    _shareChannel.setMethodCallHandler(null);
     _searchFocus.dispose();
     super.dispose();
   }
@@ -715,6 +719,26 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
   }
 
   /// Asks where pictures should come from: camera, gallery or the device files.
+  /// QR and barcode reader: the camera screen in QR mode, or a picture from the gallery or files.
+  Future<void> _openQr(_PicSource src) async {
+    if (src == _PicSource.camera) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const CameraPage(lockedMode: CameraMode.qr)),
+      );
+      return;
+    }
+    String? path;
+    if (src == _PicSource.gallery) {
+      path = (await ImagePicker().pickImage(source: ImageSource.gallery))?.path;
+    } else {
+      final r = await FilePicker.pickFiles(type: FileType.image);
+      path = r.firstOrNull?.path;
+    }
+    if (path == null || !mounted) return;
+    await readCodeFromChosenPicture(context, path);
+  }
+
   Future<_PicSource?> _askSource() => showGlassSheet<_PicSource>(
     context: context,
     showDragHandle: true,
@@ -966,10 +990,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       case 'qr_scan':
         final qrSrc = await _askSource();
         if (qrSrc == null || !mounted) return;
-        await Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => QrPage(source: qrSrc.name)),
-        );
+        await _openQr(qrSrc);
       case 'write_hand':
         await Navigator.push(
           context,

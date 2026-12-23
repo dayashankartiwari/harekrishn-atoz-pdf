@@ -36,7 +36,9 @@
 - Top row: cross, Auto/Manual, flash (grid on the camera). Zoom pill (1x) and resolution picker in the middle.
 - Bottom: gallery, shutter, tick.
 - Camera modes: QR Code, Documents, ID Card, Passport, Signature, Receipt, Math.
-- QR / barcode uses the same layout without the mode strip. Auto reads at once. Manual reads when the shutter is pressed. Tick and cross close the screen.
+- QR / barcode and the Math camera are the same camera screen (`CameraPage`, `lockedMode`) without the mode strip, on Android and iPhone. QR Auto reads live frames at once, Manual reads when the shutter is pressed. High / Medium / Low works on both phones. No separate QR screen exists.
+- Opening or sharing a PDF, Word or picture file with ScanFam (Open in / Share) copies it to the inbox queue and the library page imports it, on Android and iPhone.
+- Closing the camera on lock or app switch waits until it is closed, and only one start runs at a time.
 
 ## Math solver
 - Text box, then four options in one row: Write, Camera, Gallery (Photos), Files. Then Solve.

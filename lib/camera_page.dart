@@ -14,8 +14,9 @@ import 'design/n_widgets.dart';
 import 'design/tokens.dart';
 import 'doc_detect.dart';
 import 'math_page.dart';
-import 'qr_page.dart';
+import 'qr_result.dart';
 import 'signatures.dart';
+import 'package:google_mlkit_barcode_scanning/google_mlkit_barcode_scanning.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'l10n.dart';
 import 'design/platform_icons.dart';
@@ -27,7 +28,7 @@ import 'design/platform_icons.dart';
 enum CameraMode { qr, document, idCard, passport, signature, receipt, math }
 
 class CameraPage extends StatefulWidget {
-  const CameraPage({super.key, this.maxShots, this.showModes = false, this.onMode});
+  const CameraPage({super.key, this.maxShots, this.showModes = false, this.onMode, this.lockedMode});
 
   final int? maxShots;
 
@@ -36,6 +37,9 @@ class CameraPage extends StatefulWidget {
 
   /// Called with the chosen mode just before the photos are returned.
   final ValueChanged<CameraMode>? onMode;
+
+  /// Opens the camera already in one mode (QR code or Math) and shows no mode row.
+  final CameraMode? lockedMode;
 
   @override
   State<CameraPage> createState() => _CameraPageState();
@@ -59,16 +63,63 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   Quad? _liveQuad;
   Quad? _prevQuad;
   int _stableFrames = 0;
+  bool _appActive = true;
+  bool _starting = false;
+  bool _restartAgain = false;
+  Future<void>? _closing;
+  bool _codeShowing = false;
+  late final BarcodeScanner _barcodes = BarcodeScanner();
+
+  bool get _isQr => _mode == CameraMode.qr;
 
   @override
   void initState() {
     super.initState();
+    _mode = widget.lockedMode ?? CameraMode.document;
+    if (_isQr) _autoCapture = true;
     WidgetsBinding.instance.addObserver(this);
     _start();
   }
 
+  /// Opens the camera. Only one start runs at a time, and a start that finishes after the app went to
+  /// the background closes its camera again, so locking the phone never leaves a stuck spinner.
   Future<void> _start() async {
+    if (_starting) {
+      _restartAgain = true;
+      return;
+    }
+    _starting = true;
     try {
+      do {
+        _restartAgain = false;
+        await _startOnce();
+      } while (_restartAgain && mounted && _appActive);
+    } finally {
+      _starting = false;
+    }
+  }
+
+  /// Closes the camera and waits until it is really closed.
+  Future<void> _stop() async {
+    final old = _c;
+    _c = null;
+    if (mounted) setState(() {});
+    if (old != null) {
+      _closing = old.dispose();
+      await _closing;
+    }
+  }
+
+  Future<void> _startOnce() async {
+    if (!_appActive || !mounted) return;
+    try {
+      await _closing;
+      _closing = null;
+      final prev = _c;
+      if (prev != null) {
+        _c = null;
+        await prev.dispose();
+      }
       final cams = await availableCameras();
       if (cams.isEmpty) throw StateError('No camera found on this phone');
       final back = cams.firstWhere(
@@ -79,40 +130,51 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
         back,
         _presets[_res],
         enableAudio: false,
-        imageFormatGroup: ImageFormatGroup.jpeg,
+        // QR reading needs the raw frame format of each phone, photos stay JPEG.
+        imageFormatGroup: _isQr
+            ? (Platform.isAndroid ? ImageFormatGroup.nv21 : ImageFormatGroup.bgra8888)
+            : ImageFormatGroup.jpeg,
       );
       await c.initialize();
+      if (!mounted || !_appActive) {
+        await c.dispose();
+        return;
+      }
       await c.setFlashMode(_flash);
       _minZoom = await c.getMinZoomLevel();
       _maxZoom = math.min(await c.getMaxZoomLevel(), 8);
       _zoom = _zoom.clamp(_minZoom, _maxZoom).toDouble();
       await c.setZoomLevel(_zoom);
-      if (!mounted) {
+      if (!mounted || !_appActive) {
         await c.dispose();
         return;
       }
-      setState(() => _c = c);
+      setState(() {
+        _c = c;
+        _error = null;
+      });
       if (_autoCapture) _startStreamIfSupported(c);
     } on CameraException catch (e) {
+      if (!mounted) return;
       setState(
         () => _error = e.code == 'CameraAccessDenied'
             ? 'Camera permission is off. Allow it in Settings, or choose Import below.'
             : 'Camera unavailable (${e.code}). Choose Import below.',
       );
     } catch (e) {
-      setState(() => _error = '$e');
+      if (mounted) setState(() => _error = '$e');
     }
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState s) {
-    final c = _c;
-    if (c == null || !c.value.isInitialized) return;
-    if (s == AppLifecycleState.inactive) {
-      c.dispose();
-      setState(() => _c = null);
-    } else if (s == AppLifecycleState.resumed) {
-      _start();
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _appActive = true;
+      if (_c == null && _error == null) _start();
+    } else {
+      // inactive, hidden or paused: lock key, app switch, call. Close the camera and wait for it.
+      _appActive = false;
+      _stop();
     }
   }
 
@@ -120,6 +182,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _c?.dispose();
+    _barcodes.close();
     super.dispose();
   }
 
@@ -143,12 +206,8 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
 
   Future<void> _changeRes(int r) async {
     if (r == _res) return;
-    final old = _c;
-    setState(() {
-      _res = r;
-      _c = null;
-    });
-    await old?.dispose();
+    _res = r;
+    await _stop();
     await _start();
   }
 
@@ -180,12 +239,22 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     }
   }
 
-  void _setMode(CameraMode m) {
-    if (m == CameraMode.qr) {
-      Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const QrPage()));
-      return;
+  Future<void> _setMode(CameraMode m) async {
+    if (m == _mode) return;
+    final wasQr = _isQr;
+    setState(() {
+      _mode = m;
+      _liveQuad = null;
+      _stableFrames = 0;
+      // QR codes are read at once as they appear; the other modes wait for the shutter.
+      if (m == CameraMode.qr) _autoCapture = true;
+      if (wasQr && m != CameraMode.qr) _autoCapture = false;
+    });
+    // QR reading uses another frame format, so the camera is opened again.
+    if (wasQr != _isQr) {
+      await _stop();
+      await _start();
     }
-    setState(() => _mode = m);
   }
 
   String _modeLabel(CameraMode m) => switch (m) {
@@ -210,6 +279,17 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       _stableFrames = 0;
       _prevQuad = null;
       HapticFeedback.lightImpact();
+      if (_isQr) {
+        await _showCodeFrom(f.path);
+        if (_autoCapture && mounted) _startStreamIfSupported(c);
+        return;
+      }
+      if (widget.lockedMode == CameraMode.math) {
+        // The Math solver reads the picture itself.
+        _shots.add(f.path);
+        if (mounted) Navigator.pop(context, _shots);
+        return;
+      }
       if (widget.showModes && (_mode == CameraMode.signature || _mode == CameraMode.math)) {
         await _useSpecial(f.path);
         if (mounted) setState(() => _busy = false);
@@ -238,7 +318,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   Future<void> _startStreamIfSupported(CameraController c) async {
     if (!c.value.isInitialized || c.value.isStreamingImages) return;
     try {
-      await c.startImageStream(_onCameraFrame);
+      await c.startImageStream(_isQr ? _onQrFrame : _onCameraFrame);
     } catch (_) {}
   }
 
@@ -247,6 +327,85 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     try {
       await c.stopImageStream();
     } catch (_) {}
+  }
+
+  /// Shows the code found in a picture, or says none was found.
+  Future<void> _showCodeFrom(String path) async {
+    if (_codeShowing) return;
+    _codeShowing = true;
+    try {
+      final v = await readCodeFromPicture(path);
+      if (!mounted) return;
+      if (v == null) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('No QR code or barcode in view')));
+      } else {
+        await showCodeResult(context, v);
+      }
+    } finally {
+      _codeShowing = false;
+    }
+  }
+
+  static const _turns = {
+    DeviceOrientation.portraitUp: 0,
+    DeviceOrientation.landscapeLeft: 90,
+    DeviceOrientation.portraitDown: 180,
+    DeviceOrientation.landscapeRight: 270,
+  };
+
+  InputImage? _qrInput(CameraImage frame, CameraController c) {
+    final sensor = c.description.sensorOrientation;
+    InputImageRotation? rotation;
+    if (Platform.isIOS) {
+      rotation = InputImageRotationValue.fromRawValue(sensor);
+    } else {
+      final turn = _turns[c.value.deviceOrientation];
+      if (turn == null) return null;
+      rotation = InputImageRotationValue.fromRawValue((sensor - turn + 360) % 360);
+    }
+    final format = InputImageFormatValue.fromRawValue(frame.format.raw);
+    if (rotation == null || format == null || frame.planes.length != 1) return null;
+    if (Platform.isAndroid && format != InputImageFormat.nv21) return null;
+    if (Platform.isIOS && format != InputImageFormat.bgra8888) return null;
+    final plane = frame.planes.first;
+    return InputImage.fromBytes(
+      bytes: plane.bytes,
+      metadata: InputImageMetadata(
+        size: Size(frame.width.toDouble(), frame.height.toDouble()),
+        rotation: rotation,
+        format: format,
+        bytesPerRow: plane.bytesPerRow,
+      ),
+    );
+  }
+
+  /// QR Auto: reads the live frames and shows the code as soon as one is found.
+  Future<void> _onQrFrame(CameraImage frame) async {
+    if (!_autoCapture || _busy || _streamBusy || _codeShowing) return;
+    final now = DateTime.now();
+    if (now.difference(_lastDetectAt).inMilliseconds < 400) return;
+    final c = _c;
+    if (c == null) return;
+    _lastDetectAt = now;
+    _streamBusy = true;
+    try {
+      final input = _qrInput(frame, c);
+      if (input == null) return;
+      final found = await _barcodes.processImage(input);
+      final v = found.map((b) => b.rawValue).whereType<String>().firstOrNull;
+      if (v == null || !mounted || _codeShowing) return;
+      _codeShowing = true;
+      HapticFeedback.lightImpact();
+      try {
+        await showCodeResult(context, v);
+      } finally {
+        _codeShowing = false;
+      }
+    } catch (_) {
+    } finally {
+      _streamBusy = false;
+    }
   }
 
   void _onCameraFrame(CameraImage frame) {
@@ -338,6 +497,11 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   }
 
   Future<void> _pickPhotosFallback() async {
+    if (_isQr) {
+      final f = await ImagePicker().pickImage(source: ImageSource.gallery);
+      if (f != null) await _showCodeFrom(f.path);
+      return;
+    }
     final files = await ImagePicker().pickMultiImage();
     if (!mounted || files.isEmpty) return;
     Navigator.pop(context, [for (final f in files) f.path]);

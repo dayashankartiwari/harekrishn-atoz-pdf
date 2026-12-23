@@ -1,0 +1,74 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:pdf_maker/design/startup_splash.dart';
+import 'package:pdf_maker/l10n.dart';
+import 'package:pdf_maker/library_page.dart';
+import 'package:pdf_maker/main.dart' show buildAppTheme;
+import 'package:pdf_maker/math_page.dart';
+import 'package:pdf_maker/onboarding.dart' show welcomedKey;
+import 'package:pdf_maker/tools/tool_registry.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Runs on an Android emulator or an iPhone simulator (see .github/workflows/test.yml).
+/// It checks the screens that need no camera and no file chooser. The rest is in docs/TEST-CHECKLIST.md.
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  Future<void> start(WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({welcomedKey: true, 'app_lock': false});
+    appLang.value = 'en';
+    await tester.pumpWidget(const StartupHost());
+    await tester.pumpAndSettle(const Duration(seconds: 3));
+  }
+
+  testWidgets('app starts on My Files', (tester) async {
+    await start(tester);
+    expect(find.byType(LibraryPage), findsOneWidget);
+  });
+
+  testWidgets('Tools screen shows every tool that is in the grid', (tester) async {
+    await start(tester);
+    await tester.tap(find.text(t('tools')).last);
+    await tester.pumpAndSettle();
+    // Convert tools are grouped into four tiles, so they are checked by the four group titles below.
+    final missing = <String>[];
+    for (final tool in allTools) {
+      if (!tool.inToolsGrid || tool.category == ToolCategory.convert) continue;
+      if (find.text(t(tool.titleKey), skipOffstage: false).evaluate().isEmpty) missing.add(tool.id);
+    }
+    expect(missing, isEmpty, reason: 'Tools missing from the Tools screen: $missing');
+    for (final key in ['toPdf', 'toWord', 'toImage', 'toText']) {
+      expect(find.text(t(key), skipOffstage: false), findsWidgets, reason: key);
+    }
+  });
+
+  testWidgets('Settings screen opens and shows the version', (tester) async {
+    await start(tester);
+    await tester.tap(find.text(t('settings')).last);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('v1.2.'), findsWidgets);
+  });
+
+  testWidgets('Math solver gives the right answers', (tester) async {
+    final cases = {'12 x 4 + 3': '51', '2x + 3 = 11': '4', '(2+3)*4': '20'};
+    for (final c in cases.entries) {
+      await tester.pumpWidget(MaterialApp(theme: buildAppTheme(Brightness.light), home: const MathPage()));
+      await tester.enterText(find.byType(TextField), c.key);
+      await tester.tap(find.text(t('solve')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining(c.value), findsWidgets, reason: c.key);
+    }
+  });
+
+  testWidgets('every language has a translation for the main labels', (tester) async {
+    for (final code in langs.keys) {
+      appLang.value = code;
+      for (final key in ['tools', 'settings', 'myFiles', 'camera', 'solve', 'fromText']) {
+        expect(t(key), isNotEmpty, reason: '$code $key');
+        expect(t(key), isNot(key), reason: 'missing key $key in $code');
+      }
+    }
+    appLang.value = 'en';
+  });
+}
