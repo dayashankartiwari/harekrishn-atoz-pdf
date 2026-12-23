@@ -51,7 +51,7 @@ jobs:
           api-level: 34
           arch: x86_64
           target: google_apis
-          script: flutter test integration_test/app_every_screen_test.dart
+          script: flutter test integration_test/app_every_screen_test.dart --no-uninstall
 
   ios:
     name: iPhone simulator tests
