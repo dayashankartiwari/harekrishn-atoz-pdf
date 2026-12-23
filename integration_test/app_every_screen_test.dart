@@ -12,6 +12,20 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// Runs on an Android emulator or an iPhone simulator (see .github/workflows/test.yml).
 /// It checks the screens that need no camera and no file chooser. The rest is in docs/TEST-CHECKLIST.md.
+/// The lists build only what is on screen, so scroll until the item shows (or give up).
+Future<bool> _scrollTo(WidgetTester tester, Finder item) async {
+  if (item.evaluate().isNotEmpty) return true;
+  final list = find.byType(Scrollable).hitTestable().first;
+  for (final dy in [-300.0, 300.0]) {
+    for (var i = 0; i < 40 && item.evaluate().isEmpty; i++) {
+      await tester.drag(list, Offset(0, dy));
+      await tester.pumpAndSettle();
+    }
+    if (item.evaluate().isNotEmpty) return true;
+  }
+  return false;
+}
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
@@ -39,11 +53,11 @@ void main() {
     final missing = <String>[];
     for (final tool in allTools) {
       if (!tool.inToolsGrid || tool.category == ToolCategory.convert) continue;
-      if (find.text(t(tool.titleKey), skipOffstage: false).evaluate().isEmpty) missing.add(tool.id);
+      if (!await _scrollTo(tester, find.text(t(tool.titleKey)))) missing.add(tool.id);
     }
     expect(missing, isEmpty, reason: 'Tools missing from the Tools screen: $missing');
     for (final key in ['toPdf', 'toWord', 'toImage', 'toText']) {
-      expect(find.text(t(key), skipOffstage: false), findsWidgets, reason: key);
+      expect(await _scrollTo(tester, find.text(t(key))), isTrue, reason: key);
     }
   });
 
@@ -51,7 +65,7 @@ void main() {
     await start(tester);
     await tester.tap(find.text(t('settings')).last);
     await tester.pumpAndSettle();
-    expect(find.textContaining('v1.2.'), findsWidgets);
+    expect(await _scrollTo(tester, find.textContaining('v1.2.')), isTrue);
   });
 
   testWidgets('Math solver gives the right answers', (tester) async {
