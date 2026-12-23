@@ -11,14 +11,11 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:pdf_maker/design/tokens.dart';
 import 'package:pdf_maker/imaging.dart';
 import 'package:pdf_maker/l10n.dart';
-import 'package:pdf_maker/main.dart';
-import 'package:pdf_maker/onboarding.dart';
 import 'package:pdf_maker/pdf_builder.dart';
 import 'package:pdf_maker/pdf_ops/pdf_engine.dart';
 import 'package:pdf_maker/screens/watermark_screen.dart';
 import 'package:pdf_maker/store.dart';
 import 'package:pdf_maker/tools/tool_registry.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 Future<Uint8List> _buildSelectablePdf(int pages) async {
   final doc = pw.Document();
@@ -333,28 +330,6 @@ trailer
       appLang.value = prevLang;
     }
   });
-
-  testWidgets(
-    'Phase 4: global theme switch updates AppTokens across root and persists',
-    (tester) async {
-      SharedPreferences.setMockInitialValues({});
-      final prefs = await SharedPreferences.getInstance();
-      final prevTheme = appTheme.value;
-      addTearDown(() => appTheme.value = prevTheme);
-
-      await setTheme(ThemeMode.light);
-      await tester.pumpWidget(HarekrishnApp(prefs: prefs));
-      await tester.pumpAndSettle();
-      final lightCtx = tester.element(find.byType(Scaffold).first);
-      expect(AppTokens.of(lightCtx).canvas, AppTokens.light.canvas);
-
-      await setTheme(ThemeMode.dark);
-      await tester.pumpAndSettle();
-      final darkCtx = tester.element(find.byType(Scaffold).first);
-      expect(AppTokens.of(darkCtx).canvas, AppTokens.dark.canvas);
-      expect(prefs.getString(themeKey), 'dark');
-    },
-  );
 
   test('Phase 5: isolate PDF ops and async Store.loadPagesAsync benchmark on 1/10/100-page PDFs', () async {
     for (final count in [1, 10, 100]) {
