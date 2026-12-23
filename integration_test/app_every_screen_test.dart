@@ -19,6 +19,10 @@ void main() {
     SharedPreferences.setMockInitialValues({welcomedKey: true, 'app_lock': false});
     appLang.value = 'en';
     await tester.pumpWidget(const StartupHost());
+    // A slow emulator can still be on the splash screen after a few seconds, so wait for My Files.
+    for (var i = 0; i < 120 && find.byType(LibraryPage).evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 500));
+    }
     await tester.pumpAndSettle(const Duration(seconds: 3));
   }
 
