@@ -23,13 +23,20 @@ Merge: Camera and Gallery make a new document, then My Files opens so it can be 
 - The Add sheet (+) Files row uses `pickFilesAsTempPaths` in `lib/pickers.dart` and accepts the same files.
 
 ## Convert (Tools screen)
-| Tile | Sources |
-| --- | --- |
-| To PDF | From photos, From Word, From text |
-| To Word | From photos, From a PDF, From text |
-| To Image | From a PDF, From Word, From text |
-| To Text | From photos, From a PDF, From Word |
+Each tile opens one sheet. Code: `_runConvert` in `lib/library_page.dart`.
 
+| Row | To PDF | To Word | To Image | To Text |
+| --- | --- | --- | --- | --- |
+| Camera | Scan, save as PDF | Scan, read words, make .docx | Scan, then JPG or PNG | Scan, read words |
+| Gallery (Photos on iPhone) | Same, from pictures | Same | Same | Same |
+| Files | Picture, Word or .txt | PDF, picture or .txt | PDF, Word, picture or .txt | PDF, picture or Word |
+| My Files | Save a PDF copy | PDF to .docx | JPG or PNG pages | Read the words |
+| Type text | Yes | Yes | Yes | No |
+
+- Files looks at the file type. A file type a tile cannot use shows "Pick a ..." and nothing runs.
+- A picked PDF or picture is first saved as a document in My Files, then converted.
+- A .txt file is read and goes the same way as typed text.
+- Search results still run the older single tools (From photos, From Word and so on).
 - From text opens a box to type or paste text. The text is written as a Word file, laid out as a PDF, and then saved or drawn as JPG or PNG pages.
 - Word to Text reads the words of a .docx and saves a .txt file. Tables become tab-separated lines.
 - Code: `convertTextToPdf`, `convertTextToDocx`, `convertTextToImages`, `convertDocxToText` in `lib/convert/convert_tools.dart`. Tool ids are in `lib/tools/tool_registry.dart`.

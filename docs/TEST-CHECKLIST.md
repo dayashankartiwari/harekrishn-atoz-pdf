@@ -67,13 +67,14 @@ How to use: do every row on one Android phone and one iPhone. Write ✓ or ✗ i
 | 5.14 | Print PDF | Print screen opens | | |
 | 5.15 | Write by hand | Writing saved | | |
 
-## 6 Convert (every source: Camera, Gallery/Photos, Files, Text)
+## 6 Convert (one sheet per tile: Camera, Gallery/Photos, Files, My Files, Type text)
 | ID | Do | Expected | Android | iPhone |
 |---|---|---|---|---|
-| 6.1 | To PDF from Photos, Word, Text | PDF made | | |
-| 6.2 | To Word from PDF, Photos, Text | .docx made, opens in Word | | |
-| 6.3 | To Image from PDF, Word, Text | Pictures made | | |
-| 6.4 | To Text from PDF, Photos, Word | .txt made | | |
+| 6.0 | Tools, tap To PDF, To Word, To Image, To Text in turn | One sheet each: Camera, Gallery (Photos on iPhone), Files, My Files. Type text on the first three only | | |
+| 6.1 | To PDF: Camera, Gallery, Files (picture, Word, .txt), My Files, Type text | PDF made each time, My Files gives a PDF copy | | |
+| 6.2 | To Word: Camera, Gallery, Files (PDF, picture, .txt), My Files, Type text | .docx made, opens in Word. A Word file in Files shows "Pick a PDF, picture or text file" | | |
+| 6.3 | To Image: Camera, Gallery, Files (PDF, Word, picture, .txt), My Files, Type text | JPG or PNG choice, pictures made | | |
+| 6.4 | To Text: Camera, Gallery, Files (PDF, picture, Word), My Files | Text screen or .txt made. A .txt file in Files shows "Pick a PDF, picture or Word file" | | |
 | 6.5 | Text to PDF with Hindi, Tamil, Arabic, Chinese lines | All lines show, not boxes | | |
 | 6.6 | Word file with a picture and a table | Layout acceptable | | |
 

@@ -214,6 +214,7 @@ void main() {
                   bottomClearance: 100,
                   embedded: true,
                   onRunTool: (_) {},
+                  onConvert: (_) {},
                   onTogglePin: (_) {},
                   onOpenSearch: () {},
                 ),
@@ -258,6 +259,7 @@ void main() {
               bottomClearance: 100,
               embedded: true,
               onRunTool: (t) => tapped = t,
+              onConvert: (_) {},
               onTogglePin: (t) => pinned = t,
               onOpenSearch: () {},
             ),
@@ -279,5 +281,35 @@ void main() {
       await tester.pumpAndSettle();
       expect(pinned?.id, 'id_card');
     }
+  });
+
+  testWidgets('Each Convert tile reports its own key', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final keys = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(brightness: Brightness.light),
+        home: MediaQuery(
+          data: const MediaQueryData(size: Size(390, 1600)),
+          child: Scaffold(
+            body: ToolsScreen(
+              quickToolIds: const [],
+              bottomClearance: 100,
+              embedded: true,
+              onRunTool: (_) {},
+              onConvert: keys.add,
+              onTogglePin: (_) {},
+              onOpenSearch: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final label in ['To PDF', 'To Word', 'To Image', 'To Text']) {
+      await tester.tap(find.text(label));
+      await tester.pump();
+    }
+    expect(keys, ['to_pdf', 'to_word', 'to_image', 'to_text']);
   });
 }

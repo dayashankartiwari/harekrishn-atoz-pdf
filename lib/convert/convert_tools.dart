@@ -159,8 +159,8 @@ Future<String?> _pickDocx(BuildContext context) async {
 }
 
 /// Docs to PDF: a Word file becomes a PDF in My Files.
-Future<bool> convertDocxToPdf(BuildContext context, {required String folder}) async {
-  final path = await _pickDocx(context);
+Future<bool> convertDocxToPdf(BuildContext context, {required String folder, String? docxPath}) async {
+  final path = docxPath ?? await _pickDocx(context);
   if (path == null || !context.mounted) return false;
   final saved = await _withProgress<ScanDoc>(context, t('docsToPdfTitle'), (job) async {
     final bytes = await _docxToPdfBytes(path, job);
@@ -233,8 +233,8 @@ List<(int, int, int, int, Uint8List)> _cutPictures((Uint8List, int, int, List<Li
 }
 
 /// Docs to Image: a Word file becomes one picture per page.
-Future<void> convertDocxToImages(BuildContext context) async {
-  final path = await _pickDocx(context);
+Future<void> convertDocxToImages(BuildContext context, {String? docxPath}) async {
+  final path = docxPath ?? await _pickDocx(context);
   if (path == null || !context.mounted) return;
   final png = await showGlassSheet<bool>(
     context: context,
@@ -486,8 +486,8 @@ List<DBlock> _textToBlocks(String text) => [
     ];
 
 /// Text to PDF: typed or pasted text becomes a PDF in My Files.
-Future<bool> convertTextToPdf(BuildContext context, {required String folder}) async {
-  final text = await _askText(context);
+Future<bool> convertTextToPdf(BuildContext context, {required String folder, String? givenText}) async {
+  final text = givenText ?? await _askText(context);
   if (text == null || !context.mounted) return false;
   final saved = await _withProgress<ScanDoc>(context, t('textToPdfTitle'), (job) async {
     final file = await _writeDocx(_textToBlocks(text), 'Text');
@@ -502,8 +502,8 @@ Future<bool> convertTextToPdf(BuildContext context, {required String folder}) as
 }
 
 /// Text to Word: typed or pasted text becomes a .docx file.
-Future<void> convertTextToDocx(BuildContext context) async {
-  final text = await _askText(context);
+Future<void> convertTextToDocx(BuildContext context, {String? givenText}) async {
+  final text = givenText ?? await _askText(context);
   if (text == null || !context.mounted) return;
   final file = await _withProgress<File>(
     context,
@@ -515,8 +515,8 @@ Future<void> convertTextToDocx(BuildContext context) async {
 }
 
 /// Text to Image: typed or pasted text is laid out on pages and saved as JPG or PNG pictures.
-Future<void> convertTextToImages(BuildContext context) async {
-  final text = await _askText(context);
+Future<void> convertTextToImages(BuildContext context, {String? givenText}) async {
+  final text = givenText ?? await _askText(context);
   if (text == null || !context.mounted) return;
   final png = await showGlassSheet<bool>(
     context: context,
@@ -576,8 +576,8 @@ String _blocksToText(List<DBlock> blocks, StringBuffer out) {
 }
 
 /// Word to Text: the words of a .docx are saved as a .txt file.
-Future<void> convertDocxToText(BuildContext context) async {
-  final path = await _pickDocx(context);
+Future<void> convertDocxToText(BuildContext context, {String? docxPath}) async {
+  final path = docxPath ?? await _pickDocx(context);
   if (path == null || !context.mounted) return;
   final file = await _withProgress<File>(context, t('docxToTextTitle'), (job) async {
     job.status.value = t('convReading');
