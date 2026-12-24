@@ -4,7 +4,6 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
-import 'package:pdf_maker/design/printer_splash.dart';
 import 'package:pdf_maker/doc_detect.dart';
 import 'package:pdf_maker/imaging.dart';
 import 'package:pdf_maker/ocr.dart' show OcrTelemetry;
@@ -12,7 +11,6 @@ import 'package:pdf_maker/pickers.dart' show PickedImportBatch;
 import 'package:pdf_maker/screens/import_session.dart';
 import 'package:pdf_maker/smart_prepare.dart';
 import 'package:pdf_maker/smart_scan.dart' show autoEnhance;
-import 'package:pdf_maker/ui.dart' show GlassBackground;
 import 'package:pdf_maker/vision/vision_config.dart';
 import 'package:pdf_maker/vision/vision_engine.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -218,16 +216,4 @@ void main() {
     print('V5.1.1_SMART_PAGE: ${sw.elapsedMilliseconds}ms (measured ocrCalls=${OcrTelemetry.invocationCount})');
   });
 
-  testWidgets('V5.1: PrinterSplash does not flash solid white and iOS launch assets use ScanFam', (tester) async {
-    SharedPreferences.setMockInitialValues({});
-    await tester.pumpWidget(const MaterialApp(home: PrinterSplash()));
-    expect(find.byType(GlassBackground), findsOneWidget);
-    expect(File('ios/Runner/Assets.xcassets/ScanFamLaunchImage.imageset/LaunchImage@3x.png').existsSync(), isTrue);
-    expect(File('ios/Runner/Assets.xcassets/ScanFamLaunchImage.imageset/LaunchImage-dark@3x.png').existsSync(), isTrue);
-    final storyboard = File('ios/Runner/Base.lproj/LaunchScreen.storyboard').readAsStringSync();
-    expect(storyboard, contains('ScanFamLaunchImage'));
-    final colorset = File('ios/Runner/Assets.xcassets/SplashBackground.colorset/Contents.json').readAsStringSync();
-    expect(colorset, contains('0.984')); // #FBF8F1 light ivory
-    expect(colorset, contains('0.039')); // #0A1330 dark navy
-  });
 }

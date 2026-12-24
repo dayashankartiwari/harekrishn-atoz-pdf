@@ -3,22 +3,20 @@ import 'package:material_ui/material_ui.dart';
 
 import '../design/tokens.dart';
 import '../design/sf_icons.dart';
-import '../design/n_sheet.dart';
 import '../design/n_widgets.dart';
 import '../design/scanfam_action_tile.dart';
 import '../l10n.dart';
 import '../tools/tool_registry.dart';
 import '../design/glass_surface.dart' show showGlassSheet;
 
-/// One tile of the Tools grid: a real tool, or one of the four Convert tiles that ask for the source.
+/// One tile of the Tools grid: a real tool, or one of the four Convert tiles (To PDF, To Word, To Image, To Text).
 class _Tile {
-  const _Tile({required this.key, required this.title, required this.icon, this.tool, this.sources = const []});
+  const _Tile({required this.key, required this.title, required this.icon, this.tool});
 
   final String key;
   final String title;
   final String icon;
   final ToolSpec? tool;
-  final List<(String toolId, String labelKey, String icon)> sources;
 }
 
 class ToolsScreen extends StatefulWidget {
@@ -27,6 +25,7 @@ class ToolsScreen extends StatefulWidget {
     required this.quickToolIds,
     required this.bottomClearance,
     required this.onRunTool,
+    required this.onConvert,
     required this.onTogglePin,
     this.onShowGuide,
     this.embedded = false,
@@ -37,6 +36,8 @@ class ToolsScreen extends StatefulWidget {
   final List<String> quickToolIds;
   final double bottomClearance;
   final ValueChanged<ToolSpec> onRunTool;
+  /// A Convert tile was tapped: 'to_pdf', 'to_word', 'to_image' or 'to_text'.
+  final ValueChanged<String> onConvert;
   final ValueChanged<ToolSpec> onTogglePin;
   final ValueChanged<ToolSpec>? onShowGuide;
   final bool embedded;
@@ -60,26 +61,10 @@ class _ToolsScreenState extends State<ToolsScreen> {
   List<_Tile> _tilesFor(ToolCategory cat) {
     if (cat == ToolCategory.convert) {
       return [
-        _Tile(key: 'to_pdf', title: t('toPdf'), icon: 'd2pdf', sources: const [
-          ('import_photos', 'fromPhotos', 'photos'),
-          ('docx_to_pdf', 'fromWord', 'd2pdf'),
-          ('text_to_pdf', 'fromText', 'etext'),
-        ]),
-        _Tile(key: 'to_word', title: t('toWord'), icon: 'i2doc', sources: const [
-          ('image_to_docx', 'fromPhotos', 'photos'),
-          ('pdf_to_docx', 'fromPdf', 'p2doc'),
-          ('text_to_docx', 'fromText', 'etext'),
-        ]),
-        _Tile(key: 'to_image', title: t('toImage'), icon: 'p2img', sources: const [
-          ('pdf_to_images', 'fromPdf', 'p2doc'),
-          ('docx_to_images', 'fromWord', 'd2pdf'),
-          ('text_to_images', 'fromText', 'etext'),
-        ]),
-        _Tile(key: 'to_text', title: t('toText'), icon: 'p2doc', sources: const [
-          ('extract_text', 'fromPdf', 'p2doc'),
-          ('extract_text', 'fromPhotos', 'photos'),
-          ('docx_to_text', 'fromWord', 'd2pdf'),
-        ]),
+        _Tile(key: 'to_pdf', title: t('toPdf'), icon: 'd2pdf'),
+        _Tile(key: 'to_word', title: t('toWord'), icon: 'i2doc'),
+        _Tile(key: 'to_image', title: t('toImage'), icon: 'p2img'),
+        _Tile(key: 'to_text', title: t('toText'), icon: 'p2doc'),
       ];
     }
     return [
@@ -87,33 +72,6 @@ class _ToolsScreenState extends State<ToolsScreen> {
         if (tool.inToolsGrid && tool.category == cat)
           _Tile(key: tool.id, title: t(tool.titleKey), icon: tool.iconName, tool: tool),
     ];
-  }
-
-  void _showSources(_Tile tile) {
-    showGlassSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            NSheetTitle(tile.title),
-            for (final (toolId, labelKey, icon) in tile.sources)
-              NSheetRow(
-                sf: icon,
-                hue: hueOfTool(tile.key),
-                title: t(labelKey),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  final tool = findToolById(toolId);
-                  if (tool != null) widget.onRunTool(tool);
-                },
-              ),
-            const SizedBox(height: AppSpace.s8),
-          ],
-        ),
-      ),
-    );
   }
 
   void _showToolOptions(ToolSpec tool) {
@@ -191,7 +149,7 @@ class _ToolsScreenState extends State<ToolsScreen> {
               if (tile.tool != null) {
                 widget.onRunTool(tile.tool!);
               } else {
-                _showSources(tile);
+                widget.onConvert(tile.key);
               }
             },
             onLongPress: (tile) {

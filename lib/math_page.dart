@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
 
+import 'camera_page.dart' show CameraMode, CameraPage;
 import 'ink_page.dart';
 import 'math_solve.dart';
 import 'ocr.dart' show OcrScript, recognizePages;
@@ -51,6 +52,16 @@ class _MathPageState extends State<MathPage> {
   }
 
   Future<void> _photo(ImageSource source) async {
+    if (source == ImageSource.camera) {
+      // The same camera screen as everywhere else in the app.
+      final shots = await Navigator.push<List<String>>(
+        context,
+        MaterialPageRoute(builder: (_) => const CameraPage(maxShots: 1, lockedMode: CameraMode.math)),
+      );
+      final path = shots?.firstOrNull;
+      if (path != null) await _readPath(path);
+      return;
+    }
     final f = await ImagePicker().pickImage(source: source);
     if (f == null) return;
     await _readPath(f.path);

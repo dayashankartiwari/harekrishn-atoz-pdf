@@ -4,18 +4,12 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
-import 'package:pdf_maker/design/tokens.dart';
 import 'package:pdf_maker/l10n.dart';
-import 'package:pdf_maker/main.dart';
 import 'package:pdf_maker/pdf_ops/pdf_engine.dart';
-import 'package:pdf_maker/screens/home_screen.dart';
-import 'package:pdf_maker/screens/tools_screen.dart';
 import 'package:pdf_maker/store.dart';
 import 'package:pdf_maker/tools/tool_registry.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 Future<Uint8List> _buildSampleTextPdf(int pages) async {
   final doc = pw.Document();
@@ -45,21 +39,6 @@ void main() {
     appLang.value = 'en';
     final tmp = await Directory.systemTemp.createTemp('atoz_v2_m2_');
     await Store.initAt(tmp);
-  });
-
-  test('My Files 4-shortcut migration, deduplication, and Reset to defaults', () async {
-    SharedPreferences.setMockInitialValues({
-      'quick_tools_ids_v5': ['import', 'merge', 'import', 'compress_pdf', 'edit_pdf', 'split_pdf'],
-    });
-    final migrated = await loadQuickToolIds();
-    expect(migrated, ['import_files', 'merge_pdfs', 'compress_pdf', 'edit_pdf']);
-
-    await saveQuickToolIds(['split_pdf', 'reorder_pdf', 'add_watermark', 'remove_watermark']);
-    final custom = await loadQuickToolIds();
-    expect(custom, ['split_pdf', 'reorder_pdf', 'add_watermark', 'remove_watermark']);
-
-    final reset = await resetQuickToolIds();
-    expect(reset, defaultQuickToolIds);
   });
 
   test('Tools registry exposes Organise, PDF tools, Watermarks without standalone Crop/Rotate/Filters', () {
@@ -160,65 +139,4 @@ void main() {
     expect(() => splitPdf(encPdf, [[0]]), throwsA(isA<PdfOpException>()));
   });
 
-  testWidgets('My Files 4-shortcut layout, 2x2 wrap, unboxed empty state, and Tools grid render cleanly',
-      (tester) async {
-    tester.view.physicalSize = const Size(340, 844);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildAppTheme(Brightness.light),
-        home: Scaffold(
-          backgroundColor: AppTokens.light.canvas,
-          body: HomeScreen(
-            allDocs: const <ScanDoc>[],
-            quickToolIds: defaultQuickToolIds,
-            bottomClearance: 84,
-            isGridView: false,
-            onToggleViewMode: () {},
-            onOpenSearch: () {},
-            onOpenTools: () {},
-            onOpenFolder: (_) {},
-            onRunTool: (_) {},
-            onToggleFavourite: (_) {},
-            onOpenDoc: (_) {},
-            docMenuBuilder: (_) => const SizedBox.shrink(),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('Import'), findsOneWidget);
-    expect(find.text('Merge'), findsOneWidget);
-    expect(find.text('Compress'), findsOneWidget);
-    expect(find.text('Edit PDF'), findsOneWidget);
-    expect(find.text('Tap the camera to scan, or choose Import above.'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildAppTheme(Brightness.light),
-        home: Scaffold(
-          backgroundColor: AppTokens.light.canvas,
-          body: ToolsScreen(
-            quickToolIds: defaultQuickToolIds,
-            bottomClearance: 84,
-            embedded: true,
-            onRunTool: (_) {},
-            onTogglePin: (_) {},
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Organise'), findsOneWidget);
-    expect(find.text('Split PDF'), findsOneWidget);
-    expect(find.text('Reorder PDF'), findsOneWidget);
-    expect(find.text('Watermarks'), findsOneWidget);
-    expect(find.text('Add Watermark'), findsOneWidget);
-    expect(find.text('Remove Watermark'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
 }

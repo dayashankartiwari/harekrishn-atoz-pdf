@@ -21,13 +21,14 @@ import 'main.dart' show lastStartStoppedAt;
 import 'math_page.dart';
 import 'pdf_builder.dart';
 import 'pickers.dart';
-import 'qr_page.dart';
+import 'qr_result.dart';
 import 'rebuild_page.dart';
 import 'screens/files_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/import_session.dart';
 import 'screens/multi_page_review.dart';
 import 'screens/ocr_screen.dart';
+import 'screens/pdf_success_screen.dart';
 import 'screens/reorder_pdf_screen.dart';
 import 'screens/search_screen.dart';
 import 'screens/settings_screen.dart';
@@ -50,6 +51,7 @@ const appTitle = 'ScanFam';
 enum _PicSource { camera, gallery, files }
 
 enum _DocSource { camera, gallery, device, myFiles }
+enum _ConvSource { camera, gallery, files, myFiles, text }
 
 class LibraryPage extends StatefulWidget {
   const LibraryPage({super.key, this.initialAction});
@@ -74,6 +76,10 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // Android tells the app when a file opened or shared with ScanFam has been copied.
+    _shareChannel.setMethodCallHandler((call) async {
+      if (call.method == 'inboxChanged') _checkInbox();
+    });
     _checkInbox();
     Store.revision.addListener(_onStoreChanged);
     _refresh();
@@ -116,7 +122,6 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
   static const _shareChannel = MethodChannel('com.scanfam.inbox');
 
   void _checkInbox() {
-    if (!Platform.isIOS) return;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted || _readingShares || ModalRoute.of(context)?.isCurrent != true) return;
       _readingShares = true;
@@ -173,6 +178,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
   void dispose() {
     Store.revision.removeListener(_onStoreChanged);
     WidgetsBinding.instance.removeObserver(this);
+    _shareChannel.setMethodCallHandler(null);
     _searchFocus.dispose();
     super.dispose();
   }
@@ -626,7 +632,11 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
   Future<ScanDoc?> _importDeviceDoc() async {
     final files = await FilePicker.pickFiles(type: FileType.any);
     if (files.isEmpty || !mounted) return null;
-    final f = files.first;
+    return _importPickedDoc(files.first);
+  }
+
+  /// Saves a picked PDF, Word or picture file as a document in My Files.
+  Future<ScanDoc?> _importPickedDoc(PlatformFile f) async {
     var path = f.path;
     if (path == null) {
       _msg('Could not read ${f.name}');
@@ -715,6 +725,26 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
   }
 
   /// Asks where pictures should come from: camera, gallery or the device files.
+  /// QR and barcode reader: the camera screen in QR mode, or a picture from the gallery or files.
+  Future<void> _openQr(_PicSource src) async {
+    if (src == _PicSource.camera) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const CameraPage(lockedMode: CameraMode.qr)),
+      );
+      return;
+    }
+    String? path;
+    if (src == _PicSource.gallery) {
+      path = (await ImagePicker().pickImage(source: ImageSource.gallery))?.path;
+    } else {
+      final r = await FilePicker.pickFiles(type: FileType.image);
+      path = r.firstOrNull?.path;
+    }
+    if (path == null || !mounted) return;
+    await readCodeFromChosenPicture(context, path);
+  }
+
   Future<_PicSource?> _askSource() => showGlassSheet<_PicSource>(
     context: context,
     showDragHandle: true,
@@ -937,6 +967,222 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     return (await doc.pdf.readAsBytes(), doc.name, doc.folder);
   }
 
+  /// Asks JPG or PNG, then saves the document's pages as pictures.
+  Future<void> _exportDocAsImages(ScanDoc d) async {
+    final chosenFmt = await showGlassSheet<ExportFormat>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: SfIcon('gallery', color: AppTokens.of(ctx).primary),
+              title: Text(t('toJpg')),
+              onTap: () => Navigator.pop(ctx, ExportFormat.jpg),
+            ),
+            ListTile(
+              leading: SfIcon('d2img', color: AppTokens.of(ctx).primary),
+              title: Text(t('toPng')),
+              onTap: () => Navigator.pop(ctx, ExportFormat.png),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (chosenFmt == null || !mounted) return;
+    try {
+      await exportDialog(context, d, format: chosenFmt);
+    } catch (e) {
+      if (mounted) _msg('Could not export: $e');
+    }
+  }
+
+  /// The sheet for a Convert tile: Camera, Gallery (Photos on iPhone), Files, My Files and, except for To Text, Type text.
+  Future<_ConvSource?> _askConvertSource(String key) {
+    final title = t(switch (key) { 'to_pdf' => 'toPdf', 'to_word' => 'toWord', 'to_image' => 'toImage', _ => 'toText' });
+    final filesSub = t(switch (key) {
+      'to_pdf' => 'convFilesToPdf',
+      'to_word' => 'convFilesToWord',
+      'to_image' => 'convFilesToImage',
+      _ => 'convFilesToText',
+    });
+    return showGlassSheet<_ConvSource>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            NSheetTitle(title),
+            NSheetRow(
+              sf: 'camera',
+              hue: NHue.blue,
+              title: t('camera'),
+              subtitle: t('addCamSub'),
+              onTap: () => Navigator.pop(ctx, _ConvSource.camera),
+            ),
+            NSheetRow(
+              sf: 'gallery',
+              hue: NHue.pink,
+              title: Platform.isIOS ? t('photos') : t('galleryWord'),
+              subtitle: Platform.isIOS ? t('addPhotosSub') : t('addGallerySub'),
+              onTap: () => Navigator.pop(ctx, _ConvSource.gallery),
+            ),
+            NSheetRow(
+              sf: 'files',
+              hue: NHue.green,
+              title: t('filesWord'),
+              subtitle: filesSub,
+              onTap: () => Navigator.pop(ctx, _ConvSource.files),
+            ),
+            NSheetRow(
+              sf: 'imp',
+              hue: NHue.violet,
+              title: t('myFiles'),
+              subtitle: t('docMyFilesSub'),
+              onTap: () => Navigator.pop(ctx, _ConvSource.myFiles),
+            ),
+            if (key != 'to_text')
+              NSheetRow(
+                sf: 'etext',
+                hue: NHue.yellow,
+                title: t('typeText'),
+                subtitle: t('typeTextSub'),
+                onTap: () => Navigator.pop(ctx, _ConvSource.text),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Runs a Convert tile ('to_pdf', 'to_word', 'to_image', 'to_text') from the one source sheet.
+  Future<void> _runConvert(String key) async {
+    final src = await _askConvertSource(key);
+    if (src == null || !mounted) return;
+    switch (src) {
+      case _ConvSource.text:
+        switch (key) {
+          case 'to_pdf':
+            await convertTextToPdf(context, folder: _folder);
+            if (mounted) _refresh();
+          case 'to_word':
+            await convertTextToDocx(context);
+          case 'to_image':
+            await convertTextToImages(context);
+        }
+      case _ConvSource.files:
+        await _convertFromFile(key);
+      case _ConvSource.camera:
+      case _ConvSource.gallery:
+        final camera = src == _ConvSource.camera;
+        if (key == 'to_pdf') {
+          await (camera ? _takePhoto() : _fromGallery());
+          return;
+        }
+        final doc = await _newDocFrom(camera ? _takePhoto : _fromGallery);
+        if (doc == null || !mounted) return;
+        await _convertDoc(key, doc);
+      case _ConvSource.myFiles:
+        final doc = await _pickAppDocument();
+        if (doc == null || !mounted) return;
+        await _convertDoc(key, doc);
+    }
+  }
+
+  /// Converts a document that is already in ScanFam. A scan or a PDF to PDF just saves a PDF copy.
+  Future<void> _convertDoc(String key, ScanDoc doc) async {
+    if (!await _allowed(doc, 'Convert ${doc.name}') || !mounted) return;
+    switch (key) {
+      case 'to_pdf':
+        try {
+          await exportDialog(context, doc, format: ExportFormat.pdf);
+        } catch (e) {
+          if (mounted) _msg('Could not export: $e');
+        }
+      case 'to_word':
+        await convertPdfToDocx(context, () async => (await doc.pdf.readAsBytes(), doc.name, doc.folder));
+      case 'to_image':
+        await _exportDocAsImages(doc);
+      case 'to_text':
+        await Navigator.push(context, MaterialPageRoute(builder: (_) => OcrScreen(doc: doc)));
+        if (mounted) _refresh();
+    }
+  }
+
+  /// One file from the phone. What happens depends on its type and on the Convert tile.
+  Future<void> _convertFromFile(String key) async {
+    final picked = await FilePicker.pickFiles(type: FileType.any);
+    if (picked.isEmpty || !mounted) return;
+    final f = picked.first;
+    final path = f.path;
+    if (path == null) {
+      _msg('Could not read ${f.name}');
+      return;
+    }
+    final ext = RegExp(r'\.([A-Za-z0-9]+)$').firstMatch(path)?.group(1)?.toLowerCase() ?? '';
+    final isPicture = ext == 'jpg' || ext == 'jpeg' || ext == 'png';
+    final isPdf = ext == 'pdf';
+    final isWord = ext == 'docx';
+    final isText = ext == 'txt';
+    final ok = switch (key) {
+      'to_pdf' => isPicture || isPdf || isWord || isText,
+      'to_word' => isPicture || isPdf || isText,
+      'to_image' => isPicture || isPdf || isWord || isText,
+      _ => isPicture || isPdf || isWord,
+    };
+    if (!ok) {
+      _msg(switch (key) {
+        'to_pdf' => 'Pick a picture, Word or text file',
+        'to_word' => 'Pick a PDF, picture or text file',
+        'to_image' => 'Pick a PDF, Word or text file',
+        _ => 'Pick a PDF, picture or Word file',
+      });
+      return;
+    }
+    if (isText) {
+      final text = (await File(path).readAsString()).trim();
+      if (text.isEmpty) {
+        _msg('This text file is empty');
+        return;
+      }
+      if (!mounted) return;
+      switch (key) {
+        case 'to_pdf':
+          await convertTextToPdf(context, folder: _folder, givenText: text);
+          if (mounted) _refresh();
+        case 'to_word':
+          await convertTextToDocx(context, givenText: text);
+        case 'to_image':
+          await convertTextToImages(context, givenText: text);
+      }
+      return;
+    }
+    if (isWord) {
+      switch (key) {
+        case 'to_pdf':
+          await convertDocxToPdf(context, folder: _folder, docxPath: path);
+          if (mounted) _refresh();
+        case 'to_image':
+          await convertDocxToImages(context, docxPath: path);
+        case 'to_text':
+          await convertDocxToText(context, docxPath: path);
+      }
+      return;
+    }
+    // A PDF or a picture becomes a document in My Files, then the tile runs on it.
+    final doc = await _importPickedDoc(f);
+    if (doc == null || !mounted) return;
+    _refresh();
+    if (key == 'to_pdf') {
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => PdfSuccessScreen(doc: doc)));
+      return;
+    }
+    await _convertDoc(key, doc);
+  }
+
   Future<void> _runTool(ToolSpec tool) async {
     final tk = AppTokens.of(context);
     final ok = await maybeShowToolGuide(
@@ -966,10 +1212,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       case 'qr_scan':
         final qrSrc = await _askSource();
         if (qrSrc == null || !mounted) return;
-        await Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => QrPage(source: qrSrc.name)),
-        );
+        await _openQr(qrSrc);
       case 'write_hand':
         await Navigator.push(
           context,
@@ -1127,33 +1370,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       case 'pdf_to_images':
         final d = await _pickDocument();
         if (d == null || !mounted) return;
-        final chosenFmt = await showGlassSheet<ExportFormat>(
-          context: context,
-          showDragHandle: true,
-          builder: (ctx) => SafeArea(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ListTile(
-                  leading: SfIcon('gallery', color: AppTokens.of(ctx).primary),
-                  title: Text(t('toJpg')),
-                  onTap: () => Navigator.pop(ctx, ExportFormat.jpg),
-                ),
-                ListTile(
-                  leading: SfIcon('d2img', color: AppTokens.of(ctx).primary),
-                  title: Text(t('toPng')),
-                  onTap: () => Navigator.pop(ctx, ExportFormat.png),
-                ),
-              ],
-            ),
-          ),
-        );
-        if (chosenFmt == null || !mounted) return;
-        try {
-          await exportDialog(context, d, format: chosenFmt);
-        } catch (e) {
-          if (mounted) _msg('Could not export: $e');
-        }
+        await _exportDocAsImages(d);
       case 'compress_pdf':
       case 'export_jpg':
       case 'export_png':
@@ -1443,6 +1660,10 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
             Navigator.pop(context);
             _runTool(tool);
           },
+          onConvert: (key) {
+            Navigator.pop(context);
+            _runConvert(key);
+          },
           onTogglePin: _togglePin,
           onShowGuide: (tool) {
             final tk = AppTokens.of(context);
@@ -1542,6 +1763,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
         embedded: true,
         onOpenSearch: _openSearch,
         onRunTool: _runTool,
+        onConvert: _runConvert,
         onTogglePin: _togglePin,
         onShowGuide: (tool) {
           final tk = AppTokens.of(context);
