@@ -675,7 +675,7 @@ class _MultiPageReviewScreenState extends State<MultiPageReviewScreen> {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
                 child: Row(
                   children: [
                     NChipButton(
@@ -704,6 +704,11 @@ class _MultiPageReviewScreenState extends State<MultiPageReviewScreen> {
                       sf: 'delete',
                       tooltip: t('deletePage'),
                       onTap: _saving || _pages.isEmpty ? null : () => _deletePageAt(cur),
+                    ),
+                    const SizedBox(width: 8),
+                    NGradientButton(
+                      label: t('save'),
+                      onTap: _saving || _pages.isEmpty ? null : _savePdfFlow,
                     ),
                   ],
                 ),
@@ -782,14 +787,6 @@ class _MultiPageReviewScreenState extends State<MultiPageReviewScreen> {
                                       style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: tk.textPrimary)),
                                 ],
                               ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: NGradientButton(
-                              label: t('save'),
-                              height: 52,
-                              onTap: _saving || _pages.isEmpty ? null : _savePdfFlow,
                             ),
                           ),
                         ],

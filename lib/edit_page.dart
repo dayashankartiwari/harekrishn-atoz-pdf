@@ -416,6 +416,20 @@ class _EditPageState extends State<EditPage> {
         return;
       }
 
+      final sure = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(t('deletePage')),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(t('cancel'))),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(t('delete'), style: const TextStyle(color: Color(0xFFE5484D))),
+            ),
+          ],
+        ),
+      );
+      if (sure != true || !mounted) return;
       _pushUndo();
       final removedAt = _sel;
       setState(() {
@@ -3209,14 +3223,16 @@ class _EditPageState extends State<EditPage> {
             children: [
               SfIcon(icon, size: 22, color: color),
               const SizedBox(height: 3),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: color,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w500,
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  style: TextStyle(
+                    color: color,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
               ),
             ],
