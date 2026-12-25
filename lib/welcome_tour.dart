@@ -441,7 +441,7 @@ class _Stage extends StatelessWidget {
                       const SizedBox(height: 11),
                       for (final w in const [1.0, 0.8, 1.0, 0.6])
                         Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.only(bottom: 7),
                           child: FractionallySizedBox(
                             widthFactor: w,
                             child: Container(height: 5, decoration: BoxDecoration(color: line, borderRadius: BorderRadius.circular(3))),
