@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -55,9 +56,31 @@ class _WelcomeTourState extends State<WelcomeTour> {
   final _pages = PageController();
   int _index = 0;
   static const _count = 6;
+  static const _autoAfter = Duration(seconds: 5);
+  Timer? _auto;
+  bool _sheetOpen = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _armAuto();
+  }
+
+  /// Moves to the next slide by itself after a pause. Any slide change (button, swipe) starts the pause again.
+  /// It stops on the last slide, where the person chooses Get started.
+  void _armAuto() {
+    _auto?.cancel();
+    if (_index >= _count - 1 || _sheetOpen) return;
+    _auto = Timer(_autoAfter, () {
+      if (mounted && _pages.hasClients) {
+        _pages.nextPage(duration: const Duration(milliseconds: 320), curve: Curves.easeOutCubic);
+      }
+    });
+  }
 
   @override
   void dispose() {
+    _auto?.cancel();
     _pages.dispose();
     super.dispose();
   }
@@ -70,12 +93,16 @@ class _WelcomeTourState extends State<WelcomeTour> {
     }
   }
 
-  void _pickLanguage() {
-    showGlassSheet<void>(
+  Future<void> _pickLanguage() async {
+    _sheetOpen = true;
+    _auto?.cancel();
+    await showGlassSheet<void>(
       context: context,
       showDragHandle: true,
       builder: (ctx) => SafeArea(child: LanguageList(onPicked: () => Navigator.pop(ctx))),
     );
+    _sheetOpen = false;
+    if (mounted) _armAuto();
   }
 
   @override
@@ -123,7 +150,10 @@ class _WelcomeTourState extends State<WelcomeTour> {
               child: PageView.builder(
                 controller: _pages,
                 itemCount: _count,
-                onPageChanged: (i) => setState(() => _index = i),
+                onPageChanged: (i) {
+                  setState(() => _index = i);
+                  _armAuto();
+                },
                 itemBuilder: (_, i) => _Slide(index: i, active: i == _index),
               ),
             ),

@@ -69,7 +69,12 @@ void main() {
     appLang.value = 'en';
     await tester.pumpWidget(const StartupHost());
     await waitFor(tester, find.text(t('tourContinue')), 'the first tour slide');
-    for (var i = 0; i < 5; i++) {
+    // Left alone, the tour moves to the next slide by itself.
+    expect(find.text(t('tourG2T')), findsNothing);
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text(t('tourG2T')), findsOneWidget);
+    for (var i = 0; i < 4; i++) {
       await tester.tap(find.text(t('tourContinue')));
       await tester.pump(const Duration(milliseconds: 900));
     }
