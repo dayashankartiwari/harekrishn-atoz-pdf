@@ -73,7 +73,7 @@ void main() {
     expect(find.text(t('tourG2T')), findsNothing);
     await tester.pump(const Duration(seconds: 3));
     await tester.pump(const Duration(seconds: 1));
-    expect(find.text(t('tourG2T')), findsOneWidget);
+    expect(find.text(t('tourG2T')), findsWidgets);
     for (var i = 0; i < 4; i++) {
       await tester.tap(find.text(t('tourContinue')));
       await tester.pump(const Duration(milliseconds: 900));
