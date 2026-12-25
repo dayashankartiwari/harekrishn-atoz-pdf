@@ -36,7 +36,7 @@ NHue hueOfTool(String id) => switch (id) {
       'id_card' || 'split_pdf' || 'write_hand' || 'lock_pdf' || 'pdf_to_images' || 'docx_to_images' || 'to_image' => NHue.pink,
       'extract_text' || 'reorder_pdf' || 'unlock_pdf' || 'import_photos' || 'to_text' => NHue.green,
       'edit_pdf' || 'add_text' || 'mask_details' || 'open_file' || 'docx_to_pdf' || 'to_pdf' => NHue.orange,
-      'qr_scan' || 'sign_pdf' || 'doodle' || 'unmask_pdf' || 'print_pdf' || 'import_files' => NHue.violet,
+      'qr_scan' || 'sign_pdf' || 'doodle' || 'unmask_pdf' || 'print_pdf' || 'import_files' || 'to_excel' => NHue.violet,
       _ => NHue.yellow,
     };
 

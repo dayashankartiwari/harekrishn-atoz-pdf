@@ -556,7 +556,7 @@ Future<void> convertScanPagesToOffice(
   required bool excel,
 }) async {
   if (pageImages.isEmpty) return;
-  final file = await _withProgress<File>(context, t(excel ? 'toExcelTitle' : 'toPowerPointTitle'), (job) async {
+  final file = await _withProgress<File>(context, t(excel ? 'toExcel' : 'toPpt'), (job) async {
     final pages = await _readImages(job, pageImages, excel ? 'scanToXlsx' : 'scanToPptx');
     job.status.value = t('convBuilding');
     return excel ? _writeXlsxFile(pages, name) : _writePptxFile(pages, name);
@@ -573,7 +573,7 @@ Future<void> convertPdfToOffice(
 }) async {
   final src = await pickPdf();
   if (src == null || !context.mounted) return;
-  final file = await _withProgress<File>(context, t(excel ? 'toExcelTitle' : 'toPowerPointTitle'), (job) async {
+  final file = await _withProgress<File>(context, t(excel ? 'toExcel' : 'toPpt'), (job) async {
     final pages = await _readPdf(job, src.$1, excel ? 'pdfToXlsx' : 'pdfToPptx');
     job.status.value = t('convBuilding');
     return excel ? _writeXlsxFile(pages, src.$2) : _writePptxFile(pages, src.$2);

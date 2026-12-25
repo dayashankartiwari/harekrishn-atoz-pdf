@@ -93,14 +93,14 @@ void main() {
     await start(tester);
     await tester.tap(find.text(t('tools')).last);
     await tester.pumpAndSettle();
-    // Convert tools are grouped into four tiles, so they are checked by the four group titles below.
+    // Convert tools are grouped into six tiles, so they are checked by the four group titles below.
     final missing = <String>[];
     for (final tool in allTools) {
       if (!tool.inToolsGrid || tool.category == ToolCategory.convert) continue;
       if (!await _scrollTo(tester, find.text(t(tool.titleKey)))) missing.add(tool.id);
     }
     expect(missing, isEmpty, reason: 'Tools missing from the Tools screen: $missing');
-    for (final key in ['toPdf', 'toWord', 'toImage', 'toText']) {
+    for (final key in ['toPdf', 'toWord', 'toImage', 'toText', 'toExcel', 'toPpt']) {
       expect(await _scrollTo(tester, find.text(t(key))), isTrue, reason: key);
     }
   });

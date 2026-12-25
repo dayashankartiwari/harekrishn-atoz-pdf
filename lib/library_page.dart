@@ -1005,11 +1005,12 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
 
   /// The sheet for a Convert tile: Camera, Gallery (Photos on iPhone), Files, My Files and, except for To Text, Type text.
   Future<_ConvSource?> _askConvertSource(String key) {
-    final title = t(switch (key) { 'to_pdf' => 'toPdf', 'to_word' => 'toWord', 'to_image' => 'toImage', _ => 'toText' });
+    final title = t(switch (key) { 'to_pdf' => 'toPdf', 'to_word' => 'toWord', 'to_image' => 'toImage', 'to_excel' => 'toExcel', 'to_ppt' => 'toPpt', _ => 'toText' });
     final filesSub = t(switch (key) {
       'to_pdf' => 'convFilesToPdf',
       'to_word' => 'convFilesToWord',
       'to_image' => 'convFilesToImage',
+      'to_excel' || 'to_ppt' => 'convFilesToOffice',
       _ => 'convFilesToText',
     });
     return showGlassSheet<_ConvSource>(
@@ -1052,7 +1053,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
               subtitle: t('docMyFilesSub'),
               onTap: () => Navigator.pop(ctx, _ConvSource.myFiles),
             ),
-            if (key != 'to_text')
+            if (key != 'to_text' && key != 'to_excel' && key != 'to_ppt')
               NSheetRow(
                 sf: 'etext',
                 hue: NHue.yellow,
@@ -1066,7 +1067,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     );
   }
 
-  /// Runs a Convert tile ('to_pdf', 'to_word', 'to_image', 'to_text') from the one source sheet.
+  /// Runs a Convert tile ('to_pdf', 'to_word', 'to_image', 'to_text', 'to_excel', 'to_ppt') from the one source sheet.
   Future<void> _runConvert(String key) async {
     final src = await _askConvertSource(key);
     if (src == null || !mounted) return;
@@ -1114,6 +1115,9 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
         await convertPdfToDocx(context, () async => (await doc.pdf.readAsBytes(), doc.name, doc.folder));
       case 'to_image':
         await _exportDocAsImages(doc);
+      case 'to_excel':
+      case 'to_ppt':
+        await convertPdfToOffice(context, () async => (await doc.pdf.readAsBytes(), doc.name, doc.folder), excel: key == 'to_excel');
       case 'to_text':
         await Navigator.push(context, MaterialPageRoute(builder: (_) => OcrScreen(doc: doc)));
         if (mounted) _refresh();
@@ -1139,6 +1143,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       'to_pdf' => isPicture || isPdf || isWord || isText,
       'to_word' => isPicture || isPdf || isText,
       'to_image' => isPicture || isPdf || isWord || isText,
+      'to_excel' || 'to_ppt' => isPicture || isPdf,
       _ => isPicture || isPdf || isWord,
     };
     if (!ok) {
@@ -1146,6 +1151,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
         'to_pdf' => 'Pick a picture, Word or text file',
         'to_word' => 'Pick a PDF, picture or text file',
         'to_image' => 'Pick a PDF, Word or text file',
+        'to_excel' || 'to_ppt' => 'Pick a PDF or picture file',
         _ => 'Pick a PDF, picture or Word file',
       });
       return;

@@ -24,6 +24,8 @@ const Map<String, String> _paths = {
   'p2img': '<rect x="3" y="3" width="11" height="14" rx="3"/><path d="M3 12l3-3a1.5 1.5 0 0 1 2 0l3 3M15 17.5h6M17.5 15L15 17.5l2.5 2.5"/>',
   'i2doc': '<path d="M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM14 3v5h5"/><path d="M9 14h6M9 17.5h4"/>',
   'p2doc': '<path d="M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM14 3v5h5"/><path d="M9 13.5h6M9 17h6"/>',
+  'p2xls': '<path d="M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM14 3v5h5"/><path d="M9 12.5h6M9 15h6M9 17.5h6M12 12v6"/>',
+  'p2ppt': '<path d="M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM14 3v5h5"/><rect x="8.5" y="12" width="7" height="4.5" rx=".8"/><path d="M12 16.5v2"/>',
   'd2pdf': '<path d="M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM14 3v5h5"/><path d="M9 14v4M9 14h1.3a1.2 1.2 0 0 1 0 2.4H9"/>',
   'd2img': '<path d="M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM14 3v5h5"/><path d="M8 18l2.5-2.5a1 1 0 0 1 1.4 0L14 18"/>',
   'atext': '<path d="M5 6V5h14v1M12 5v14M9 19h6"/>',
