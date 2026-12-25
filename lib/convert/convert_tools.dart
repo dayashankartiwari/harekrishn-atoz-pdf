@@ -28,7 +28,10 @@ import 'doc_model.dart';
 import 'docx_reader.dart';
 import 'docx_to_pdf.dart';
 import 'docx_writer.dart';
+import 'ocr_table.dart';
+import 'pptx_writer.dart';
 import 'raster_text.dart';
+import 'xlsx_writer.dart';
 import 'page_layout.dart';
 import 'text_blocks.dart';
 
@@ -449,6 +452,131 @@ Future<void> convertScanPages(
     final f = File('${dir.path}/${_safe(name)}.txt');
     await f.writeAsString(txt, flush: true);
     return f;
+  });
+  if (file == null || !context.mounted) return;
+  await deliverFile(context, file);
+}
+
+// ---- To Excel and To PowerPoint ----
+
+List<TextSeg> _ocrSegs(OcrPage p) => [
+      for (final (text, r) in p.lines) (text: text, l: r.left, t: r.top, r: r.right, b: r.bottom),
+    ];
+
+/// One page read for conversion: its picture, size and the words on it with their boxes.
+typedef _ReadPage = ({Uint8List picture, int width, int height, List<TextSeg> segs});
+
+Future<List<_ReadPage>> _readImages(_Job job, List<Uint8List> images, String caller) async {
+  final script = await loadOcrScript();
+  final out = <_ReadPage>[];
+  for (var i = 0; i < images.length; i++) {
+    job.check();
+    job.status.value = '${t('convReadingPage')} ${i + 1} / ${images.length}';
+    final ocr = await recognizePages([images[i]], script, caller: caller);
+    final (w, h) = await readImageDimensions(images[i]);
+    out.add((picture: images[i], width: w, height: h, segs: ocr.isEmpty ? const [] : _ocrSegs(ocr.first)));
+  }
+  return out;
+}
+
+/// Pages of a PDF: words are read straight from pages that hold text, and by the text reader from scanned pages.
+Future<List<_ReadPage>> _readPdf(_Job job, Uint8List pdf, String caller) async {
+  await pdfrxFlutterInitialize();
+  final doc = await PdfDocument.openData(pdf);
+  final out = <_ReadPage>[];
+  OcrScript? script;
+  try {
+    final total = doc.pages.length;
+    for (var i = 0; i < total; i++) {
+      job.check();
+      job.status.value = '${t('convPage')} ${i + 1} / $total';
+      final page = doc.pages[i];
+      final jpg = await _renderPageJpg(doc, i, 2000);
+      final (w, h) = await readImageDimensions(jpg);
+      final pt = await page.loadStructuredText();
+      if (pt.fullText.trim().length >= 12) {
+        final k = w / page.width; // PDF points to picture pixels
+        final ph = page.height;
+        out.add((
+          picture: jpg,
+          width: w,
+          height: h,
+          segs: [
+            for (final f in pt.fragments)
+              if (f.text.trim().isNotEmpty)
+                (text: f.text, l: f.bounds.left * k, t: (ph - f.bounds.top) * k, r: f.bounds.right * k, b: (ph - f.bounds.bottom) * k),
+          ],
+        ));
+      } else {
+        job.status.value = '${t('convReadingPage')} ${i + 1} / $total';
+        script ??= await loadOcrScript();
+        final ocr = await recognizePages([jpg], script, caller: caller);
+        out.add((picture: jpg, width: w, height: h, segs: ocr.isEmpty ? const [] : _ocrSegs(ocr.first)));
+      }
+    }
+  } finally {
+    await doc.dispose();
+  }
+  return out;
+}
+
+Future<File> _writeXlsxFile(List<_ReadPage> pages, String name) async {
+  final sheets = <XSheet>[];
+  for (var i = 0; i < pages.length; i++) {
+    final rows = segmentsToRows(pages[i].segs, pages[i].width.toDouble());
+    if (rows.isNotEmpty) sheets.add(XSheet('Page ${i + 1}', rows));
+  }
+  if (sheets.isEmpty) throw StateError(t('nothingToRead'));
+  final dir = await getTemporaryDirectory();
+  final f = File('${dir.path}/${_safe(name)}.xlsx');
+  await f.writeAsBytes(await compute(_xlsxIsolate, sheets), flush: true);
+  return f;
+}
+
+Uint8List _xlsxIsolate(List<XSheet> sheets) => buildXlsx(sheets);
+
+Future<File> _writePptxFile(List<_ReadPage> pages, String name) async {
+  if (pages.isEmpty) throw StateError(t('nothingToRead'));
+  final slides = [
+    for (final p in pages) PptxSlide(image: p.picture, png: false, width: p.width, height: p.height, lines: p.segs),
+  ];
+  final dir = await getTemporaryDirectory();
+  final f = File('${dir.path}/${_safe(name)}.pptx');
+  await f.writeAsBytes(await compute(_pptxIsolate, slides), flush: true);
+  return f;
+}
+
+Uint8List _pptxIsolate(List<PptxSlide> slides) => buildPptx(slides);
+
+/// Scanned page pictures to Excel (one sheet per page) or PowerPoint (one slide per page).
+Future<void> convertScanPagesToOffice(
+  BuildContext context,
+  List<Uint8List> pageImages,
+  String name, {
+  required bool excel,
+}) async {
+  if (pageImages.isEmpty) return;
+  final file = await _withProgress<File>(context, t(excel ? 'toExcelTitle' : 'toPowerPointTitle'), (job) async {
+    final pages = await _readImages(job, pageImages, excel ? 'scanToXlsx' : 'scanToPptx');
+    job.status.value = t('convBuilding');
+    return excel ? _writeXlsxFile(pages, name) : _writePptxFile(pages, name);
+  });
+  if (file == null || !context.mounted) return;
+  await deliverFile(context, file);
+}
+
+/// A PDF to Excel or PowerPoint.
+Future<void> convertPdfToOffice(
+  BuildContext context,
+  Future<(Uint8List bytes, String name, String folder)?> Function() pickPdf, {
+  required bool excel,
+}) async {
+  final src = await pickPdf();
+  if (src == null || !context.mounted) return;
+  final file = await _withProgress<File>(context, t(excel ? 'toExcelTitle' : 'toPowerPointTitle'), (job) async {
+    final pages = await _readPdf(job, src.$1, excel ? 'pdfToXlsx' : 'pdfToPptx');
+    job.status.value = t('convBuilding');
+    return excel ? _writeXlsxFile(pages, src.$2) : _writePptxFile(pages, src.$2);
   });
   if (file == null || !context.mounted) return;
   await deliverFile(context, file);
