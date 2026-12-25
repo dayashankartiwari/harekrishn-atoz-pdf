@@ -598,6 +598,21 @@ Future<void> convertDocxToText(BuildContext context, {String? docxPath}) async {
   await deliverFile(context, file);
 }
 
+/// Turns a picked .txt file into a temporary PDF file. Returns the PDF path, or null when cancelled or failed.
+Future<String?> textFileToTempPdf(BuildContext context, String txtPath) async {
+  final text = await File(txtPath).readAsString();
+  if (!context.mounted) return null;
+  final file = await _withProgress<File>(context, t('docsToPdfTitle'), (job) async {
+    final docx = await _writeDocx(_textToBlocks(TextBoxSpec(text: text, size: 12)), 'Text');
+    final bytes = await _docxToPdfBytes(docx.path, job);
+    final dir = await getTemporaryDirectory();
+    final f = File('${dir.path}/${_safe(_baseName(txtPath))}.pdf');
+    await f.writeAsBytes(bytes, flush: true);
+    return f;
+  });
+  return file?.path;
+}
+
 /// Turns a picked .docx into a temporary PDF file so every PDF tool can work on it.
 /// Returns the PDF path, or null when cancelled or failed.
 Future<String?> docxToTempPdf(BuildContext context, String docxPath) async {

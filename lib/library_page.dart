@@ -662,12 +662,15 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       _msg('Could not read ${f.name}');
       return null;
     }
-    if (!RegExp(r'\.(pdf|docx|jpg|jpeg|png)$', caseSensitive: false).hasMatch(path)) {
-      _msg('Pick a PDF, Word or picture file');
+    if (!RegExp(r'\.(pdf|docx|txt|jpg|jpeg|png)$', caseSensitive: false).hasMatch(path)) {
+      _msg('Pick a PDF, Word, text or picture file');
       return null;
     }
     if (path.toLowerCase().endsWith('.docx')) {
       path = await docxToTempPdf(context, path);
+      if (path == null || !mounted) return null;
+    } else if (path.toLowerCase().endsWith('.txt')) {
+      path = await textFileToTempPdf(context, path);
       if (path == null || !mounted) return null;
     }
     try {
@@ -825,7 +828,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           NSheetTitle(t('chooseDoc')),
-          if (withCamera && !lockedOnly) ...[
+          if (withCamera) ...[
             NSheetRow(
               sf: 'camera',
               hue: NHue.blue,
@@ -1404,7 +1407,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
           if (mounted) _msg('Could not export: $e');
         }
       case 'unmask_pdf':
-        final d = await _pickDocument(lockedOnly: true);
+        final d = await _pickDocument(lockedOnly: true, withCamera: false);
         if (d == null || !mounted) return;
         if (!d.hasMask) {
           _msg('This document has no draft mask boxes.');
@@ -1414,7 +1417,11 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       case 'unlock_pdf':
         final unlockSrc = await _askDocSource(lockedOnly: true);
         if (unlockSrc == null || !mounted) return;
-        if (unlockSrc == _DocSource.device) {
+        if (unlockSrc == _DocSource.camera || unlockSrc == _DocSource.gallery) {
+          // Pictures are never locked, so they are saved as a normal PDF.
+          final made = await _docFromSource(unlockSrc);
+          if (made != null && mounted) _msg(t('photosNotLocked'));
+        } else if (unlockSrc == _DocSource.device) {
           await _fromFiles();
         } else if (Store.all().any((d) => d.locked)) {
           await _selectFolder(Store.safeFolder);
