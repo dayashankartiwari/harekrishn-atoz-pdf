@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 
 import 'dart:math' as math;
 
+import 'text_box.dart';
 import 'camera_page.dart';
 import 'crop_page.dart';
 import 'design/progress_sheet.dart';
@@ -83,6 +84,8 @@ class _Page {
             o.aspect,
             mask: o.mask,
             watermark: o.watermark,
+            text: o.text,
+            renderW: o.renderW,
           ),
       ],
       id: id,
@@ -1690,60 +1693,80 @@ class _EditPageState extends State<EditPage> {
   }
 
   Future<void> _addText({int? replaceIndex}) async {
-    final res =
-        await showDialog<
-          ({String text, Color color, String fontKind, bool bold})
-        >(
-          context: context,
-          builder: (_) => _AddTextDialog(
-            title: t('addText'),
-            cancelLabel: t('cancel'),
-            confirmLabel: replaceIndex != null ? t('done') : t('add'),
-          ),
-        );
-    if (res == null || res.text.trim().isEmpty) return;
-    final text = res.text;
-    final color = res.color;
-    final fontKind = res.fontKind;
-    final bold = res.bold;
-    final family = switch (fontKind) {
-      'Serif' => 'serif',
-      'Mono' => 'monospace',
-      _ => null,
-    };
-    final tp = TextPainter(
-      text: TextSpan(
-        text: text,
-        style: TextStyle(
-          color: color,
-          fontSize: 64,
-          fontFamily: family,
-          fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    final rec = ui.PictureRecorder();
-    tp.paint(ui.Canvas(rec), Offset.zero);
-    final w = tp.width.ceil().clamp(1, 4096);
-    final h = tp.height.ceil().clamp(1, 4096);
-    final png = await _pngOf(rec.endRecording(), w, h);
-    if (replaceIndex != null && replaceIndex < _cur.overlays.length) {
+    final editing = replaceIndex != null && replaceIndex < _cur.overlays.length;
+    final prev = editing ? _cur.overlays[replaceIndex] : null;
+    final res = await showTextBoxEditor(context, initial: prev?.text, editing: editing);
+    if (res == null || !mounted) return;
+    final list = _cur.overlays;
+    if (editing && prev != null) {
+      switch (res.action) {
+        case TextBoxAction.delete:
+          _pushUndo();
+          setState(() {
+            list.removeAt(replaceIndex);
+            _selOverlay = null;
+          });
+          return;
+        case TextBoxAction.front:
+          _pushUndo();
+          setState(() {
+            list.add(list.removeAt(replaceIndex));
+            _selOverlay = list.length - 1;
+          });
+          return;
+        case TextBoxAction.back:
+          _pushUndo();
+          setState(() {
+            list.insert(0, list.removeAt(replaceIndex));
+            _selOverlay = 0;
+          });
+          return;
+        case TextBoxAction.copy:
+          _pushUndo();
+          setState(() {
+            list.add(
+              PageOverlay(
+                prev.png,
+                (prev.fx + 0.04).clamp(0.0, 1 - prev.fw),
+                prev.fy + 0.03,
+                prev.fw,
+                prev.aspect,
+                text: prev.text,
+                renderW: prev.renderW,
+              ),
+            );
+            _selOverlay = list.length - 1;
+          });
+          return;
+        case TextBoxAction.save:
+          break;
+      }
+    }
+    if (res.spec.text.trim().isEmpty) return;
+    final r = await renderTextBox(res.spec);
+    if (!mounted) return;
+    if (editing && prev != null) {
       _pushUndo();
-      final prev = _cur.overlays[replaceIndex];
+      // The box keeps the size it has on the page, scaled by how much the picture grew or shrank.
+      final fw = ((prev.renderW == null ? prev.fw : prev.fw * r.width / prev.renderW!)).clamp(0.05, 1.0).toDouble();
       setState(() {
-        _cur.overlays[replaceIndex] = PageOverlay(
-          png,
-          prev.fx,
+        list[replaceIndex] = PageOverlay(
+          r.png,
+          prev.fx.clamp(0.0, 1 - fw),
           prev.fy,
-          prev.fw,
-          h / w,
+          fw,
+          r.aspect,
           mask: prev.mask,
           watermark: prev.watermark,
+          text: res.spec,
+          renderW: r.width,
         );
       });
     } else {
-      _addOverlay(png, h / w, 0.4);
+      setState(() {
+        list.add(PageOverlay(r.png, 0.3, 0.4, r.pageFraction, r.aspect, text: res.spec, renderW: r.width));
+        _selOverlay = list.length - 1;
+      });
     }
   }
 
@@ -2458,6 +2481,10 @@ class _EditPageState extends State<EditPage> {
                                       },
                                       onPanUpdate: (d) => setState(() {
                                         final o = p.overlays[i];
+                                        if (o.text?.locked == true) {
+                                          _selOverlay = i;
+                                          return;
+                                        }
                                         o.fx = (o.fx + d.delta.dx / w).clamp(
                                           0.0,
                                           1 - o.fw,
@@ -2487,7 +2514,7 @@ class _EditPageState extends State<EditPage> {
                                       ),
                                     ),
                                   ),
-                                  if (_selOverlay == i)
+                                  if (_selOverlay == i && p.overlays[i].text?.locked != true)
                                     Positioned(
                                       right: -10,
                                       bottom: -10,
@@ -2615,6 +2642,12 @@ class _EditPageState extends State<EditPage> {
                             activeColor: Colors.amber,
                             onChanged: (v) => setState(() => o.aspect = v),
                           ),
+                        ),
+                      if (o.text != null)
+                        IconButton(
+                          tooltip: t('edit'),
+                          icon: const Icon(Icons.edit_rounded, color: Colors.white70),
+                          onPressed: () => _addText(replaceIndex: p.overlays.indexOf(o)),
                         ),
                       IconButton(
                         tooltip: t('remove'),
@@ -3314,113 +3347,6 @@ class _EditPageState extends State<EditPage> {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _AddTextDialog extends StatefulWidget {
-  const _AddTextDialog({
-    required this.title,
-    required this.cancelLabel,
-    required this.confirmLabel,
-  });
-
-  final String title;
-  final String cancelLabel;
-  final String confirmLabel;
-
-  @override
-  State<_AddTextDialog> createState() => _AddTextDialogState();
-}
-
-class _AddTextDialogState extends State<_AddTextDialog> {
-  final _tc = TextEditingController();
-  var _color = Colors.black;
-  var _fontKind = 'Sans';
-  var _bold = false;
-
-  static const _palette = [
-    Colors.black,
-    Color(0xFF1D4ED8),
-    Color(0xFFB91C1C),
-    Color(0xFF047857),
-    Color(0xFF6D28D9),
-    Colors.white,
-  ];
-
-  @override
-  void dispose() {
-    _tc.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(widget.title),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          TextField(controller: _tc, autofocus: true),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              for (final c in _palette)
-                GestureDetector(
-                  onTap: () => setState(() => _color = c),
-                  child: Container(
-                    width: 24,
-                    height: 24,
-                    margin: const EdgeInsets.only(right: 8),
-                    decoration: BoxDecoration(
-                      color: c,
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: _color == c
-                            ? Theme.of(context).colorScheme.primary
-                            : Colors.grey.shade400,
-                        width: _color == c ? 2.5 : 1,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 6,
-            children: [
-              for (final f in const ['Sans', 'Serif', 'Mono'])
-                ChoiceChip(
-                  label: Text(f),
-                  selected: _fontKind == f,
-                  onSelected: (_) => setState(() => _fontKind = f),
-                ),
-              FilterChip(
-                label: const Text('Bold'),
-                selected: _bold,
-                onSelected: (v) => setState(() => _bold = v),
-              ),
-            ],
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(widget.cancelLabel),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(context, (
-            text: _tc.text,
-            color: _color,
-            fontKind: _fontKind,
-            bold: _bold,
-          )),
-          child: Text(widget.confirmLabel),
-        ),
-      ],
     );
   }
 }

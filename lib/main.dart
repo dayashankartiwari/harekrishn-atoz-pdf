@@ -1,3 +1,4 @@
+import 'camera_page.dart' show CameraWarmup;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -15,6 +16,7 @@ String? lastStartStoppedAt;
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  CameraWarmup.start();
   debugPrint('[SPLASH] main_entry t=${DateTime.now().millisecondsSinceEpoch}');
   debugPrint('[SPLASH] run_app t=${DateTime.now().millisecondsSinceEpoch}');
   runApp(StartupHost(onBootStep: (prev) => lastStartStoppedAt = prev));

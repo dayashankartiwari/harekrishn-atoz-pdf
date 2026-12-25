@@ -1,7 +1,7 @@
-# Where tools get their document (v1.2.35)
+# Where tools get their document (v1.2.41)
 
 ## Document chooser
-Every PDF tool opens the same sheet, "Choose a document". Code: `_askDocSource` in `lib/library_page.dart`.
+Tools open one sheet, "Choose a document". Code: `_askDocSource` in `lib/library_page.dart`.
 
 | Row | What it does |
 | --- | --- |
@@ -10,11 +10,14 @@ Every PDF tool opens the same sheet, "Choose a document". Code: `_askDocSource` 
 | Files | A PDF, Word or picture file from the phone. Word is turned into a PDF first |
 | My Files | A document already in ScanFam |
 
-Unlock PDF and Unmask PDF show only Files and My Files, because camera and gallery pictures are never locked.
+These tools show only Files and My Files, because they start from a PDF or a document: Merge, Split, Reorder, Edit, Compress, PDF to images, JPG export, PNG export, Save as text and Print. Unlock PDF and Unmask PDF also show only Files and My Files, with locked-file wording.
 
-Tools that use the chooser: Merge, Split, Reorder, Edit, Compress, Add and Remove Watermark, Sign, Add text, Doodle, Highlight, Lock, Unlock, Mask, Unmask.
+All other tools show the four rows: Add and Remove Watermark, Sign, Add text, Doodle, Highlight, Lock, Mask, Crop, Rotate, Enhance, Extract pages, Extract text, Translate, Rebuild.
 
-Merge: Camera and Gallery make a new document, then My Files opens so it can be picked with the others. Files picks two or more PDF or Word files and merges them.
+Merge: Files picks two or more PDF or Word files and merges them. My Files opens the folder so the files can be picked.
+
+## ID Card
+The ID Card tile opens the sheet Camera, Gallery (Photos on iPhone), Files. Camera opens a camera locked to ID card (no mode row). Gallery and Files pick the front, then ask about the back and pick it from the same place. The Scan screen camera still has the ID card mode in its mode row.
 
 ## Picking Word files
 - Android greys out .docx files whose type it does not know. The pickers show every file and check the name after picking (`FileType.any`).
@@ -27,11 +30,13 @@ Each tile opens one sheet. Code: `_runConvert` in `lib/library_page.dart`.
 
 | Row | To PDF | To Word | To Image | To Text |
 | --- | --- | --- | --- | --- |
-| Camera | Scan, save as PDF | Scan, read words, make .docx | Scan, then JPG or PNG | Scan, read words |
-| Gallery (Photos on iPhone) | Same, from pictures | Same | Same | Same |
+| Camera | Scan, save as PDF | Scan, read words, make .docx | Not shown | Scan, read words |
+| Gallery (Photos on iPhone) | Same, from pictures | Same | Not shown | Same |
 | Files | Picture, Word or .txt | PDF, picture or .txt | PDF, Word, picture or .txt | PDF, picture or Word |
 | My Files | Save a PDF copy | PDF to .docx | JPG or PNG pages | Read the words |
 | Type text | Yes | Yes | Yes | No |
+
+To Image starts from a document, so its sheet shows Files, My Files and Type text only.
 
 - Files looks at the file type. A file type a tile cannot use shows "Pick a ..." and nothing runs.
 - A picked PDF or picture is first saved as a document in My Files, then converted.

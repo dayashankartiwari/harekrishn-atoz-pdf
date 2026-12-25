@@ -1,12 +1,15 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pdf_maker/camera_page.dart';
 import 'package:pdf_maker/design/startup_splash.dart';
+import 'package:pdf_maker/edit_page.dart';
 import 'package:pdf_maker/l10n.dart';
 import 'package:pdf_maker/library_page.dart';
 import 'package:pdf_maker/main.dart' show buildAppTheme;
 import 'package:pdf_maker/math_page.dart';
 import 'package:pdf_maker/onboarding.dart' show welcomedKey;
+import 'package:pdf_maker/screens/import_session.dart';
 import 'package:pdf_maker/tools/tool_registry.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -40,6 +43,27 @@ void main() {
     await tester.pumpAndSettle(const Duration(seconds: 3));
   }
 
+  /// Pumps until [item] is on screen. Fails loudly when it never shows.
+  Future<void> waitFor(WidgetTester tester, Finder item, String what, {int seconds = 90}) async {
+    for (var i = 0; i < seconds * 2 && item.evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+    expect(item, findsWidgets, reason: 'Never showed: $what');
+  }
+
+  /// Opens the camera from the Home Camera tile and waits until the live picture is there.
+  Future<void> openLiveCamera(WidgetTester tester) async {
+    await tester.tap(find.text(t('camera')).first);
+    await tester.pump(const Duration(milliseconds: 500));
+    await waitFor(tester, find.byKey(const Key('cam_live')), 'the live camera picture');
+  }
+
+  /// Presses the phone's Back button.
+  Future<void> pressBack(WidgetTester tester) async {
+    await tester.binding.handlePopRoute();
+    await tester.pump(const Duration(milliseconds: 600));
+  }
+
   testWidgets('app starts on My Files', (tester) async {
     await start(tester);
     expect(find.byType(LibraryPage), findsOneWidget);
@@ -59,6 +83,64 @@ void main() {
     for (final key in ['toPdf', 'toWord', 'toImage', 'toText']) {
       expect(await _scrollTo(tester, find.text(t(key))), isTrue, reason: key);
     }
+  });
+
+  testWidgets('camera: X closes the camera and does not open the editor', (tester) async {
+    await start(tester);
+    await openLiveCamera(tester);
+    await tester.tap(find.byKey(const Key('cam_close')));
+    await tester.pumpAndSettle(const Duration(seconds: 2));
+    expect(find.byType(CameraPage), findsNothing);
+    expect(find.byType(ImportSessionPage), findsNothing);
+    expect(find.byType(LibraryPage), findsOneWidget);
+  });
+
+  testWidgets('camera: Back button closes the camera', (tester) async {
+    await start(tester);
+    await openLiveCamera(tester);
+    await pressBack(tester);
+    await tester.pumpAndSettle(const Duration(seconds: 2));
+    expect(find.byType(CameraPage), findsNothing);
+    expect(find.byType(ImportSessionPage), findsNothing);
+  });
+
+  testWidgets('camera: tick opens the editor, Back returns to the camera, X leaves', (tester) async {
+    await start(tester);
+    await openLiveCamera(tester);
+    await tester.tap(find.byKey(const Key('cam_shutter')));
+    await waitFor(tester, find.byKey(const Key('cam_shot_0')), 'the photo in the strip');
+    await tester.tap(find.byKey(const Key('cam_done')));
+    await waitFor(tester, find.byType(ImportSessionPage), 'the crop screen');
+    await pressBack(tester);
+    await waitFor(tester, find.byKey(const Key('cam_shutter')), 'the camera after Back');
+    expect(find.byType(ImportSessionPage), findsNothing);
+    expect(find.byKey(const Key('cam_shot_0')), findsOneWidget, reason: 'the photo should be kept');
+    await waitFor(tester, find.byKey(const Key('cam_live')), 'the live picture again');
+    await tester.tap(find.byKey(const Key('cam_close')));
+    await tester.pumpAndSettle(const Duration(seconds: 2));
+    expect(find.byType(CameraPage), findsNothing);
+    expect(find.byType(ImportSessionPage), findsNothing);
+    expect(find.byType(LibraryPage), findsOneWidget);
+  });
+
+  testWidgets('ID card: Front only goes to the editor and Back returns to the camera', (tester) async {
+    await start(tester);
+    await tester.tap(find.text(t('tools')).last);
+    await tester.pumpAndSettle();
+    final idTitle = t(allTools.firstWhere((x) => x.id == 'id_card').titleKey);
+    expect(await _scrollTo(tester, find.text(idTitle)), isTrue);
+    await tester.tap(find.text(idTitle).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(t('camera')).last);
+    await tester.pump(const Duration(milliseconds: 500));
+    await waitFor(tester, find.byKey(const Key('cam_live')), 'the live camera picture');
+    expect(find.text(t('modeQr').toUpperCase()), findsNothing, reason: 'the ID card camera has no mode row');
+    await tester.tap(find.byKey(const Key('cam_shutter')));
+    await waitFor(tester, find.text(t('backSide')), 'the Back side question');
+    await tester.tap(find.text(t('frontOnly')));
+    await waitFor(tester, find.byType(EditPage), 'the editor');
+    await pressBack(tester);
+    await waitFor(tester, find.byKey(const Key('cam_shutter')), 'the camera after Back');
   });
 
   testWidgets('Settings screen opens and shows the version', (tester) async {

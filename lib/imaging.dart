@@ -1,3 +1,4 @@
+import 'text_box.dart' show TextBoxSpec;
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -439,6 +440,8 @@ class PageOverlay {
     this.aspect, {
     this.mask = false,
     this.watermark = false,
+    this.text,
+    this.renderW,
   });
 
   final Uint8List png;
@@ -448,6 +451,12 @@ class PageOverlay {
 
   /// Added by the Watermark tool. Can be removed again, and left out when sharing.
   final bool watermark;
+
+  /// How a text box was styled, so it can be edited again. Null for other overlays.
+  final TextBoxSpec? text;
+
+  /// Pixel width the text box picture was drawn at, to keep its size on the page when the style changes.
+  final int? renderW;
 }
 
 Uint8List maskPng() {
