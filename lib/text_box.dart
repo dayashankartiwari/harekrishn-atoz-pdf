@@ -119,8 +119,14 @@ String? _family(String font) => switch (font) {
   _ => null,
 };
 
-/// Draws the box as a picture with a transparent background, at 3 pixels per point.
-Future<RenderedTextBox> renderTextBox(TextBoxSpec s) async {
+class _BoxPlan {
+  _BoxPlan(this.tp, this.pad, this.line, this.boxW, this.boxH, this.margin, this.innerW, this.innerH, this.turn, this.cw, this.ch);
+  final TextPainter tp;
+  final double pad, line, boxW, boxH, margin, innerW, innerH, turn;
+  final int cw, ch;
+}
+
+_BoxPlan _plan(TextBoxSpec s) {
   const scale = 3.0;
   final heavy = s.bold || s.font == 'Bold';
   final decorations = [
@@ -161,8 +167,11 @@ Future<RenderedTextBox> renderTextBox(TextBoxSpec s) async {
   final cw = (innerW * math.cos(turn).abs() + innerH * math.sin(turn).abs()).ceil().clamp(1, 4096);
   final ch = (innerW * math.sin(turn).abs() + innerH * math.cos(turn).abs()).ceil().clamp(1, 4096);
 
-  final rec = ui.PictureRecorder();
-  final canvas = Canvas(rec);
+  return _BoxPlan(tp, pad, line, boxW, boxH, margin, innerW, innerH, turn, cw, ch);
+}
+
+void _paintBox(Canvas canvas, _BoxPlan p, TextBoxSpec s) {
+  final (tp, pad, line, boxW, boxH, margin, innerW, innerH, turn, cw, ch) = (p.tp, p.pad, p.line, p.boxW, p.boxH, p.margin, p.innerW, p.innerH, p.turn, p.cw, p.ch);
   canvas.translate(cw / 2, ch / 2);
   canvas.rotate(turn);
   canvas.translate(-innerW / 2, -innerH / 2);
@@ -199,9 +208,33 @@ Future<RenderedTextBox> renderTextBox(TextBoxSpec s) async {
   tp.paint(canvas, Offset(margin + line / 2 + pad, margin + line / 2 + pad));
   if (s.opacity < 1) canvas.restore();
 
-  final image = await rec.endRecording().toImage(cw, ch);
+}
+
+/// Draws the box as a picture with a transparent background, at 3 pixels per point.
+Future<RenderedTextBox> renderTextBox(TextBoxSpec s) async {
+  final p = _plan(s);
+  final rec = ui.PictureRecorder();
+  _paintBox(Canvas(rec), p, s);
+  final image = await rec.endRecording().toImage(p.cw, p.ch);
   final data = await image.toByteData(format: ui.ImageByteFormat.png);
-  return RenderedTextBox(data!.buffer.asUint8List(), cw, ch);
+  return RenderedTextBox(data!.buffer.asUint8List(), p.cw, p.ch);
+}
+
+/// Draws the box straight on screen, so the Add text sheet can show changes at once.
+class _BoxPreview extends CustomPainter {
+  _BoxPreview(this.s);
+  final TextBoxSpec s;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = _plan(s);
+    final k = math.min(size.width / p.cw, size.height / p.ch).clamp(0.0, 1.0);
+    canvas.translate((size.width - p.cw * k) / 2, (size.height - p.ch * k) / 2);
+    canvas.scale(k);
+    _paintBox(canvas, p, s);
+  }
+
+  @override
+  bool shouldRepaint(_BoxPreview old) => old.s != s;
 }
 
 enum TextBoxAction { save, copy, delete, front, back }
@@ -213,13 +246,15 @@ class TextBoxResult {
 }
 
 /// The Add text sheet. [editing] shows the Copy, Delete, Front and Back buttons of a box already on the page.
-Future<TextBoxResult?> showTextBoxEditor(BuildContext context, {TextBoxSpec? initial, bool editing = false}) {
+Future<TextBoxResult?> showTextBoxEditor(BuildContext context, {TextBoxSpec? initial, bool editing = false, bool document = false}) {
   return showModalBottomSheet<TextBoxResult>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
+    backgroundColor: Theme.of(context).colorScheme.surface.withValues(alpha: 1),
+    barrierColor: Colors.black54,
     showDragHandle: true,
-    builder: (_) => _TextBoxEditor(initial: initial ?? const TextBoxSpec(), editing: editing),
+    builder: (_) => _TextBoxEditor(initial: initial ?? const TextBoxSpec(), editing: editing, document: document),
   );
 }
 
@@ -243,10 +278,13 @@ const _fillColours = [
 const _highlightColours = [Color(0xFFFFEB3B), Color(0xFF9CFF8A), Color(0xFFFF9ED2), Color(0xFF8FD3FF)];
 
 class _TextBoxEditor extends StatefulWidget {
-  const _TextBoxEditor({required this.initial, required this.editing});
+  const _TextBoxEditor({required this.initial, required this.editing, this.document = false});
 
   final TextBoxSpec initial;
   final bool editing;
+
+  /// Typed text for a PDF, Word file or pictures: only what a document can carry (font, size, style, align, spacing, colour).
+  final bool document;
 
   @override
   State<_TextBoxEditor> createState() => _TextBoxEditorState();
@@ -256,16 +294,9 @@ class _TextBoxEditorState extends State<_TextBoxEditor> {
   late TextBoxSpec _s = widget.initial;
   late final TextEditingController _tc = TextEditingController(text: widget.initial.text);
   int _tab = 0;
-  Uint8List? _preview;
-  int _serial = 0;
 
-  static const _tabs = ['tbTabText', 'tbTabStyle', 'tbTabColour', 'tbTabBox', 'tbTabPlace'];
-
-  @override
-  void initState() {
-    super.initState();
-    _redraw();
-  }
+  static const _allTabs = ['tbTabText', 'tbTabStyle', 'tbTabColour', 'tbTabBox', 'tbTabPlace'];
+  List<String> get _tabs => widget.document ? _allTabs.sublist(0, 3) : _allTabs;
 
   @override
   void dispose() {
@@ -273,16 +304,7 @@ class _TextBoxEditorState extends State<_TextBoxEditor> {
     super.dispose();
   }
 
-  Future<void> _redraw() async {
-    final id = ++_serial;
-    final r = await renderTextBox(_s);
-    if (mounted && id == _serial) setState(() => _preview = r.png);
-  }
-
-  void _set(TextBoxSpec s) {
-    setState(() => _s = s);
-    _redraw();
-  }
+  void _set(TextBoxSpec s) => setState(() => _s = s);
 
   void _finish(TextBoxAction action) {
     if (action == TextBoxAction.save && _s.text.trim().isEmpty) return;
@@ -358,8 +380,8 @@ class _TextBoxEditorState extends State<_TextBoxEditor> {
           controller: _tc,
           autofocus: !widget.editing,
           minLines: 2,
-          maxLines: 5,
-          decoration: InputDecoration(hintText: t('tbTypeHere'), border: const OutlineInputBorder()),
+          maxLines: widget.document ? 10 : 5,
+          decoration: InputDecoration(hintText: t(widget.document ? 'fromTextHint' : 'tbTypeHere'), border: const OutlineInputBorder()),
           onChanged: (v) => _set(_s.copyWith(text: v)),
         );
       case 1:
@@ -370,7 +392,7 @@ class _TextBoxEditorState extends State<_TextBoxEditor> {
             Wrap(
               spacing: 6,
               children: [
-                for (final f in const ['Sans', 'Serif', 'Mono', 'Hand', 'Bold'])
+                for (final f in widget.document ? const ['Sans', 'Serif', 'Mono'] : const ['Sans', 'Serif', 'Mono', 'Hand', 'Bold'])
                   ChoiceChip(label: Text(f), selected: _s.font == f, onSelected: (_) => _set(_s.copyWith(font: f))),
               ],
             ),
@@ -382,7 +404,7 @@ class _TextBoxEditorState extends State<_TextBoxEditor> {
                 _toggle(const Text('B'), _s.bold, () => _set(_s.copyWith(bold: !_s.bold)), tooltip: t('tbBold')),
                 _toggle(const Text('I', style: TextStyle(fontStyle: FontStyle.italic)), _s.italic, () => _set(_s.copyWith(italic: !_s.italic)), tooltip: t('tbItalic')),
                 _toggle(const Text('U', style: TextStyle(decoration: TextDecoration.underline)), _s.underline, () => _set(_s.copyWith(underline: !_s.underline)), tooltip: t('tbUnderline')),
-                _toggle(const Text('S', style: TextStyle(decoration: TextDecoration.lineThrough)), _s.strike, () => _set(_s.copyWith(strike: !_s.strike)), tooltip: t('tbStrike')),
+                if (!widget.document) _toggle(const Text('S', style: TextStyle(decoration: TextDecoration.lineThrough)), _s.strike, () => _set(_s.copyWith(strike: !_s.strike)), tooltip: t('tbStrike')),
               ],
             ),
             _label('tbAlign'),
@@ -403,12 +425,14 @@ class _TextBoxEditorState extends State<_TextBoxEditor> {
           children: [
             _label('tbTextColour'),
             _swatches(_textColours, _s.color, (c) => _set(_s.copyWith(color: c))),
+            if (!widget.document) ...[
             _label('tbBackground'),
             _swatches(_fillColours, _s.fill, (c) => _set(c == null ? _s.copyWith(clearFill: true) : _s.copyWith(fill: c)), none: true),
             _label('tbHighlight'),
             _swatches(_highlightColours, _s.highlight, (c) => _set(c == null ? _s.copyWith(clearHighlight: true) : _s.copyWith(highlight: c)), none: true),
             _label('tbOpacity'),
             _slider(_s.opacity, 0.1, 1.0, (v) => _set(_s.copyWith(opacity: (v * 20).round() / 20)), '${(_s.opacity * 100).round()}%'),
+            ],
           ],
         );
       case 3:
@@ -483,9 +507,9 @@ class _TextBoxEditorState extends State<_TextBoxEditor> {
           children: [
             Row(
               children: [
-                Expanded(child: Text(t('addText'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800))),
+                Expanded(child: Text(t(widget.document ? 'fromText' : 'addText'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800))),
                 TextButton(onPressed: () => Navigator.pop(context), child: Text(t('cancel'))),
-                FilledButton(onPressed: () => _finish(TextBoxAction.save), child: Text(widget.editing ? t('done') : t('add'))),
+                FilledButton(onPressed: () => _finish(TextBoxAction.save), child: Text(widget.document ? t('ok') : (widget.editing ? t('done') : t('add')))),
               ],
             ),
             Container(
@@ -493,7 +517,7 @@ class _TextBoxEditorState extends State<_TextBoxEditor> {
               margin: const EdgeInsets.symmetric(vertical: 10),
               alignment: Alignment.center,
               decoration: BoxDecoration(color: const Color(0xFFEFF3FB), borderRadius: BorderRadius.circular(14)),
-              child: _preview == null ? const SizedBox() : Padding(padding: const EdgeInsets.all(8), child: Image.memory(_preview!, fit: BoxFit.contain)),
+              child: Padding(padding: const EdgeInsets.all(8), child: SizedBox.expand(child: CustomPaint(painter: _BoxPreview(_s)))),
             ),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,

@@ -402,7 +402,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     Uint8List page;
     try {
       final sides = await Future.wait([
-        for (final p in paths.take(passport ? 1 : 2)) XFile(p).readAsBytes().then(normalizeImage),
+        for (final p in paths.take(passport ? 1 : 2)) XFile(p).readAsBytes(),
       ]);
       page = await composeIdCard(sides[0], sides.length > 1 ? sides[1] : null);
     } catch (e) {

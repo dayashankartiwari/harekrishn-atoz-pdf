@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pdf_maker/text_box.dart';
 
 void main() {
+  _sheetTests();
   testWidgets('a text box is drawn as a picture', (tester) async {
     await tester.runAsync(() async {
       final plain = await renderTextBox(const TextBoxSpec(text: 'Paid in full'));
@@ -54,5 +55,41 @@ void main() {
     expect(s.copyWith(clearFill: true).fill, isNull);
     expect(s.copyWith(clearHighlight: true).highlight, isNull);
     expect(s.copyWith(size: 30).fill, Colors.red);
+  });
+}
+
+void _sheetTests() {
+  Future<void> open(WidgetTester tester, {bool document = false}) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (c) => TextButton(onPressed: () => showTextBoxEditor(c, document: document), child: const Text('go')),
+        ),
+      ),
+    );
+    await tester.tap(find.text('go'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('editor: tabs and style buttons answer at once', (tester) async {
+    await open(tester);
+    await tester.enterText(find.byType(TextField), 'hello');
+    await tester.tap(find.text('Style'));
+    await tester.pump();
+    await tester.tap(find.text('Serif'));
+    await tester.pump();
+    await tester.tap(find.text('B'));
+    await tester.pump();
+    await tester.tap(find.text('Colour'));
+    await tester.pump();
+    expect(find.text('Box'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('editor: document mode has no Box or Place tab', (tester) async {
+    await open(tester, document: true);
+    expect(find.text('Box'), findsNothing);
+    expect(find.text('Place'), findsNothing);
+    expect(find.text('Style'), findsOneWidget);
   });
 }

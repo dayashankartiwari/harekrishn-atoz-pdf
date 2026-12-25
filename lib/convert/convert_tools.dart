@@ -18,6 +18,7 @@ import '../design/progress_sheet.dart';
 import '../export_dialog.dart' show deliverFile, deliverFiles;
 import '../imaging.dart' show jpgToPng;
 import '../pdf_builder.dart' show OcrPage;
+import '../text_box.dart' show TextBoxSpec, showTextBoxEditor;
 import '../l10n.dart';
 import '../ocr.dart';
 import '../pdf_ops/pdf_save_helper.dart' show savePdfCopyToStore;
@@ -455,39 +456,42 @@ Future<void> convertScanPages(
 
 // ---- From text, and Word to text ----
 
-/// Asks for text to convert. Null when cancelled or empty.
-Future<String?> _askText(BuildContext context) async {
-  final c = TextEditingController();
-  final v = await showDialog<String>(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      title: Text(t('fromText')),
-      content: TextField(
-        controller: c,
-        autofocus: true,
-        minLines: 6,
-        maxLines: 12,
-        keyboardType: TextInputType.multiline,
-        decoration: InputDecoration(hintText: t('fromTextHint')),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: Text(t('cancel'))),
-        FilledButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: Text(t('ok'))),
-      ],
-    ),
-  );
-  c.dispose();
-  return (v == null || v.isEmpty) ? null : v;
+/// Asks for text to convert, with its look. Null when cancelled or empty.
+Future<TextBoxSpec?> _askText(BuildContext context) async {
+  final r = await showTextBoxEditor(context, document: true, initial: const TextBoxSpec(size: 14));
+  if (r == null || r.spec.text.trim().isEmpty) return null;
+  return r.spec;
 }
 
-List<DBlock> _textToBlocks(String text) => [
-      for (final line in text.split('\n'))
-        DPara([DRun(line.trimRight())], spaceAfter: line.trim().isEmpty ? 0 : 6),
+const _docFonts = {'Serif': 'serif', 'Mono': 'mono'};
+
+List<DBlock> _textToBlocks(TextBoxSpec s) => [
+      for (final line in s.text.split('\n'))
+        DPara(
+          [
+            DRun(
+              line.trimRight(),
+              bold: s.bold || s.font == 'Bold',
+              italic: s.italic,
+              underline: s.underline,
+              size: s.size,
+              color: s.color.toARGB32() & 0xFFFFFF,
+              font: _docFonts[s.font] ?? 'sans',
+            ),
+          ],
+          align: switch (s.align) {
+            TextAlign.center => DAlign.center,
+            TextAlign.right => DAlign.right,
+            _ => DAlign.left,
+          },
+          lineHeight: s.lineSpacing,
+          spaceAfter: line.trim().isEmpty ? 0 : 6,
+        ),
     ];
 
 /// Text to PDF: typed or pasted text becomes a PDF in My Files.
 Future<bool> convertTextToPdf(BuildContext context, {required String folder, String? givenText}) async {
-  final text = givenText ?? await _askText(context);
+  final text = givenText == null ? await _askText(context) : TextBoxSpec(text: givenText, size: 14);
   if (text == null || !context.mounted) return false;
   final saved = await _withProgress<ScanDoc>(context, t('textToPdfTitle'), (job) async {
     final file = await _writeDocx(_textToBlocks(text), 'Text');
@@ -503,7 +507,7 @@ Future<bool> convertTextToPdf(BuildContext context, {required String folder, Str
 
 /// Text to Word: typed or pasted text becomes a .docx file.
 Future<void> convertTextToDocx(BuildContext context, {String? givenText}) async {
-  final text = givenText ?? await _askText(context);
+  final text = givenText == null ? await _askText(context) : TextBoxSpec(text: givenText, size: 14);
   if (text == null || !context.mounted) return;
   final file = await _withProgress<File>(
     context,
@@ -516,7 +520,7 @@ Future<void> convertTextToDocx(BuildContext context, {String? givenText}) async 
 
 /// Text to Image: typed or pasted text is laid out on pages and saved as JPG or PNG pictures.
 Future<void> convertTextToImages(BuildContext context, {String? givenText}) async {
-  final text = givenText ?? await _askText(context);
+  final text = givenText == null ? await _askText(context) : TextBoxSpec(text: givenText, size: 14);
   if (text == null || !context.mounted) return;
   final png = await showGlassSheet<bool>(
     context: context,

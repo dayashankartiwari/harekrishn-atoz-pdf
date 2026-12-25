@@ -438,7 +438,7 @@ class _EditPageState extends State<EditPage> {
 
   Future<void> _load(List<PageSave> saved) async {
     for (final s in saved) {
-      final prev = await makePreview(s.base);
+      final prev = await makeFastPreview(s.base);
       final shown = await applyFilter(prev, s.filter);
       _pages.add(
         _Page(
@@ -1692,10 +1692,27 @@ class _EditPageState extends State<EditPage> {
     _msg(t('drawSignature'));
   }
 
+  bool _textSheetOpen = false;
+
   Future<void> _addText({int? replaceIndex}) async {
+    if (_textSheetOpen) return;
+    _textSheetOpen = true;
+    final TextBoxResult? res;
+    try {
+      res = await showTextBoxEditor(context, initial: _initialTextFor(replaceIndex), editing: _isEditingText(replaceIndex));
+    } finally {
+      _textSheetOpen = false;
+    }
+    await _applyText(res, replaceIndex);
+  }
+
+  TextBoxSpec? _initialTextFor(int? i) => _isEditingText(i) ? _cur.overlays[i!].text : null;
+
+  bool _isEditingText(int? i) => i != null && i < _cur.overlays.length;
+
+  Future<void> _applyText(TextBoxResult? res, int? replaceIndex) async {
     final editing = replaceIndex != null && replaceIndex < _cur.overlays.length;
     final prev = editing ? _cur.overlays[replaceIndex] : null;
-    final res = await showTextBoxEditor(context, initial: prev?.text, editing: editing);
     if (res == null || !mounted) return;
     final list = _cur.overlays;
     if (editing && prev != null) {
