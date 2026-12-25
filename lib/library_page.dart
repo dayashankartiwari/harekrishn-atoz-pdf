@@ -9,6 +9,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'camera_page.dart';
+import 'design/menu_row.dart';
 import 'design/sf_icons.dart';
 import 'design/floating_dock.dart';
 import 'design/tokens.dart';
@@ -631,19 +632,19 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     itemBuilder: (_) => [
       PopupMenuItem(
         value: 'fav',
-        child: Text(d.favourite ? t('unfavourite') : t('favouriteAction')),
+        child: MenuRow('star', d.favourite ? t('unfavourite') : t('favouriteAction'), filled: d.favourite),
       ),
-      PopupMenuItem(value: 'edit', child: Text(t('editPages'))),
-      PopupMenuItem(value: 'word', child: Text(t('wordEditor'))),
-      PopupMenuItem(value: 'share', child: Text(t('shareBtn'))),
-      PopupMenuItem(value: 'tag', child: Text(t('tagsLabel'))),
+      PopupMenuItem(value: 'edit', child: MenuRow('edit', t('editPages'))),
+      PopupMenuItem(value: 'word', child: MenuRow('doc', t('wordEditor'))),
+      PopupMenuItem(value: 'share', child: MenuRow('share', t('shareBtn'))),
+      PopupMenuItem(value: 'tag', child: MenuRow('tag', t('tagsLabel'))),
       PopupMenuItem(
         value: 'lock',
-        child: Text(d.locked ? t('removeLock') : t('lockInApp')),
+        child: MenuRow(d.locked ? 'unlock' : 'lock', d.locked ? t('removeLock') : t('lockInApp')),
       ),
-      PopupMenuItem(value: 'rename', child: Text(t('rename'))),
-      PopupMenuItem(value: 'move', child: Text(t('moveToFolder'))),
-      PopupMenuItem(value: 'delete', child: Text(t('delete'))),
+      PopupMenuItem(value: 'rename', child: MenuRow('sign', t('rename'))),
+      PopupMenuItem(value: 'move', child: MenuRow('move', t('moveToFolder'))),
+      PopupMenuItem(value: 'delete', child: MenuRow('delete', t('delete'), danger: true)),
     ],
   );
 
@@ -1339,6 +1340,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       case 'enhance':
       case 'doodle':
       case 'add_text':
+      case 'stamp':
       case 'edit_text':
       case 'highlight':
       case 'sign_pdf':
@@ -1352,6 +1354,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
           'doodle' => 'sign',
           'highlight' => 'highlight',
           'add_text' => 'text',
+          'stamp' => 'stamp',
           'edit_text' => 'edittext',
           'mask_details' => 'mask',
           'find_sensitive' => 'mask',

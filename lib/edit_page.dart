@@ -11,6 +11,7 @@ import 'dart:math' as math;
 import 'text_box.dart';
 import 'camera_page.dart';
 import 'crop_page.dart';
+import 'design/menu_row.dart';
 import 'design/progress_sheet.dart';
 import 'doc_detect.dart';
 import 'screens/import_session.dart';
@@ -309,6 +310,8 @@ class _EditPageState extends State<EditPage> {
         _sign();
       case 'text':
         _addText();
+      case 'stamp':
+        _addStamp();
       case 'mask':
         _addMask();
       case 'watermark':
@@ -1692,6 +1695,105 @@ class _EditPageState extends State<EditPage> {
     _msg(t('drawSignature'));
   }
 
+  static const _stamps = [
+    ('PAID', Color(0xFF0E8A5F)),
+    ('APPROVED', Color(0xFF2A55D6)),
+    ('DRAFT', Color(0xFFC25E00)),
+    ('CONFIDENTIAL', Color(0xFFC0392B)),
+    ('COPY', Color(0xFF6B3FD0)),
+    ('RECEIVED', Color(0xFF0E8A5F)),
+    ('REJECTED', Color(0xFFC0392B)),
+    ('URGENT', Color(0xFFC0392B)),
+    ('VOID', Color(0xFF555555)),
+  ];
+
+  /// A stamp is a text box with a thick border, turned a little. After it is placed, the pencil button opens the
+  /// same editor as Add text, so colour, size and turn can be changed.
+  Future<void> _addStamp() async {
+    var withDate = false;
+    final picked = await showGlassSheet<(String, Color, bool)>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                NSheetTitle(t('stampTool')),
+                GridView.count(
+                  crossAxisCount: 3,
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  mainAxisSpacing: 8,
+                  crossAxisSpacing: 8,
+                  childAspectRatio: 1.5,
+                  children: [
+                    for (final (name, color) in _stamps)
+                      InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: () => Navigator.pop(ctx, (name, color, withDate)),
+                        child: Container(
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF6F8FE),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: const Color(0xFFE3E9F7)),
+                          ),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              border: Border.all(color: color, width: 2),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              name,
+                              style: TextStyle(color: color, fontWeight: FontWeight.w900, fontSize: 11, letterSpacing: 0.5),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(t('stampAddDate')),
+                  value: withDate,
+                  onChanged: (v) => setSheet(() => withDate = v),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    final (name, color, date) = picked;
+    final now = DateTime.now();
+    final day = '${now.day.toString().padLeft(2, '0')}/${now.month.toString().padLeft(2, '0')}/${now.year}';
+    final spec = TextBoxSpec(
+      text: date ? '$name\n$day' : name,
+      font: 'Bold',
+      size: 44,
+      color: color,
+      border: TextBoxBorder.thick,
+      borderColor: color,
+      radius: 8,
+      padding: 12,
+      rotation: -8,
+      opacity: 0.92,
+    );
+    final r = await renderTextBox(spec);
+    if (!mounted) return;
+    _pushUndo();
+    setState(() {
+      _cur.overlays.add(PageOverlay(r.png, 0.3, 0.4, r.pageFraction, r.aspect, text: spec, renderW: r.width));
+      _selOverlay = _cur.overlays.length - 1;
+    });
+  }
+
   bool _textSheetOpen = false;
 
   Future<void> _addText({int? replaceIndex}) async {
@@ -2755,6 +2857,7 @@ class _EditPageState extends State<EditPage> {
       PageFilter.blackWhite: t('filterBW'),
       PageFilter.clean: t('filterClean'),
       PageFilter.smart: t('filterAuto'),
+      PageFilter.sharp: t('filterSharp'),
     };
 
     return SafeArea(
@@ -3153,6 +3256,16 @@ class _EditPageState extends State<EditPage> {
               },
             ),
             _EditRow(
+              sf: 'stamp',
+              hue: NHue.yellow,
+              title: t('stampTool'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _pushUndo();
+                _addStamp();
+              },
+            ),
+            _EditRow(
               sf: 'hl',
               hue: NHue.orange,
               title: t('highlight'),
@@ -3260,19 +3373,19 @@ class _EditPageState extends State<EditPage> {
                       itemBuilder: (_) => [
                         PopupMenuItem(
                           value: _scanMore,
-                          child: Text(t('scanCamera')),
+                          child: MenuRow('scan', t('scanCamera')),
                         ),
                         PopupMenuItem(
                           value: _takePhoto,
-                          child: Text(t('camera')),
+                          child: MenuRow('camera', t('camera')),
                         ),
                         PopupMenuItem(
                           value: _gallery,
-                          child: Text(t('fromGallery')),
+                          child: MenuRow('gallery', t('fromGallery')),
                         ),
                         PopupMenuItem(
                           value: _files,
-                          child: Text(t('fromDrive')),
+                          child: MenuRow('files', t('fromDrive')),
                         ),
                       ],
                     ),

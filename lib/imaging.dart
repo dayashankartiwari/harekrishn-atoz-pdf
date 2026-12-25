@@ -10,7 +10,7 @@ import 'doc_detect.dart';
 import 'ocr.dart' show readImageDimensions;
 import 'vision/vision_engine.dart';
 
-enum PageFilter { original, magic, grayscale, blackWhite, clean, smart }
+enum PageFilter { original, magic, grayscale, blackWhite, clean, smart, sharp }
 
 /// Keeps the picture exactly as it is. Only a photo that carries a "turn me"
 /// tag is turned and saved again, at the highest JPEG quality. Never resized.
@@ -216,6 +216,9 @@ Uint8List _filter((Uint8List, PageFilter) a) {
       _sharpen(px, w, h);
     case PageFilter.blackWhite:
       _adaptiveBlackWhite(px, w, h);
+    case PageFilter.sharp:
+      // Colours stay as they are. Edges get the full sharpening, so slightly soft text and photos are crisper.
+      _sharpen(px, w, h, full: true);
     case PageFilter.smart:
       final res = VisionEngine.enhanceSmart(
         img.Image.fromBytes(width: w, height: h, bytes: px.buffer, numChannels: 3),
@@ -348,7 +351,7 @@ void _flattenPaper(Uint8List px, int w, int h) {
 }
 
 /// Gentle sharpening (half strength) so small print stays crisp, like text made on a computer.
-void _sharpen(Uint8List px, int w, int h) {
+void _sharpen(Uint8List px, int w, int h, {bool full = false}) {
   final src = Uint8List.fromList(px);
   final row = w * 3;
   for (var y = 1; y < h - 1; y++) {
@@ -358,7 +361,7 @@ void _sharpen(Uint8List px, int w, int h) {
         final j = i + c;
         final v =
             5 * src[j] - src[j - 3] - src[j + 3] - src[j - row] - src[j + row];
-        final o = src[j] + ((v - src[j]) >> 1);
+        final o = full ? v : src[j] + ((v - src[j]) >> 1);
         px[j] = o < 0 ? 0 : (o > 255 ? 255 : o);
       }
     }
