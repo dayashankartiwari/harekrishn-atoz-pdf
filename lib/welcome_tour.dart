@@ -56,7 +56,7 @@ class _WelcomeTourState extends State<WelcomeTour> {
   final _pages = PageController();
   int _index = 0;
   static const _count = 6;
-  static const _autoAfter = Duration(seconds: 5);
+  static const _autoAfter = Duration(seconds: 3);
   Timer? _auto;
   bool _sheetOpen = false;
 
