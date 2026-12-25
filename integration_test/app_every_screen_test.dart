@@ -64,6 +64,21 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
   }
 
+  testWidgets('welcome tour: Continue through every slide, Get started opens Home', (tester) async {
+    SharedPreferences.setMockInitialValues({'app_lock': false});
+    appLang.value = 'en';
+    await tester.pumpWidget(const StartupHost());
+    await waitFor(tester, find.text(t('tourContinue')), 'the first tour slide');
+    for (var i = 0; i < 5; i++) {
+      await tester.tap(find.text(t('tourContinue')));
+      await tester.pump(const Duration(milliseconds: 900));
+    }
+    await waitFor(tester, find.text(t('tourStart')), 'the last tour slide');
+    await tester.tap(find.text(t('tourStart')));
+    await tester.pump(const Duration(milliseconds: 500));
+    await waitFor(tester, find.byType(LibraryPage), 'Home after the tour');
+  });
+
   testWidgets('app starts on My Files', (tester) async {
     await start(tester);
     expect(find.byType(LibraryPage), findsOneWidget);

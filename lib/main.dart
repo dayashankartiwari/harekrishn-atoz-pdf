@@ -1,4 +1,5 @@
 import 'camera_page.dart' show CameraWarmup;
+import 'package:flutter/foundation.dart' show LicenseEntryWithLineBreaks, LicenseRegistry;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -17,6 +18,13 @@ String? lastStartStoppedAt;
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   CameraWarmup.start();
+  LicenseRegistry.addLicense(() async* {
+    yield const LicenseEntryWithLineBreaks(
+      ['Liberation, Noto, Carlito and Caladea fonts'],
+      'These fonts are included in ScanFam. They are licensed under the SIL Open Font License, Version 1.1.\n'
+      'The full text is at https://openfontlicense.org',
+    );
+  });
   debugPrint('[SPLASH] main_entry t=${DateTime.now().millisecondsSinceEpoch}');
   debugPrint('[SPLASH] run_app t=${DateTime.now().millisecondsSinceEpoch}');
   runApp(StartupHost(onBootStep: (prev) => lastStartStoppedAt = prev));

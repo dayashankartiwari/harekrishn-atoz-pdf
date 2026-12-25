@@ -108,6 +108,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   int _stableFrames = 0;
   bool _appActive = true;
   bool _starting = false;
+  bool _photoAsked = false;
   bool _restartAgain = false;
   Future<void>? _closing;
   bool _codeShowing = false;
@@ -130,7 +131,6 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     if (_isQr) _autoCapture = true;
     WidgetsBinding.instance.addObserver(this);
     _start();
-    unawaited(_loadLastPhoto());
   }
 
   /// The newest picture in the Gallery (Photos on iPhone), shown on the button that opens it.
@@ -222,6 +222,11 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
         _c = c;
         _error = null;
       });
+      // The Photos question comes only after the camera is open. Asked together, Android drops the camera one.
+      if (!_photoAsked) {
+        _photoAsked = true;
+        unawaited(_loadLastPhoto());
+      }
       if (_autoCapture) _startStreamIfSupported(c);
     } on CameraException catch (e) {
       if (!mounted) return;
