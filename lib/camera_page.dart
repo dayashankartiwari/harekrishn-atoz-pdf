@@ -13,6 +13,7 @@ import 'package:photo_manager/photo_manager.dart';
 
 import 'design/empty_state.dart';
 import 'design/tokens.dart';
+import 'area_page.dart';
 import 'count_page.dart';
 import 'doc_detect.dart';
 import 'math_page.dart';
@@ -26,7 +27,7 @@ import 'l10n.dart';
 /// Full quality, nothing is resized. Returns the file paths of the photos taken.
 /// What the camera is taking a picture of. Document and receipt make pages, ID card and passport
 /// make one card page, signature saves the ink, math solves the sum, QR opens the code reader.
-enum CameraMode { qr, document, idCard, passport, signature, receipt, count, math }
+enum CameraMode { qr, document, idCard, passport, signature, receipt, area, count, math }
 
 /// "Scan the back too?" for an ID card. True scans the back, false keeps the front only.
 Future<bool?> askCardBackSide(BuildContext context) => showDialog<bool>(
@@ -307,8 +308,11 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('sigFromCamera'))));
       return;
     }
-    if (_mode == CameraMode.count) {
-      final png = await Navigator.push<Uint8List>(context, MaterialPageRoute(builder: (_) => CountPage(photo: bytes)));
+    if (_mode == CameraMode.count || _mode == CameraMode.area) {
+      final png = await Navigator.push<Uint8List>(
+        context,
+        MaterialPageRoute(builder: (_) => _mode == CameraMode.area ? AreaPage(photo: bytes) : CountPage(photo: bytes)),
+      );
       if (png == null || !mounted) return;
       final f = File('${(await getTemporaryDirectory()).path}/count_${DateTime.now().microsecondsSinceEpoch}.png');
       await f.writeAsBytes(png);
@@ -355,6 +359,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
         CameraMode.passport => t('modePassport'),
         CameraMode.signature => t('modeSignature'),
         CameraMode.receipt => t('modeReceipt'),
+        CameraMode.area => t('modeArea'),
         CameraMode.count => t('modeCount'),
         CameraMode.math => t('modeMath'),
       };
@@ -386,7 +391,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
         if (mounted) Navigator.pop(context, _shots);
         return;
       }
-      if (widget.showModes && (_mode == CameraMode.signature || _mode == CameraMode.math || _mode == CameraMode.count)) {
+      if (widget.showModes && (_mode == CameraMode.signature || _mode == CameraMode.math || _mode == CameraMode.count || _mode == CameraMode.area)) {
         await _useSpecial(f.path);
         if (mounted) setState(() => _busy = false);
         return;
@@ -1060,6 +1065,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
         CameraMode.signature => 2.6,
         CameraMode.math => 3.0,
         CameraMode.count => null,
+        CameraMode.area => null,
         CameraMode.qr => 1.0,
         CameraMode.document => null,
       };
@@ -1090,6 +1096,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       CameraMode.signature => t('camHintSignature'),
       CameraMode.math => t('camHintMath'),
       CameraMode.count => t('camHintCount'),
+      CameraMode.area => t('camHintArea'),
       CameraMode.qr => t('camHintQr'),
     };
   }
