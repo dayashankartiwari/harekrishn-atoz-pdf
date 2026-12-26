@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:camera/camera.dart';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/services.dart';
 import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
@@ -14,6 +15,7 @@ import 'package:photo_manager/photo_manager.dart';
 import 'design/empty_state.dart';
 import 'design/tokens.dart';
 import 'area_page.dart';
+import 'count_objects.dart';
 import 'count_page.dart';
 import 'doc_detect.dart';
 import 'math_page.dart';
@@ -105,6 +107,12 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   int _res = 2; // 0 low, 1 medium, 2 high
   static const _presets = [ResolutionPreset.high, ResolutionPreset.veryHigh, ResolutionPreset.max];
   bool _streamBusy = false;
+  // Count mode: dots found on the live picture, as fractions of the picture (0 to 1).
+  List<Offset> _liveDots = const [];
+  int _countKindIndex = 0;
+  bool _countDark = true;
+  bool _kindOpen = false;
+  bool _countBusy = false;
   DateTime _lastDetectAt = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _lastCaptureAt = DateTime.fromMillisecondsSinceEpoch(0);
   Quad? _liveQuad;
@@ -311,7 +319,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     if (_mode == CameraMode.count || _mode == CameraMode.area) {
       final png = await Navigator.push<Uint8List>(
         context,
-        MaterialPageRoute(builder: (_) => _mode == CameraMode.area ? AreaPage(photo: bytes) : CountPage(photo: bytes)),
+        MaterialPageRoute(builder: (_) => _mode == CameraMode.area ? AreaPage(photo: bytes) : CountPage(photo: bytes, kindKey: countKinds[_countKindIndex].key, dark: _countDark)),
       );
       if (png == null || !mounted) return;
       final f = File('${(await getTemporaryDirectory()).path}/count_${DateTime.now().microsecondsSinceEpoch}.png');
@@ -349,6 +357,22 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     if (wasQr != _isQr) {
       await _stop();
       await _start();
+    }
+    // Count mode reads the live picture to show the dots.
+    final c = _c;
+    if (c != null) {
+      if (m == CameraMode.count) {
+        await _stopStreamIfSupported(c);
+        if (mounted && _mode == CameraMode.count) await _startStreamIfSupported(c);
+      } else if (_liveDots.isNotEmpty || c.value.isStreamingImages) {
+        if (mounted) setState(() => _liveDots = const []);
+        if (!_autoCapture || m == CameraMode.qr) {
+          await _stopStreamIfSupported(c);
+        } else {
+          await _stopStreamIfSupported(c);
+          if (mounted) await _startStreamIfSupported(c);
+        }
+      }
     }
   }
 
@@ -393,6 +417,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       }
       if (widget.showModes && (_mode == CameraMode.signature || _mode == CameraMode.math || _mode == CameraMode.count || _mode == CameraMode.area)) {
         await _useSpecial(f.path);
+        if (mounted && _mode == CameraMode.count) _startStreamIfSupported(c);
         if (mounted) setState(() => _busy = false);
         return;
       }
@@ -474,7 +499,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   Future<void> _startStreamIfSupported(CameraController c) async {
     if (!c.value.isInitialized || c.value.isStreamingImages) return;
     try {
-      await c.startImageStream(_isQr ? _onQrFrame : _onCameraFrame);
+      await c.startImageStream(_isQr ? _onQrFrame : (_mode == CameraMode.count ? _onCountFrame : _onCameraFrame));
     } catch (_) {}
   }
 
@@ -561,6 +586,51 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     } catch (_) {
     } finally {
       _streamBusy = false;
+    }
+  }
+
+  /// Count mode: finds the objects in the live picture about twice a second and shows a dot on each.
+  void _onCountFrame(CameraImage frame) {
+    if (_mode != CameraMode.count || _busy || _countBusy || frame.planes.isEmpty) return;
+    final now = DateTime.now();
+    if (now.difference(_lastDetectAt).inMilliseconds < 600) return;
+    _lastDetectAt = now;
+    final c = _c;
+    if (c == null) return;
+    _countBusy = true;
+    final kind = countKinds[_countKindIndex];
+    try {
+      final bgra = frame.format.group == ImageFormatGroup.bgra8888;
+      final plane = frame.planes.first;
+      final step = math.max(1, math.max(frame.width, frame.height) ~/ 220);
+      final dw = frame.width ~/ step, dh = frame.height ~/ step;
+      final gray = img.Image(width: dw, height: dh);
+      final bytes = plane.bytes;
+      final stride = plane.bytesPerRow;
+      for (var y = 0; y < dh; y++) {
+        final row = y * step * stride;
+        for (var x = 0; x < dw; x++) {
+          final i = row + x * step * (bgra ? 4 : 1);
+          final luma = bgra
+              ? (i + 2 < bytes.length ? ((bytes[i] * 29 + bytes[i + 1] * 150 + bytes[i + 2] * 77) >> 8) : 128)
+              : (i < bytes.length ? bytes[i] : 128);
+          gray.setPixelRgb(x, y, luma, luma, luma);
+        }
+      }
+      final turn = c.description.sensorOrientation;
+      compute(_countLive, (gray, _countDark, kind.sens, kind.splitAt, kind.smallest)).then((spots) {
+        if (!mounted || _mode != CameraMode.count) return;
+        // The frame comes in the sensor's direction; turn each point to the upright picture.
+        Offset up(CountSpot p) => switch (turn) {
+          90 => Offset(1 - p.y, p.x),
+          180 => Offset(1 - p.x, 1 - p.y),
+          270 => Offset(p.y, 1 - p.x),
+          _ => Offset(p.x, p.y),
+        };
+        setState(() => _liveDots = [for (final s in spots) up(s)]);
+      }).whenComplete(() => _countBusy = false);
+    } catch (_) {
+      _countBusy = false;
     }
   }
 
@@ -855,6 +925,102 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
                   ),
                 ),
               ),
+              if (_mode == CameraMode.count && !_expectBack)
+                Positioned(
+                  top: pad.top + 100,
+                  left: 22,
+                  child: IgnorePointer(
+                    child: Text(
+                      '${_liveDots.length}',
+                      key: const Key('cam_count_total'),
+                      style: TextStyle(fontSize: 56, fontWeight: FontWeight.w800, color: Colors.white, shadows: shadows),
+                    ),
+                  ),
+                ),
+              if (_mode == CameraMode.count)
+                Positioned(
+                  bottom: pad.bottom + 250,
+                  left: 0,
+                  right: 0,
+                  child: Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (_kindOpen)
+                          Container(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            width: 190,
+                            decoration: BoxDecoration(color: const Color(0xDD14161C), borderRadius: BorderRadius.circular(14)),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                for (var i = 0; i < countKinds.length; i++)
+                                  GestureDetector(
+                                    key: Key('cam_kind_${countKinds[i].key}'),
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () => setState(() {
+                                      _countKindIndex = i;
+                                      _countDark = countKinds[i].dark;
+                                      _kindOpen = false;
+                                      _liveDots = const [];
+                                    }),
+                                    child: SizedBox(
+                                      height: 32,
+                                      child: Center(
+                                        child: Text(
+                                          t(countKinds[i].key),
+                                          style: TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w700,
+                                            color: i == _countKindIndex ? const Color(0xFF6FB0FF) : Colors.white,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            GestureDetector(
+                              key: const Key('cam_count_kind'),
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () => setState(() => _kindOpen = !_kindOpen),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                                decoration: BoxDecoration(color: const Color(0x99000000), borderRadius: BorderRadius.circular(15)),
+                                child: Text(
+                                  t(countKinds[_countKindIndex].key),
+                                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Colors.white),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            GestureDetector(
+                              key: const Key('cam_count_dark'),
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () => setState(() {
+                                _countDark = !_countDark;
+                                _liveDots = const [];
+                              }),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                                decoration: BoxDecoration(color: const Color(0x99000000), borderRadius: BorderRadius.circular(15)),
+                                child: Text(
+                                  t(_countDark ? 'countOtherDark' : 'countOtherLight'),
+                                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Colors.white),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               if (cardMode && _mode == CameraMode.idCard && !_expectBack && _shots.isEmpty)
                 Positioned(
                   bottom: pad.bottom + 250,
@@ -1128,7 +1294,17 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
                   ClipRect(
                     child: FittedBox(
                       fit: BoxFit.cover,
-                      child: SizedBox(width: w, height: h, child: CameraPreview(c)),
+                      child: SizedBox(
+                        width: w,
+                        height: h,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            CameraPreview(c),
+                            if (_mode == CameraMode.count) IgnorePointer(child: CustomPaint(painter: _LiveDotsPainter(_liveDots))),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                   if (_grid) const IgnorePointer(child: CustomPaint(painter: _GridPainter())),
@@ -1145,6 +1321,34 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       ),
     ];
   }
+}
+
+List<CountSpot> _countLive((img.Image, bool, double, double, double) a) =>
+    countObjects(a.$1, dark: a.$2, sensitivity: a.$3, splitAt: a.$4, smallest: a.$5);
+
+/// Dots on the live picture, one on each counted object.
+class _LiveDotsPainter extends CustomPainter {
+  const _LiveDotsPainter(this.dots);
+
+  final List<Offset> dots;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = size.width * 0.012;
+    final fill = Paint()..color = const Color(0xFFE0453A);
+    final ring = Paint()
+      ..color = Colors.white
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = r * 0.35;
+    for (final d in dots) {
+      final o = Offset(d.dx * size.width, d.dy * size.height);
+      canvas.drawCircle(o, r, fill);
+      canvas.drawCircle(o, r, ring);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_LiveDotsPainter old) => old.dots != dots;
 }
 
 /// A plain icon that floats on the camera picture.

@@ -24,6 +24,8 @@ const countKinds = [
   CountKind('kindPills', false, 0.5, 1.5, 0.4),
   CountKind('kindPipes', true, 0.6, 1.3, 0.3),
   CountKind('kindLogs', true, 0.4, 1.3, 0.3),
+  CountKind('kindRods', true, 0.6, 1.3, 0.3),
+  CountKind('kindTimber', true, 0.4, 1.3, 0.3),
   CountKind('kindBoxes', true, 0.35, 1.8, 0.5),
   CountKind('kindParts', true, 0.7, 1.7, 0.25),
 ];
@@ -37,9 +39,11 @@ List<CountSpot> _run((Uint8List, bool, double, double, double) a) {
 /// Counts the objects in a photo. The marks can be fixed by hand: tap an empty place to add one,
 /// tap a mark to remove it. "Use picture" returns the photo with the marks and the total drawn on it.
 class CountPage extends StatefulWidget {
-  const CountPage({super.key, required this.photo});
+  const CountPage({super.key, required this.photo, this.kindKey, this.dark});
 
   final Uint8List photo;
+  final String? kindKey; // starting kind, chosen on the camera
+  final bool? dark;
 
   @override
   State<CountPage> createState() => _CountPageState();
@@ -55,6 +59,9 @@ class _CountPageState extends State<CountPage> {
   @override
   void initState() {
     super.initState();
+    _kind = countKinds.firstWhere((k) => k.key == widget.kindKey, orElse: () => countKinds.first);
+    _dark = widget.dark ?? _kind.dark;
+    _sens = _kind.sens;
     _load();
   }
 
