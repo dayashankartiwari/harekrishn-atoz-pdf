@@ -1,5 +1,7 @@
 # ScanFam Privacy Policy
 
+ScanFam is made by HK Tech (Harekrishn Tech).
+
 Last updated: [date you publish]
 
 ScanFam is a document scanner and PDF tool app for Android and iPhone. This page says what the app does with your information. It is short because the app keeps almost everything on your phone.

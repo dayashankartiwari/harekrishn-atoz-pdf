@@ -325,13 +325,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 context: context,
                 applicationName: 'ScanFam',
                 applicationVersion: '1.2.48',
+                applicationLegalese: '© 2026 HK Tech (Harekrishn Tech)',
               ),
             ),
           ]),
           const SizedBox(height: 18),
           Center(
             child: Text(
-              'v1.2.48 · Offline PDF & Scanner',
+              'v1.2.48 · Offline PDF & Scanner\n© 2026 HK Tech (Harekrishn Tech)',
+              textAlign: TextAlign.center,
               style: TextStyle(fontSize: 13, color: tk.textSupporting),
             ),
           ),
