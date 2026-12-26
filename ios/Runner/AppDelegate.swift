@@ -1,4 +1,5 @@
 import Flutter
+import UserNotifications
 import UIKit
 import Vision
 
@@ -12,6 +13,7 @@ import Vision
   ) -> Bool {
     let ms = Int64(Date().timeIntervalSince1970 * 1000)
     NSLog("[SPLASH] native_didFinishLaunching t=\(ms) hasLaunchOpts=\(launchOptions != nil)")
+    UNUserNotificationCenter.current().delegate = self as UNUserNotificationCenterDelegate
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 

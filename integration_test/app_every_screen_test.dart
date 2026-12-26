@@ -260,7 +260,7 @@ void main() {
     }
     await tester.tap(menu);
     await tester.pumpAndSettle();
-    for (final key in ['share', 'convert', 'smaller', 'edit', 'word', 'translate', 'rename', 'move', 'split', 'merge', 'copy', 'tag', 'lock', 'delete']) {
+    for (final key in ['share', 'convert', 'smaller', 'edit', 'word', 'translate', 'rename', 'move', 'split', 'merge', 'copy', 'tag', 'remind', 'lock', 'delete']) {
       expect(find.byKey(Key('doc_item_$key')), findsOneWidget, reason: key);
     }
     await tester.tap(find.byKey(const Key('doc_item_convert')));

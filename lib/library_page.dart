@@ -38,6 +38,7 @@ import 'screens/split_pdf_screen.dart';
 import 'screens/tools_screen.dart';
 import 'screens/watermark_screen.dart';
 import 'screens/office_edit_page.dart';
+import 'reminders.dart';
 import 'store.dart';
 import 'tools/tool_guide.dart';
 import 'tools/tool_registry.dart';
@@ -615,6 +616,49 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
           MaterialPageRoute(builder: (_) => SplitPdfScreen(sourceBytes: src.$1, sourceName: src.$2, folder: src.$3)),
         );
         if (mounted) _refresh();
+      case 'remind':
+        final existing = await Reminders.get(d.id);
+        if (!mounted) return;
+        if (existing != null) {
+          final remove = await showDialog<bool>(
+            context: context,
+            builder: (_) => AlertDialog(
+              title: Text(t('setReminder')),
+              content: Text(existing.toString().substring(0, 16)),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(context, false), child: Text(t('reminderChange'))),
+                FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(t('reminderRemove'))),
+              ],
+            ),
+          );
+          if (remove == null) return;
+          if (remove) {
+            await Reminders.remove(d.id);
+            return;
+          }
+        }
+        if (!mounted) return;
+        final day = await showDatePicker(
+          context: context,
+          initialDate: DateTime.now().add(const Duration(days: 1)),
+          firstDate: DateTime.now(),
+          lastDate: DateTime.now().add(const Duration(days: 3650)),
+        );
+        if (day == null || !mounted) return;
+        final time = await showTimePicker(context: context, initialTime: const TimeOfDay(hour: 9, minute: 0));
+        if (time == null || !mounted) return;
+        final at = DateTime(day.year, day.month, day.day, time.hour, time.minute);
+        if (!at.isAfter(DateTime.now())) {
+          _msg(t('reminderPast'));
+          return;
+        }
+        final ok = await Reminders.set(
+          docId: d.id,
+          title: d.name,
+          body: t('reminderBody').replaceAll('{name}', d.name),
+          at: at,
+        );
+        _msg(ok ? t('reminderSet') : t('reminderDenied'));
       case 'copy':
         await Store.duplicate(d);
         _msg(t('copyMade'));
@@ -745,11 +789,12 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       ('merge', Icons.merge_rounded, t('mergeWithAnother'), false),
       ('copy', Icons.copy_rounded, t('makeCopy'), false),
       ('tag', Icons.sell_outlined, t('tagsLabel'), false),
+      ('remind', Icons.notifications_none_rounded, t('setReminder'), false),
       ('lock', d.locked ? Icons.lock_open_rounded : Icons.lock_outline_rounded, lockLabel, false),
       ('delete', Icons.delete_outline_rounded, t('delete'), true),
     ];
     if (d.isFile) {
-      const keep = {'share', 'rename', 'move', 'copy', 'tag', 'lock', 'delete'};
+      const keep = {'share', 'rename', 'move', 'copy', 'tag', 'remind', 'lock', 'delete'};
       rows.removeWhere((r) => !keep.contains(r.$1));
     }
     final red = AppTokens.of(btn).destructive;
