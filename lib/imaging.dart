@@ -1,3 +1,5 @@
+import 'text_box.dart' show TextBoxSpec;
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -8,7 +10,7 @@ import 'doc_detect.dart';
 import 'ocr.dart' show readImageDimensions;
 import 'vision/vision_engine.dart';
 
-enum PageFilter { original, magic, grayscale, blackWhite, clean, smart }
+enum PageFilter { original, magic, grayscale, blackWhite, clean, smart, sharp }
 
 /// Keeps the picture exactly as it is. Only a photo that carries a "turn me"
 /// tag is turned and saved again, at the highest JPEG quality. Never resized.
@@ -214,6 +216,9 @@ Uint8List _filter((Uint8List, PageFilter) a) {
       _sharpen(px, w, h);
     case PageFilter.blackWhite:
       _adaptiveBlackWhite(px, w, h);
+    case PageFilter.sharp:
+      // Colours stay as they are. Edges get the full sharpening, so slightly soft text and photos are crisper.
+      _sharpen(px, w, h, full: true);
     case PageFilter.smart:
       final res = VisionEngine.enhanceSmart(
         img.Image.fromBytes(width: w, height: h, bytes: px.buffer, numChannels: 3),
@@ -346,7 +351,7 @@ void _flattenPaper(Uint8List px, int w, int h) {
 }
 
 /// Gentle sharpening (half strength) so small print stays crisp, like text made on a computer.
-void _sharpen(Uint8List px, int w, int h) {
+void _sharpen(Uint8List px, int w, int h, {bool full = false}) {
   final src = Uint8List.fromList(px);
   final row = w * 3;
   for (var y = 1; y < h - 1; y++) {
@@ -356,7 +361,7 @@ void _sharpen(Uint8List px, int w, int h) {
         final j = i + c;
         final v =
             5 * src[j] - src[j - 3] - src[j + 3] - src[j - row] - src[j + row];
-        final o = src[j] + ((v - src[j]) >> 1);
+        final o = full ? v : src[j] + ((v - src[j]) >> 1);
         px[j] = o < 0 ? 0 : (o > 255 ? 255 : o);
       }
     }
@@ -439,6 +444,8 @@ class PageOverlay {
     this.aspect, {
     this.mask = false,
     this.watermark = false,
+    this.text,
+    this.renderW,
   });
 
   final Uint8List png;
@@ -448,6 +455,12 @@ class PageOverlay {
 
   /// Added by the Watermark tool. Can be removed again, and left out when sharing.
   final bool watermark;
+
+  /// How a text box was styled, so it can be edited again. Null for other overlays.
+  final TextBoxSpec? text;
+
+  /// Pixel width the text box picture was drawn at, to keep its size on the page when the style changes.
+  final int? renderW;
 }
 
 Uint8List maskPng() {
@@ -506,32 +519,48 @@ Future<PageOverlay> rotateOverlay(PageOverlay o, double pageAspect) async {
 Uint8List _rotatePng(Uint8List png) =>
     img.encodePng(img.copyRotate(img.decodePng(png)!, angle: 90));
 
-/// Puts the front (and back) of an ID card on one white A4-shaped page, without shrinking the scans.
-Future<Uint8List> composeIdCard(Uint8List front, Uint8List? back) =>
-    compute(_compose, (front, back));
-
-Uint8List _compose((Uint8List, Uint8List?) a) {
-  // Cards keep the full size of the widest scan. The page is built around them.
-  final cards0 = [
-    a.$1,
-    if (a.$2 != null) a.$2!,
-  ].map((b) => img.decodeImage(b)!).toList();
-  final cardW = cards0.map((c) => c.width).reduce((x, y) => x > y ? x : y);
-  final cards = cards0
-      .map((c) => c.width == cardW ? c : img.copyResize(c, width: cardW))
-      .toList();
-  final w = (cardW / 0.8).round(), gap = (cardW * 0.1).round();
-  final total =
-      cards.fold<int>(0, (s, c) => s + c.height) + gap * (cards.length - 1);
-  final h = ((w * 1.414).round()).clamp(total + gap * 2, 100000);
-  final page = img.Image(width: w, height: h);
-  img.fill(page, color: img.ColorRgb8(255, 255, 255));
-  var y = ((h - total) / 2).round();
-  for (final c in cards) {
-    img.compositeImage(page, c, dstX: (w - cardW) ~/ 2, dstY: y);
-    y += c.height + gap;
+/// Puts the front (and back) of an ID card on one white A4-shaped page. The phone's own decoder shrinks each
+/// photo (long side at most 1800 px, turned upright) and draws the page, so it takes about a second.
+Future<Uint8List> composeIdCard(Uint8List front, Uint8List? back) async {
+  final cards = <ui.Image>[];
+  try {
+    for (final b in [front, ?back]) {
+      final (rgba, w, h) = await decodeNativeRgba(b, 1800);
+      final done = Completer<ui.Image>();
+      ui.decodeImageFromPixels(rgba, w, h, ui.PixelFormat.rgba8888, done.complete);
+      cards.add(await done.future);
+    }
+    final cardW = cards.map((c) => c.width).reduce(math.max);
+    final w = (cardW / 0.8).round(), gap = (cardW * 0.1).round();
+    final heights = [for (final c in cards) (c.height * cardW / c.width).round()];
+    final total = heights.fold<int>(0, (s, h) => s + h) + gap * (cards.length - 1);
+    final h = math.max((w * 1.414).round(), total + gap * 2);
+    final rec = ui.PictureRecorder();
+    final canvas = ui.Canvas(rec);
+    canvas.drawRect(ui.Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()), ui.Paint()..color = const ui.Color(0xFFFFFFFF));
+    var y = (h - total) / 2;
+    for (var i = 0; i < cards.length; i++) {
+      final c = cards[i];
+      canvas.drawImageRect(
+        c,
+        ui.Rect.fromLTWH(0, 0, c.width.toDouble(), c.height.toDouble()),
+        ui.Rect.fromLTWH((w - cardW) / 2, y, cardW.toDouble(), heights[i].toDouble()),
+        ui.Paint()..filterQuality = ui.FilterQuality.high,
+      );
+      y += heights[i] + gap;
+    }
+    final page = await rec.endRecording().toImage(w, h);
+    try {
+      final data = await page.toByteData(format: ui.ImageByteFormat.png);
+      return data!.buffer.asUint8List();
+    } finally {
+      page.dispose();
+    }
+  } finally {
+    for (final c in cards) {
+      c.dispose();
+    }
   }
-  return img.encodeJpg(page, quality: 100);
 }
 
 /// Smaller copy of a JPG: scaled down and saved at lower quality.

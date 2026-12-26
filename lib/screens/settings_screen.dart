@@ -313,14 +313,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
               sf: 'info',
               hue: NHue.yellow,
               title: t('aboutLabel'),
-              trailing: const _Value('v1.2.37'),
+              trailing: const _Value('v1.2.48'),
               chevron: false,
+            ),
+            const _Divider(),
+            _Row(
+              sf: 'doc',
+              hue: NHue.blue,
+              title: t('openSourceLicences'),
+              onTap: () => showLicensePage(
+                context: context,
+                applicationName: 'ScanFam',
+                applicationVersion: '1.2.48',
+              ),
             ),
           ]),
           const SizedBox(height: 18),
           Center(
             child: Text(
-              'v1.2.37 · Offline PDF & Scanner',
+              'v1.2.48 · Offline PDF & Scanner',
               style: TextStyle(fontSize: 13, color: tk.textSupporting),
             ),
           ),

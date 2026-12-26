@@ -1,3 +1,4 @@
+import 'dart:async' show unawaited;
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -7,15 +8,24 @@ import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'dart:math' as math;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
+import 'text_box.dart';
 import 'camera_page.dart';
 import 'crop_page.dart';
+import 'design/menu_row.dart';
 import 'design/progress_sheet.dart';
 import 'doc_detect.dart';
 import 'screens/import_session.dart';
 import 'screens/multi_page_review.dart'
     show LastPageAction, MultiPageReviewScreen, showLastPageDialog;
 import 'screens/save_pdf_sheet.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
+import 'convert/convert_tools.dart';
+import 'refine.dart';
+import 'summarize.dart';
+import 'translate_page.dart';
 import 'viewer_page.dart';
 import 'design/n_sheet.dart';
 import 'design/n_widgets.dart';
@@ -64,6 +74,7 @@ class _Page {
   double brightness;
   double contrast;
   int revision;
+  Uint8List? origin; // the picture before the first Refine or Size step, for Revert
   final List<PageOverlay> overlays;
 
   _Page copy() {
@@ -83,6 +94,8 @@ class _Page {
             o.aspect,
             mask: o.mask,
             watermark: o.watermark,
+            text: o.text,
+            renderW: o.renderW,
           ),
       ],
       id: id,
@@ -94,6 +107,7 @@ class _Page {
       revision: revision,
     );
     c.turns = turns;
+    c.origin = origin;
     return c;
   }
 }
@@ -221,6 +235,8 @@ class _EditPageState extends State<EditPage> {
   Color _penColor = Colors.black;
   double _penFrac = 0.006; // pen width as a fraction of the page width
   bool _busy = false;
+  bool _firstLoad = true;
+  bool _tiltTip = false;
   bool _navigating = false;
   bool _deleting = false;
   final bool _runOcr = false; // OCR is opt-in ("Make PDF searchable") so ordinary saves are fast & crash-safe
@@ -306,6 +322,8 @@ class _EditPageState extends State<EditPage> {
         _sign();
       case 'text':
         _addText();
+      case 'stamp':
+        _addStamp();
       case 'mask':
         _addMask();
       case 'watermark':
@@ -410,6 +428,20 @@ class _EditPageState extends State<EditPage> {
         return;
       }
 
+      final sure = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(t('deletePage')),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(t('cancel'))),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(t('delete'), style: const TextStyle(color: Color(0xFFE5484D))),
+            ),
+          ],
+        ),
+      );
+      if (sure != true || !mounted) return;
       _pushUndo();
       final removedAt = _sel;
       setState(() {
@@ -435,7 +467,7 @@ class _EditPageState extends State<EditPage> {
 
   Future<void> _load(List<PageSave> saved) async {
     for (final s in saved) {
-      final prev = await makePreview(s.base);
+      final prev = await makeFastPreview(s.base);
       final shown = await applyFilter(prev, s.filter);
       _pages.add(
         _Page(
@@ -448,7 +480,16 @@ class _EditPageState extends State<EditPage> {
         ),
       );
     }
+    _firstLoad = false;
     if (mounted) setState(() {});
+    unawaited(_checkTilt());
+  }
+
+  /// Shows the Straighten tip when the text of the page is clearly tilted.
+  Future<void> _checkTilt() async {
+    if (_pages.isEmpty) return;
+    final a = await tiltOf(_cur.prev);
+    if (mounted && a.abs() >= 1.5) setState(() => _tiltTip = true);
   }
 
   void _msg(String t) =>
@@ -573,6 +614,11 @@ class _EditPageState extends State<EditPage> {
       } finally {
         if (mounted) _navigating = false;
       }
+      return;
+    }
+    if (widget.filtersLanding && _pages.length == 1) {
+      // One page: Done goes straight to the save sheet. No second screen to press Save on.
+      await _save();
       return;
     }
     setState(() {
@@ -1689,61 +1735,197 @@ class _EditPageState extends State<EditPage> {
     _msg(t('drawSignature'));
   }
 
-  Future<void> _addText({int? replaceIndex}) async {
-    final res =
-        await showDialog<
-          ({String text, Color color, String fontKind, bool bold})
-        >(
-          context: context,
-          builder: (_) => _AddTextDialog(
-            title: t('addText'),
-            cancelLabel: t('cancel'),
-            confirmLabel: replaceIndex != null ? t('done') : t('add'),
+  static const _stamps = [
+    ('PAID', Color(0xFF0E8A5F)),
+    ('APPROVED', Color(0xFF2A55D6)),
+    ('DRAFT', Color(0xFFC25E00)),
+    ('CONFIDENTIAL', Color(0xFFC0392B)),
+    ('COPY', Color(0xFF6B3FD0)),
+    ('RECEIVED', Color(0xFF0E8A5F)),
+    ('REJECTED', Color(0xFFC0392B)),
+    ('URGENT', Color(0xFFC0392B)),
+    ('VOID', Color(0xFF555555)),
+  ];
+
+  /// A stamp is a text box with a thick border, turned a little. After it is placed, the pencil button opens the
+  /// same editor as Add text, so colour, size and turn can be changed.
+  Future<void> _addStamp() async {
+    var withDate = false;
+    final picked = await showGlassSheet<(String, Color, bool)>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                NSheetTitle(t('stampTool')),
+                GridView.count(
+                  crossAxisCount: 3,
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  mainAxisSpacing: 8,
+                  crossAxisSpacing: 8,
+                  childAspectRatio: 1.5,
+                  children: [
+                    for (final (name, color) in _stamps)
+                      InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: () => Navigator.pop(ctx, (name, color, withDate)),
+                        child: Container(
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF6F8FE),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: const Color(0xFFE3E9F7)),
+                          ),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              border: Border.all(color: color, width: 2),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              name,
+                              style: TextStyle(color: color, fontWeight: FontWeight.w900, fontSize: 11, letterSpacing: 0.5),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(t('stampAddDate')),
+                  value: withDate,
+                  onChanged: (v) => setSheet(() => withDate = v),
+                ),
+              ],
+            ),
           ),
-        );
-    if (res == null || res.text.trim().isEmpty) return;
-    final text = res.text;
-    final color = res.color;
-    final fontKind = res.fontKind;
-    final bold = res.bold;
-    final family = switch (fontKind) {
-      'Serif' => 'serif',
-      'Mono' => 'monospace',
-      _ => null,
-    };
-    final tp = TextPainter(
-      text: TextSpan(
-        text: text,
-        style: TextStyle(
-          color: color,
-          fontSize: 64,
-          fontFamily: family,
-          fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
         ),
       ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    final rec = ui.PictureRecorder();
-    tp.paint(ui.Canvas(rec), Offset.zero);
-    final w = tp.width.ceil().clamp(1, 4096);
-    final h = tp.height.ceil().clamp(1, 4096);
-    final png = await _pngOf(rec.endRecording(), w, h);
-    if (replaceIndex != null && replaceIndex < _cur.overlays.length) {
+    );
+    if (picked == null || !mounted) return;
+    final (name, color, date) = picked;
+    final now = DateTime.now();
+    final day = '${now.day.toString().padLeft(2, '0')}/${now.month.toString().padLeft(2, '0')}/${now.year}';
+    final spec = TextBoxSpec(
+      text: date ? '$name\n$day' : name,
+      font: 'Bold',
+      size: 44,
+      color: color,
+      border: TextBoxBorder.thick,
+      borderColor: color,
+      radius: 8,
+      padding: 12,
+      rotation: -8,
+      opacity: 0.92,
+    );
+    final r = await renderTextBox(spec);
+    if (!mounted) return;
+    _pushUndo();
+    setState(() {
+      _cur.overlays.add(PageOverlay(r.png, 0.3, 0.4, r.pageFraction, r.aspect, text: spec, renderW: r.width));
+      _selOverlay = _cur.overlays.length - 1;
+    });
+  }
+
+  bool _textSheetOpen = false;
+
+  Future<void> _addText({int? replaceIndex}) async {
+    if (_textSheetOpen) return;
+    _textSheetOpen = true;
+    final TextBoxResult? res;
+    try {
+      res = await showTextBoxEditor(context, initial: _initialTextFor(replaceIndex), editing: _isEditingText(replaceIndex));
+    } finally {
+      _textSheetOpen = false;
+    }
+    await _applyText(res, replaceIndex);
+  }
+
+  TextBoxSpec? _initialTextFor(int? i) => _isEditingText(i) ? _cur.overlays[i!].text : null;
+
+  bool _isEditingText(int? i) => i != null && i < _cur.overlays.length;
+
+  Future<void> _applyText(TextBoxResult? res, int? replaceIndex) async {
+    final editing = replaceIndex != null && replaceIndex < _cur.overlays.length;
+    final prev = editing ? _cur.overlays[replaceIndex] : null;
+    if (res == null || !mounted) return;
+    final list = _cur.overlays;
+    if (editing && prev != null) {
+      switch (res.action) {
+        case TextBoxAction.delete:
+          _pushUndo();
+          setState(() {
+            list.removeAt(replaceIndex);
+            _selOverlay = null;
+          });
+          return;
+        case TextBoxAction.front:
+          _pushUndo();
+          setState(() {
+            list.add(list.removeAt(replaceIndex));
+            _selOverlay = list.length - 1;
+          });
+          return;
+        case TextBoxAction.back:
+          _pushUndo();
+          setState(() {
+            list.insert(0, list.removeAt(replaceIndex));
+            _selOverlay = 0;
+          });
+          return;
+        case TextBoxAction.copy:
+          _pushUndo();
+          setState(() {
+            list.add(
+              PageOverlay(
+                prev.png,
+                (prev.fx + 0.04).clamp(0.0, 1 - prev.fw),
+                prev.fy + 0.03,
+                prev.fw,
+                prev.aspect,
+                text: prev.text,
+                renderW: prev.renderW,
+              ),
+            );
+            _selOverlay = list.length - 1;
+          });
+          return;
+        case TextBoxAction.save:
+          break;
+      }
+    }
+    if (res.spec.text.trim().isEmpty) return;
+    final r = await renderTextBox(res.spec);
+    if (!mounted) return;
+    if (editing && prev != null) {
       _pushUndo();
-      final prev = _cur.overlays[replaceIndex];
+      // The box keeps the size it has on the page, scaled by how much the picture grew or shrank.
+      final fw = ((prev.renderW == null ? prev.fw : prev.fw * r.width / prev.renderW!)).clamp(0.05, 1.0).toDouble();
       setState(() {
-        _cur.overlays[replaceIndex] = PageOverlay(
-          png,
-          prev.fx,
+        list[replaceIndex] = PageOverlay(
+          r.png,
+          prev.fx.clamp(0.0, 1 - fw),
           prev.fy,
-          prev.fw,
-          h / w,
+          fw,
+          r.aspect,
           mask: prev.mask,
           watermark: prev.watermark,
+          text: res.spec,
+          renderW: r.width,
         );
       });
     } else {
-      _addOverlay(png, h / w, 0.4);
+      setState(() {
+        list.add(PageOverlay(r.png, 0.3, 0.4, r.pageFraction, r.aspect, text: res.spec, renderW: r.width));
+        _selOverlay = list.length - 1;
+      });
     }
   }
 
@@ -2076,10 +2258,12 @@ class _EditPageState extends State<EditPage> {
                   ),
                   Expanded(child: _headerTitle()),
                   if (_pages.isNotEmpty) ...[
+                  ],
+                  if (_pages.isNotEmpty) ...[
                     NChipButton(
-                      icon: Icons.delete_outline_rounded,
-                      tooltip: t('deletePage'),
-                      onTap: _busy || _deleting ? null : _deleteCurrentPage,
+                      sf: 'swap',
+                      tooltip: t('convertToTitle'),
+                      onTap: _busy ? null : _openConvertSheet,
                     ),
                     const SizedBox(width: 8),
                   ],
@@ -2106,7 +2290,7 @@ class _EditPageState extends State<EditPage> {
         ),
         body: _pages.isEmpty
             ? Center(
-                child: _busy
+                child: _busy || _firstLoad
                     ? CircularProgressIndicator(color: _accent)
                     : Text(t('noPages'), style: TextStyle(color: _fgMuted)),
               )
@@ -2458,6 +2642,10 @@ class _EditPageState extends State<EditPage> {
                                       },
                                       onPanUpdate: (d) => setState(() {
                                         final o = p.overlays[i];
+                                        if (o.text?.locked == true) {
+                                          _selOverlay = i;
+                                          return;
+                                        }
                                         o.fx = (o.fx + d.delta.dx / w).clamp(
                                           0.0,
                                           1 - o.fw,
@@ -2487,7 +2675,7 @@ class _EditPageState extends State<EditPage> {
                                       ),
                                     ),
                                   ),
-                                  if (_selOverlay == i)
+                                  if (_selOverlay == i && p.overlays[i].text?.locked != true)
                                     Positioned(
                                       right: -10,
                                       bottom: -10,
@@ -2616,6 +2804,12 @@ class _EditPageState extends State<EditPage> {
                             onChanged: (v) => setState(() => o.aspect = v),
                           ),
                         ),
+                      if (o.text != null)
+                        IconButton(
+                          tooltip: t('edit'),
+                          icon: const Icon(Icons.edit_rounded, color: Colors.white70),
+                          onPressed: () => _addText(replaceIndex: p.overlays.indexOf(o)),
+                        ),
                       IconButton(
                         tooltip: t('remove'),
                         icon: const Icon(
@@ -2705,6 +2899,7 @@ class _EditPageState extends State<EditPage> {
       PageFilter.blackWhite: t('filterBW'),
       PageFilter.clean: t('filterClean'),
       PageFilter.smart: t('filterAuto'),
+      PageFilter.sharp: t('filterSharp'),
     };
 
     return SafeArea(
@@ -2990,45 +3185,372 @@ class _EditPageState extends State<EditPage> {
                 ),
               ),
 
+            if (_tiltTip)
+              Container(
+                key: const Key('tilt_tip'),
+                margin: const EdgeInsets.only(top: 6),
+                padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+                decoration: BoxDecoration(color: _accent.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(14)),
+                child: Row(
+                  children: [
+                    Expanded(child: Text(t('tiltTip'), style: TextStyle(color: _fg, fontSize: 12.5, fontWeight: FontWeight.w600))),
+                    TextButton(
+                      onPressed: () {
+                        setState(() => _tiltTip = false);
+                        _refineStep(RefineStep.straighten, all: false, geometry: true);
+                      },
+                      child: Text(t('refStraighten')),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      icon: Icon(Icons.close_rounded, size: 18, color: _fgMuted),
+                      onPressed: () => setState(() => _tiltTip = false),
+                    ),
+                  ],
+                ),
+              ),
             const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: _barAction('crop', t('crop'), _cropPage),
-                ),
-                Expanded(
-                  child: _barAction('rotate',
-                    t('rotateLeft'),
-                    () {
-                      _pushUndo();
-                      _rotate(3);
-                    },
-                  ),
-                ),
-                Expanded(
-                  child: _barAction('rotate',
-                    t('rotateRight'),
-                    () {
-                      _pushUndo();
-                      _rotate();
-                    },
-                  ),
-                ),
-                Expanded(
-                  child: _barAction('filter',
-                    t('filters'),
-                    () => setState(() => _showAdjust = !_showAdjust),
-                    active: true,
-                  ),
-                ),
-                Expanded(
-                  child: _barAction('sign',
-                    t('markUp'),
-                    _openMarkupSheet,
-                  ),
-                ),
-              ],
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final it in [
+                    ('crop', t('crop'), _cropPage, false),
+                    ('rotate', t('rotateLeft'), () { _pushUndo(); _rotate(3); }, false),
+                    ('rotate', t('rotateRight'), () { _pushUndo(); _rotate(); }, false),
+                    ('filter', t('filters'), () => setState(() => _showAdjust = !_showAdjust), true),
+                    ('filter', t('refine'), _openRefineSheet, false),
+                    ('crop', t('pageSize'), _openSizeSheet, false),
+                    ('sign', t('markUp'), _openMarkupSheet, false),
+                    ('scan', t('smart'), _openSmartSheet, false),
+                    ('delete', t('delete'), _deleteCurrentPage, false),
+                  ])
+                    SizedBox(width: 74, child: _barAction(it.$1, it.$2, it.$3, active: it.$4)),
+                ],
+              ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Every page as a finished picture, for the formats that read or share the pictures.
+  Future<List<Uint8List>> _renderPages() async => [
+    for (final p in _pages)
+      await compressForPdf(
+        await applyFilterAndAdjust(await _fullBase(p), p.filter, brightness: p.brightness, contrast: p.contrast),
+        maxSide: 2000,
+        quality: 88,
+      ),
+  ];
+
+  void _openConvertSheet() {
+    showGlassSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+          children: [
+            NSheetTitle(t('convertToTitle'), subtitle: t('convertToSub')),
+            for (final r in [
+              ('pdf', 'd2pdf', NHue.blue, 'PDF'),
+              ('jpg', 'p2img', NHue.pink, t('fmtJpg')),
+              ('word', 'i2doc', NHue.violet, t('fmtWordTitle')),
+              ('excel', 'p2xls', NHue.green, 'Excel'),
+              ('text', 'p2doc', NHue.yellow, t('fmtTextTitle')),
+              ('ppt', 'p2ppt', NHue.orange, 'PowerPoint'),
+            ])
+              _EditRow(
+                sf: r.$2,
+                hue: r.$3,
+                title: r.$4,
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _convertAs(r.$1);
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _convertAs(String kind) async {
+    if (_busy || _pages.isEmpty) return;
+    if (kind == 'pdf') {
+      await _save();
+      return;
+    }
+    List<Uint8List> imgs = const [];
+    await _guard(() async => imgs = await _renderPages());
+    if (!mounted || imgs.isEmpty) return;
+    final name = _name.text.trim().isEmpty ? 'Scan' : _name.text.trim();
+    switch (kind) {
+      case 'word':
+        await convertScanPages(context, imgs, name, word: true);
+      case 'text':
+        await convertScanPages(context, imgs, name, word: false);
+      case 'excel':
+        await convertScanPagesToOffice(context, imgs, name, excel: true);
+      case 'ppt':
+        await convertScanPagesToOffice(context, imgs, name, excel: false);
+      case 'jpg':
+        final dir = await getTemporaryDirectory();
+        final files = <XFile>[];
+        for (final (i, b) in imgs.indexed) {
+          final f = File('${dir.path}/$name-${i + 1}.jpg');
+          await f.writeAsBytes(b);
+          files.add(XFile(f.path, mimeType: 'image/jpeg'));
+        }
+        await SharePlus.instance.share(ShareParams(files: files));
+    }
+  }
+
+  /// The full size picture with the pending turns and crop applied, ready to be cleaned.
+  Future<Uint8List> _fullBase(_Page p) async {
+    var src = p.base;
+    if (src.isEmpty && p.sourcePath != null) src = await File(p.sourcePath!).readAsBytes();
+    if (src.isEmpty) src = p.prev;
+    src = await normalizeImage(src);
+    if (p.turns % 4 != 0) src = await rotateTurns(src, p.turns % 4);
+    if (p.cropQuad != null && !p.cropQuad!.isFull) src = await cropToQuad(src, p.cropQuad!);
+    return src;
+  }
+
+  Future<void> _rebuild(_Page p, Uint8List base) async {
+    p.base = base;
+    p.cropQuad = null;
+    p.turns = 0;
+    p.prev = await makeFastPreview(base);
+    p.shown = await applyFilterAndAdjust(p.prev, p.filter, brightness: p.brightness, contrast: p.contrast);
+    p.aspect = await _aspectOf(p.shown);
+    p.revision++;
+  }
+
+  /// One clean-up step on this page or on every page. Marks are cleared when the picture changes shape.
+  Future<void> _refineStep(RefineStep step, {required bool all, bool geometry = false}) => _guard(() async {
+    _pushUndo();
+    for (final p in all ? List.of(_pages) : [_cur]) {
+      if (geometry) p.overlays.clear();
+      final src = await _fullBase(p);
+      p.origin ??= src;
+      await _rebuild(p, await refine(src, step));
+    }
+    _selOverlay = null;
+    if (_filterMode) _warmFilterThumbs(_cur);
+    setState(() {});
+  });
+
+  Future<void> _sizeStep(double? heightOverWidth, {required bool all}) => _guard(() async {
+    _pushUndo();
+    for (final p in all ? List.of(_pages) : [_cur]) {
+      if (heightOverWidth == null) {
+        final o = p.origin;
+        if (o == null) continue;
+        p.overlays.clear();
+        p.origin = null;
+        await _rebuild(p, o);
+      } else {
+        p.overlays.clear();
+        final src = await _fullBase(p);
+        p.origin ??= src;
+        await _rebuild(p, await fitToPage(src, heightOverWidth));
+      }
+    }
+    _selOverlay = null;
+    setState(() {});
+  });
+
+  Future<void> _revertRefine({required bool all}) => _sizeStep(null, all: all);
+
+  void _openRefineSheet() {
+    var all = false;
+    showGlassSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+            children: [
+              if (_pages.length > 1)
+                SwitchListTile(
+                  key: const Key('refine_all'),
+                  dense: true,
+                  title: Text(t('applyAllPages')),
+                  value: all,
+                  onChanged: (v) => setSheet(() => all = v),
+                ),
+              for (final r in [
+                (RefineStep.straighten, 'rotate', NHue.blue, 'refStraighten', true),
+                (RefineStep.edges, 'crop', NHue.green, 'refEdges', true),
+                (RefineStep.background, 'filter', NHue.yellow, 'refBackground', false),
+                (RefineStep.noFingers, 'mask', NHue.pink, 'refNoFingers', false),
+                (RefineStep.sharpen, 'filter', NHue.violet, 'refSharpen', false),
+                (RefineStep.polish, 'filter', NHue.orange, 'refPolish', false),
+              ])
+                _EditRow(
+                  sf: r.$2,
+                  hue: r.$3,
+                  title: t(r.$4),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _refineStep(r.$1, all: all, geometry: r.$5);
+                  },
+                ),
+              _EditRow(
+                sf: 'rotate',
+                hue: NHue.blue,
+                title: t('refRevert'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _revertRefine(all: all);
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openSizeSheet() {
+    var all = false;
+    showGlassSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+            children: [
+              if (_pages.length > 1)
+                SwitchListTile(
+                  key: const Key('size_all'),
+                  dense: true,
+                  title: Text(t('applyAllPages')),
+                  value: all,
+                  onChanged: (v) => setSheet(() => all = v),
+                ),
+              for (final z in [
+                ('sizeOriginal', null),
+                ('sizeA4', 1.4142),
+                ('sizeLetter', 1.2941),
+                ('sizeCard', 0.6306),
+                ('sizeSquare', 1.0),
+              ])
+                _EditRow(
+                  sf: 'crop',
+                  hue: NHue.blue,
+                  title: t(z.$1),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _sizeStep(z.$2, all: all);
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<String> _pageText() async {
+    final src = await _fullBase(_cur);
+    final r = await recognizePages([src], _script);
+    return r.map((e) => e.text).join('\n').trim();
+  }
+
+  void _showTextSheet(String title, String text) {
+    showGlassSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 10),
+              Flexible(child: SingleChildScrollView(child: SelectableText(text, key: const Key('text_sheet_body')))),
+              const SizedBox(height: 12),
+              NGradientButton(
+                label: t('copy'),
+                onTap: () async {
+                  await Clipboard.setData(ClipboardData(text: text));
+                  if (ctx.mounted) Navigator.pop(ctx);
+                  if (mounted) _msg(t('copied'));
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _smart(String what) => _guard(() async {
+    final text = await _pageText();
+    if (!mounted) return;
+    if (text.isEmpty) {
+      _msg(t('noTextOnPage'));
+      return;
+    }
+    switch (what) {
+      case 'read':
+        _showTextSheet(t('smartRead'), text);
+      case 'summary':
+        final sum = summarize(text);
+        if (sum.isEmpty) {
+          _msg(t('noTextOnPage'));
+        } else {
+          _showTextSheet(t('smartSummary'), sum);
+        }
+      case 'translate':
+        await Navigator.push(context, MaterialPageRoute(builder: (_) => TranslatePage(text: text)));
+      case 'name':
+        final line = text.split('\n').map((l) => l.trim()).firstWhere((l) => l.length >= 3, orElse: () => '');
+        if (line.isEmpty) {
+          _msg(t('noTextOnPage'));
+        } else {
+          final clean = line.replaceAll(RegExp(r'[\\/:*?"<>|]'), ' ').trim();
+          setState(() => _name.text = clean.length > 40 ? clean.substring(0, 40).trim() : clean);
+          _msg('${t('smartNamed')}: ${_name.text}');
+        }
+    }
+  });
+
+  void _openSmartSheet() {
+    showGlassSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+          children: [
+            for (final r in [
+              ('translate', 'etext', NHue.violet, 'smartTranslate'),
+              ('summary', 'atext', NHue.blue, 'smartSummary'),
+              ('read', 'scan', NHue.green, 'smartRead'),
+              ('name', 'edit', NHue.orange, 'smartName'),
+            ])
+              _EditRow(
+                sf: r.$2,
+                hue: r.$3,
+                title: t(r.$4),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _smart(r.$1);
+                },
+              ),
           ],
         ),
       ),
@@ -3056,14 +3578,16 @@ class _EditPageState extends State<EditPage> {
             children: [
               SfIcon(icon, size: 22, color: color),
               const SizedBox(height: 3),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: color,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w500,
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  style: TextStyle(
+                    color: color,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
               ),
             ],
@@ -3100,6 +3624,16 @@ class _EditPageState extends State<EditPage> {
                 Navigator.pop(ctx);
                 _pushUndo();
                 _addText();
+              },
+            ),
+            _EditRow(
+              sf: 'stamp',
+              hue: NHue.yellow,
+              title: t('stampTool'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _pushUndo();
+                _addStamp();
               },
             ),
             _EditRow(
@@ -3210,19 +3744,19 @@ class _EditPageState extends State<EditPage> {
                       itemBuilder: (_) => [
                         PopupMenuItem(
                           value: _scanMore,
-                          child: Text(t('scanCamera')),
+                          child: MenuRow('scan', t('scanCamera')),
                         ),
                         PopupMenuItem(
                           value: _takePhoto,
-                          child: Text(t('camera')),
+                          child: MenuRow('camera', t('camera')),
                         ),
                         PopupMenuItem(
                           value: _gallery,
-                          child: Text(t('fromGallery')),
+                          child: MenuRow('gallery', t('fromGallery')),
                         ),
                         PopupMenuItem(
                           value: _files,
-                          child: Text(t('fromDrive')),
+                          child: MenuRow('files', t('fromDrive')),
                         ),
                       ],
                     ),
@@ -3314,113 +3848,6 @@ class _EditPageState extends State<EditPage> {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _AddTextDialog extends StatefulWidget {
-  const _AddTextDialog({
-    required this.title,
-    required this.cancelLabel,
-    required this.confirmLabel,
-  });
-
-  final String title;
-  final String cancelLabel;
-  final String confirmLabel;
-
-  @override
-  State<_AddTextDialog> createState() => _AddTextDialogState();
-}
-
-class _AddTextDialogState extends State<_AddTextDialog> {
-  final _tc = TextEditingController();
-  var _color = Colors.black;
-  var _fontKind = 'Sans';
-  var _bold = false;
-
-  static const _palette = [
-    Colors.black,
-    Color(0xFF1D4ED8),
-    Color(0xFFB91C1C),
-    Color(0xFF047857),
-    Color(0xFF6D28D9),
-    Colors.white,
-  ];
-
-  @override
-  void dispose() {
-    _tc.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(widget.title),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          TextField(controller: _tc, autofocus: true),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              for (final c in _palette)
-                GestureDetector(
-                  onTap: () => setState(() => _color = c),
-                  child: Container(
-                    width: 24,
-                    height: 24,
-                    margin: const EdgeInsets.only(right: 8),
-                    decoration: BoxDecoration(
-                      color: c,
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: _color == c
-                            ? Theme.of(context).colorScheme.primary
-                            : Colors.grey.shade400,
-                        width: _color == c ? 2.5 : 1,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 6,
-            children: [
-              for (final f in const ['Sans', 'Serif', 'Mono'])
-                ChoiceChip(
-                  label: Text(f),
-                  selected: _fontKind == f,
-                  onSelected: (_) => setState(() => _fontKind = f),
-                ),
-              FilterChip(
-                label: const Text('Bold'),
-                selected: _bold,
-                onSelected: (v) => setState(() => _bold = v),
-              ),
-            ],
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(widget.cancelLabel),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(context, (
-            text: _tc.text,
-            color: _color,
-            fontKind: _fontKind,
-            bold: _bold,
-          )),
-          child: Text(widget.confirmLabel),
-        ),
-      ],
     );
   }
 }

@@ -184,7 +184,7 @@ void main() {
 
   testWidgets('Tools renders all 6 registry sections across widths, themes, RTL, large text & reduced effects', (tester) async {
     SharedPreferences.setMockInitialValues({});
-    final expectedCount = allTools.where((t) => t.inToolsGrid && t.category != ToolCategory.convert).length + 4;
+    final expectedCount = allTools.where((t) => t.inToolsGrid && t.category != ToolCategory.convert).length + 6;
 
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);

@@ -34,6 +34,17 @@ How to use: do every row on one Android phone and one iPhone. Write ✓ or ✗ i
 | 3.7 | Camera open: press the lock key, wait 5 s, unlock | Camera comes back, no endless spinner | | | |
 | 3.8 | Camera open: switch to another app and back | Camera comes back | | | |
 | 3.9 | Deny camera permission | Shows the message and Import button, no crash | | | |
+| 3.10 | Open the camera | Picture fills the whole screen, controls float on it (no grey bars or pills), blue box in the middle, last photo of Gallery (Photos on iPhone) bottom left. If photo access is denied it shows a gallery icon | | | |
+| 3.11 | Open the camera (cold, then again) | No spinner, buttons show at once, picture fades in | | | |
+| 3.12 | Camera open: lock the phone, unlock | App background and buttons at once, no spinner, then the picture | | | |
+| 3.13 | Document: take 2 photos, tick, on Crop press Back | Camera shows again with the 2 photos kept. Done on the last screen goes Home. On the camera, X and the Back button close it and go Home, they do not open Crop again | | | |
+| 3.14 | Smart Scan, Receipt, Passport: tick, then Back from the next screen | Back returns to the camera | | | |
+| 3.15 | ID card tile: take the front | Camera opens in ID card mode with "Front of the card". Question shows over the camera | | | |
+| 3.16 | ID card: Scan back | Camera stays, label "Back of the card", no Camera/Gallery/Files sheet. After the back photo a progress screen shows at once, then the Edit page | | | |
+| 3.17 | ID card: Front only | Progress screen, then Edit page with one side | | | |
+| 3.18 | Edit page of an ID card: press Back | Camera shows again, ready for a new front | | | |
+| 3.19 | Take a photo, watch the time (Android and iPhone) | Shutter reacts at once. Note how many seconds until the photo is kept | | | |
+| 3.20 | Gallery (Photos on iPhone): pick photos, tick, then Back from the edit screen | The photo picker opens again. Closing the picker without a choice returns to the page you started from | | | |
 
 ## 4 QR code and Math (same camera screen, no mode row)
 | ID | Do | Expected | Auto | Android | iPhone |
@@ -70,10 +81,10 @@ How to use: do every row on one Android phone and one iPhone. Write ✓ or ✗ i
 ## 6 Convert (one sheet per tile: Camera, Gallery/Photos, Files, My Files, Type text)
 | ID | Do | Expected | Android | iPhone |
 |---|---|---|---|---|
-| 6.0 | Tools, tap To PDF, To Word, To Image, To Text in turn | One sheet each: Camera, Gallery (Photos on iPhone), Files, My Files. Type text on the first three only | | |
+| 6.0 | Tools, tap To PDF, To Word, To Image, To Text in turn | To PDF, To Word, To Text: Camera, Gallery (Photos on iPhone), Files, My Files. To Image: Files, My Files only. Type text on To PDF, To Word, To Image | | |
 | 6.1 | To PDF: Camera, Gallery, Files (picture, Word, .txt), My Files, Type text | PDF made each time, My Files gives a PDF copy | | |
 | 6.2 | To Word: Camera, Gallery, Files (PDF, picture, .txt), My Files, Type text | .docx made, opens in Word. A Word file in Files shows "Pick a PDF, picture or text file" | | |
-| 6.3 | To Image: Camera, Gallery, Files (PDF, Word, picture, .txt), My Files, Type text | JPG or PNG choice, pictures made | | |
+| 6.3 | To Image: Files (PDF, Word, picture, .txt), My Files, Type text | JPG or PNG choice, pictures made | | |
 | 6.4 | To Text: Camera, Gallery, Files (PDF, picture, Word), My Files | Text screen or .txt made. A .txt file in Files shows "Pick a PDF, picture or Word file" | | |
 | 6.5 | Text to PDF with Hindi, Tamil, Arabic, Chinese lines | All lines show, not boxes | | |
 | 6.6 | Word file with a picture and a table | Layout acceptable | | |

@@ -608,7 +608,7 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
             revealScan: smartDone.isNotEmpty,
             filtersLanding: true,
             returnToCropOnBack: !widget.skipCrop,
-            proceedToReviewOnDone: prepared.length > 1 || widget.openReview,
+            proceedToReviewOnDone: prepared.length > 1,
           ),
           transitionsBuilder: (_, anim, _, child) =>
               FadeTransition(opacity: anim, child: child),
@@ -692,7 +692,7 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
                         children: [
                           Text(
                             t('preparingPage')
-                                .replaceAll('{current}', '$_prepCurrent')
+                                .replaceAll('{current}', '${_prepTotal > 0 ? (_prepCurrent + 1).clamp(1, _prepTotal) : 0}')
                                 .replaceAll('{total}', '$_prepTotal'),
                             textAlign: TextAlign.center,
                             style: TextStyle(
@@ -705,7 +705,7 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
                           ClipRRect(
                             borderRadius: BorderRadius.circular(4),
                             child: LinearProgressIndicator(
-                              value: _prepTotal > 0
+                              value: _prepTotal > 0 && _prepCurrent > 0
                                   ? _prepCurrent / _prepTotal
                                   : null,
                               minHeight: 5,

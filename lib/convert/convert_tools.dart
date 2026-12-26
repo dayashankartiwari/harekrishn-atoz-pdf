@@ -18,6 +18,7 @@ import '../design/progress_sheet.dart';
 import '../export_dialog.dart' show deliverFile, deliverFiles;
 import '../imaging.dart' show jpgToPng;
 import '../pdf_builder.dart' show OcrPage;
+import '../text_box.dart' show TextBoxSpec, showTextBoxEditor;
 import '../l10n.dart';
 import '../ocr.dart';
 import '../pdf_ops/pdf_save_helper.dart' show savePdfCopyToStore;
@@ -27,7 +28,10 @@ import 'doc_model.dart';
 import 'docx_reader.dart';
 import 'docx_to_pdf.dart';
 import 'docx_writer.dart';
+import 'ocr_table.dart';
+import 'pptx_writer.dart';
 import 'raster_text.dart';
+import 'xlsx_writer.dart';
 import 'page_layout.dart';
 import 'text_blocks.dart';
 
@@ -453,41 +457,169 @@ Future<void> convertScanPages(
   await deliverFile(context, file);
 }
 
-// ---- From text, and Word to text ----
+// ---- To Excel and To PowerPoint ----
 
-/// Asks for text to convert. Null when cancelled or empty.
-Future<String?> _askText(BuildContext context) async {
-  final c = TextEditingController();
-  final v = await showDialog<String>(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      title: Text(t('fromText')),
-      content: TextField(
-        controller: c,
-        autofocus: true,
-        minLines: 6,
-        maxLines: 12,
-        keyboardType: TextInputType.multiline,
-        decoration: InputDecoration(hintText: t('fromTextHint')),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: Text(t('cancel'))),
-        FilledButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: Text(t('ok'))),
-      ],
-    ),
-  );
-  c.dispose();
-  return (v == null || v.isEmpty) ? null : v;
+List<TextSeg> _ocrSegs(OcrPage p) => [
+      for (final (text, r) in p.lines) (text: text, l: r.left, t: r.top, r: r.right, b: r.bottom),
+    ];
+
+/// One page read for conversion: its picture, size and the words on it with their boxes.
+typedef _ReadPage = ({Uint8List picture, int width, int height, List<TextSeg> segs});
+
+Future<List<_ReadPage>> _readImages(_Job job, List<Uint8List> images, String caller) async {
+  final script = await loadOcrScript();
+  final out = <_ReadPage>[];
+  for (var i = 0; i < images.length; i++) {
+    job.check();
+    job.status.value = '${t('convReadingPage')} ${i + 1} / ${images.length}';
+    final ocr = await recognizePages([images[i]], script, caller: caller);
+    final (w, h) = await readImageDimensions(images[i]);
+    out.add((picture: images[i], width: w, height: h, segs: ocr.isEmpty ? const [] : _ocrSegs(ocr.first)));
+  }
+  return out;
 }
 
-List<DBlock> _textToBlocks(String text) => [
-      for (final line in text.split('\n'))
-        DPara([DRun(line.trimRight())], spaceAfter: line.trim().isEmpty ? 0 : 6),
+/// Pages of a PDF: words are read straight from pages that hold text, and by the text reader from scanned pages.
+Future<List<_ReadPage>> _readPdf(_Job job, Uint8List pdf, String caller) async {
+  await pdfrxFlutterInitialize();
+  final doc = await PdfDocument.openData(pdf);
+  final out = <_ReadPage>[];
+  OcrScript? script;
+  try {
+    final total = doc.pages.length;
+    for (var i = 0; i < total; i++) {
+      job.check();
+      job.status.value = '${t('convPage')} ${i + 1} / $total';
+      final page = doc.pages[i];
+      final jpg = await _renderPageJpg(doc, i, 2000);
+      final (w, h) = await readImageDimensions(jpg);
+      final pt = await page.loadStructuredText();
+      if (pt.fullText.trim().length >= 12) {
+        final k = w / page.width; // PDF points to picture pixels
+        final ph = page.height;
+        out.add((
+          picture: jpg,
+          width: w,
+          height: h,
+          segs: [
+            for (final f in pt.fragments)
+              if (f.text.trim().isNotEmpty)
+                (text: f.text, l: f.bounds.left * k, t: (ph - f.bounds.top) * k, r: f.bounds.right * k, b: (ph - f.bounds.bottom) * k),
+          ],
+        ));
+      } else {
+        job.status.value = '${t('convReadingPage')} ${i + 1} / $total';
+        script ??= await loadOcrScript();
+        final ocr = await recognizePages([jpg], script, caller: caller);
+        out.add((picture: jpg, width: w, height: h, segs: ocr.isEmpty ? const [] : _ocrSegs(ocr.first)));
+      }
+    }
+  } finally {
+    await doc.dispose();
+  }
+  return out;
+}
+
+Future<File> _writeXlsxFile(List<_ReadPage> pages, String name) async {
+  final sheets = <XSheet>[];
+  for (var i = 0; i < pages.length; i++) {
+    final rows = segmentsToRows(pages[i].segs, pages[i].width.toDouble());
+    if (rows.isNotEmpty) sheets.add(XSheet('Page ${i + 1}', rows));
+  }
+  if (sheets.isEmpty) throw StateError(t('nothingToRead'));
+  final dir = await getTemporaryDirectory();
+  final f = File('${dir.path}/${_safe(name)}.xlsx');
+  await f.writeAsBytes(await compute(_xlsxIsolate, sheets), flush: true);
+  return f;
+}
+
+Uint8List _xlsxIsolate(List<XSheet> sheets) => buildXlsx(sheets);
+
+Future<File> _writePptxFile(List<_ReadPage> pages, String name) async {
+  if (pages.isEmpty) throw StateError(t('nothingToRead'));
+  final slides = [
+    for (final p in pages) PptxSlide(image: p.picture, png: false, width: p.width, height: p.height, lines: p.segs),
+  ];
+  final dir = await getTemporaryDirectory();
+  final f = File('${dir.path}/${_safe(name)}.pptx');
+  await f.writeAsBytes(await compute(_pptxIsolate, slides), flush: true);
+  return f;
+}
+
+Uint8List _pptxIsolate(List<PptxSlide> slides) => buildPptx(slides);
+
+/// Scanned page pictures to Excel (one sheet per page) or PowerPoint (one slide per page).
+Future<void> convertScanPagesToOffice(
+  BuildContext context,
+  List<Uint8List> pageImages,
+  String name, {
+  required bool excel,
+}) async {
+  if (pageImages.isEmpty) return;
+  final file = await _withProgress<File>(context, t(excel ? 'toExcel' : 'toPpt'), (job) async {
+    final pages = await _readImages(job, pageImages, excel ? 'scanToXlsx' : 'scanToPptx');
+    job.status.value = t('convBuilding');
+    return excel ? _writeXlsxFile(pages, name) : _writePptxFile(pages, name);
+  });
+  if (file == null || !context.mounted) return;
+  await deliverFile(context, file);
+}
+
+/// A PDF to Excel or PowerPoint.
+Future<void> convertPdfToOffice(
+  BuildContext context,
+  Future<(Uint8List bytes, String name, String folder)?> Function() pickPdf, {
+  required bool excel,
+}) async {
+  final src = await pickPdf();
+  if (src == null || !context.mounted) return;
+  final file = await _withProgress<File>(context, t(excel ? 'toExcel' : 'toPpt'), (job) async {
+    final pages = await _readPdf(job, src.$1, excel ? 'pdfToXlsx' : 'pdfToPptx');
+    job.status.value = t('convBuilding');
+    return excel ? _writeXlsxFile(pages, src.$2) : _writePptxFile(pages, src.$2);
+  });
+  if (file == null || !context.mounted) return;
+  await deliverFile(context, file);
+}
+
+// ---- From text, and Word to text ----
+
+/// Asks for text to convert, with its look. Null when cancelled or empty.
+Future<TextBoxSpec?> _askText(BuildContext context) async {
+  final r = await showTextBoxEditor(context, document: true, initial: const TextBoxSpec(size: 14));
+  if (r == null || r.spec.text.trim().isEmpty) return null;
+  return r.spec;
+}
+
+const _docFonts = {'Serif': 'serif', 'Mono': 'mono'};
+
+List<DBlock> _textToBlocks(TextBoxSpec s) => [
+      for (final line in s.text.split('\n'))
+        DPara(
+          [
+            DRun(
+              line.trimRight(),
+              bold: s.bold || s.font == 'Bold',
+              italic: s.italic,
+              underline: s.underline,
+              size: s.size,
+              color: s.color.toARGB32() & 0xFFFFFF,
+              font: _docFonts[s.font] ?? 'sans',
+            ),
+          ],
+          align: switch (s.align) {
+            TextAlign.center => DAlign.center,
+            TextAlign.right => DAlign.right,
+            _ => DAlign.left,
+          },
+          lineHeight: s.lineSpacing,
+          spaceAfter: line.trim().isEmpty ? 0 : 6,
+        ),
     ];
 
 /// Text to PDF: typed or pasted text becomes a PDF in My Files.
 Future<bool> convertTextToPdf(BuildContext context, {required String folder, String? givenText}) async {
-  final text = givenText ?? await _askText(context);
+  final text = givenText == null ? await _askText(context) : TextBoxSpec(text: givenText, size: 14);
   if (text == null || !context.mounted) return false;
   final saved = await _withProgress<ScanDoc>(context, t('textToPdfTitle'), (job) async {
     final file = await _writeDocx(_textToBlocks(text), 'Text');
@@ -503,7 +635,7 @@ Future<bool> convertTextToPdf(BuildContext context, {required String folder, Str
 
 /// Text to Word: typed or pasted text becomes a .docx file.
 Future<void> convertTextToDocx(BuildContext context, {String? givenText}) async {
-  final text = givenText ?? await _askText(context);
+  final text = givenText == null ? await _askText(context) : TextBoxSpec(text: givenText, size: 14);
   if (text == null || !context.mounted) return;
   final file = await _withProgress<File>(
     context,
@@ -516,7 +648,7 @@ Future<void> convertTextToDocx(BuildContext context, {String? givenText}) async 
 
 /// Text to Image: typed or pasted text is laid out on pages and saved as JPG or PNG pictures.
 Future<void> convertTextToImages(BuildContext context, {String? givenText}) async {
-  final text = givenText ?? await _askText(context);
+  final text = givenText == null ? await _askText(context) : TextBoxSpec(text: givenText, size: 14);
   if (text == null || !context.mounted) return;
   final png = await showGlassSheet<bool>(
     context: context,
@@ -592,6 +724,21 @@ Future<void> convertDocxToText(BuildContext context, {String? docxPath}) async {
   });
   if (file == null || !context.mounted) return;
   await deliverFile(context, file);
+}
+
+/// Turns a picked .txt file into a temporary PDF file. Returns the PDF path, or null when cancelled or failed.
+Future<String?> textFileToTempPdf(BuildContext context, String txtPath) async {
+  final text = await File(txtPath).readAsString();
+  if (!context.mounted) return null;
+  final file = await _withProgress<File>(context, t('docsToPdfTitle'), (job) async {
+    final docx = await _writeDocx(_textToBlocks(TextBoxSpec(text: text, size: 12)), 'Text');
+    final bytes = await _docxToPdfBytes(docx.path, job);
+    final dir = await getTemporaryDirectory();
+    final f = File('${dir.path}/${_safe(_baseName(txtPath))}.pdf');
+    await f.writeAsBytes(bytes, flush: true);
+    return f;
+  });
+  return file?.path;
 }
 
 /// Turns a picked .docx into a temporary PDF file so every PDF tool can work on it.

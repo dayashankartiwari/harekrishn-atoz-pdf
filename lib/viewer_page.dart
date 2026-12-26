@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'design/menu_row.dart';
 import 'design/n_widgets.dart';
 import 'design/sf_icons.dart';
 import 'design/tokens.dart';
@@ -108,7 +109,7 @@ class _ViewerPageState extends State<ViewerPage> {
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: Text(t('extractPagesTitle')),
+              child: MenuRow('split', t('extractPagesTitle')),
             ),
           ],
         ),
@@ -335,15 +336,15 @@ class _ViewerPageState extends State<ViewerPage> {
             }
           },
           itemBuilder: (_) => [
-            PopupMenuItem(value: 'saveDevice', child: Text(t('saveToPhone'))),
-            PopupMenuItem(value: 'exportCopy', child: Text(t('exportCopy'))),
-            PopupMenuItem(value: 'ocr', child: Text(t('extractTextTitle'))),
+            PopupMenuItem(value: 'saveDevice', child: MenuRow('imp', t('saveToPhone'))),
+            PopupMenuItem(value: 'exportCopy', child: MenuRow('d2pdf', t('exportCopy'))),
+            PopupMenuItem(value: 'ocr', child: MenuRow('etext', t('extractTextTitle'))),
             if (d.pages > 1)
               PopupMenuItem(
                 value: 'extract',
-                child: Text(t('extractPagesTitle')),
+                child: MenuRow('split', t('extractPagesTitle')),
               ),
-            PopupMenuItem(value: 'protect', child: Text(t('pdfPassword'))),
+            PopupMenuItem(value: 'protect', child: MenuRow('lock', t('pdfPassword'))),
           ],
         ),
       ],
