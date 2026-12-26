@@ -61,6 +61,8 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- Google AR stays optional: phones without it still install and use the flat-sheet Area. -->
+        <meta-data android:name="com.google.ar.core" android:value="optional" />
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
             <intent-filter>

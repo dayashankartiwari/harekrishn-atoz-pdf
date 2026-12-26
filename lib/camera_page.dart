@@ -14,6 +14,8 @@ import 'package:photo_manager/photo_manager.dart';
 
 import 'design/empty_state.dart';
 import 'design/tokens.dart';
+import 'ar_measure_page.dart';
+import 'ar_support.dart';
 import 'area_page.dart';
 import 'count_objects.dart';
 import 'count_page.dart';
@@ -388,10 +390,31 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
         CameraMode.math => t('modeMath'),
       };
 
+  /// Area on phones with Apple AR or Google AR: the AR screen takes over the camera, then the camera comes back.
+  Future<void> _measureWithAr() async {
+    setState(() => _busy = true);
+    await _stop();
+    if (!mounted) return;
+    final png = await Navigator.push<Uint8List>(context, MaterialPageRoute(builder: (_) => const ArMeasurePage()));
+    if (png != null && mounted) {
+      final f = File('${(await getTemporaryDirectory()).path}/area_${DateTime.now().microsecondsSinceEpoch}.png');
+      await f.writeAsBytes(png);
+      _shots.add(f.path);
+    }
+    _lastCaptureAt = DateTime.now();
+    if (!mounted) return;
+    setState(() => _busy = false);
+    await _start();
+  }
+
   Future<void> _shoot() async {
     final c = _c;
     if (c == null || _busy) return;
     if (DateTime.now().difference(_lastCaptureAt).inMilliseconds < 600) return;
+    if (_mode == CameraMode.area && await ArSupport.available()) {
+      await _measureWithAr();
+      return;
+    }
     // Feedback at the moment of the tap, before the slow part starts.
     HapticFeedback.lightImpact();
     setState(() => _busy = true);

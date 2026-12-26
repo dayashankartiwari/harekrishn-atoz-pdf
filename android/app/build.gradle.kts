@@ -14,7 +14,7 @@ val keyProps = Properties().apply {
 
 android {
     namespace = "com.harekrishn.atozpdf"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
@@ -73,6 +73,7 @@ kotlin {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+    implementation("com.google.ar:core:1.52.0")
 }
 
 flutter {

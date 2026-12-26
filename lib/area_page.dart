@@ -109,7 +109,24 @@ class _AreaPageState extends State<AreaPage> {
       }
     }
     return Scaffold(
-      appBar: AppBar(title: Text(t('areaTitle'))),
+      appBar: AppBar(
+        title: Text(t('areaTitle')),
+        actions: [
+          if (_step == 1) ...[
+            IconButton(
+              key: const Key('area_undo'),
+              tooltip: t('undo'),
+              icon: const Icon(Icons.undo_rounded),
+              onPressed: _shape.isEmpty ? null : () => setState(_shape.removeLast),
+            ),
+            IconButton(
+              key: const Key('area_clear'),
+              icon: const Icon(Icons.delete_outline_rounded),
+              onPressed: _shape.isEmpty ? null : () => setState(_shape.clear),
+            ),
+          ],
+        ],
+      ),
       body: im == null
           ? const Center(child: CircularProgressIndicator())
           : Column(
@@ -118,11 +135,9 @@ class _AreaPageState extends State<AreaPage> {
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
                   child: Align(
                     alignment: Alignment.centerLeft,
-                    child: Text(
-                      _step == 0 ? t('areaStep1') : summary,
-                      key: const Key('area_summary'),
-                      style: TextStyle(fontSize: _step == 0 ? 13 : 28, fontWeight: FontWeight.w800),
-                    ),
+                    child: _step == 0
+                        ? Text(t('areaStep1'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800))
+                        : Text(t('areaTapCorners'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
                   ),
                 ),
                 Expanded(
@@ -189,14 +204,20 @@ class _AreaPageState extends State<AreaPage> {
                         const SizedBox(width: 8),
                         ChoiceChip(label: Text(t('areaImperial')), selected: _imperial, onSelected: (_) => setState(() => _imperial = true)),
                         const Spacer(),
-                        TextButton(
-                          key: const Key('area_undo'),
-                          onPressed: _shape.isEmpty ? null : () => setState(_shape.removeLast),
-                          child: Text(t('undo')),
-                        ),
                         TextButton(onPressed: () => setState(() => _step = 0), child: Text(t('areaRedoRef'))),
                       ],
                     ),
+                  ),
+                if (_step == 1)
+                  Container(
+                    margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                    padding: const EdgeInsets.all(14),
+                    width: double.infinity,
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: Text(summary, key: const Key('area_summary'), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
                   ),
                 SafeArea(
                   top: false,
