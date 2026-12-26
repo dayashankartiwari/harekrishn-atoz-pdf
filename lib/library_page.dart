@@ -794,8 +794,8 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       ('delete', Icons.delete_outline_rounded, t('delete'), true),
     ];
     if (d.isFile) {
-      const keep = {'share', 'rename', 'move', 'copy', 'tag', 'remind', 'lock', 'delete'};
-      rows.removeWhere((r) => !keep.contains(r.$1));
+      const keep = {'share', 'convert', 'rename', 'move', 'copy', 'tag', 'remind', 'lock', 'delete'};
+      rows.removeWhere((r) => !keep.contains(r.$1) || (r.$1 == 'convert' && d.ext != 'docx' && d.ext != 'txt'));
     }
     final red = AppTokens.of(btn).destructive;
     final pick = await showMenu<String>(
@@ -822,11 +822,45 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       ],
     );
     if (pick == null || !mounted) return;
-    if (pick == 'convert') {
+    if (pick == 'convert' && d.isFile) {
+      _openConvertFileSheet(d);
+    } else if (pick == 'convert') {
       _openConvertDocSheet(d);
     } else {
       await _menu(pick, d);
     }
+  }
+
+  void _openConvertFileSheet(ScanDoc d) {
+    final word = d.ext == 'docx';
+    final choices = <(String, String, Future<void> Function(BuildContext))>[
+      if (word) ('pdf', t('docsToPdfTitle'), (c) => convertDocxToPdf(c, folder: d.folder, docxPath: d.file.path)),
+      if (word) ('txt', t('docxToTextTitle'), (c) => convertDocxToText(c, docxPath: d.file.path)),
+      if (!word) ('pdf', t('textToPdfTitle'), (c) async => convertTextToPdf(c, folder: d.folder, givenText: await d.file.readAsString())),
+      if (!word) ('docx', t('textToWordTitle'), (c) async => convertTextToDocx(c, givenText: await d.file.readAsString())),
+    ];
+    showGlassSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+          children: [
+            for (final c in choices)
+              ListTile(
+                key: Key('conv_file_${c.$1}'),
+                title: Text(c.$2),
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  await c.$3(context);
+                  if (mounted) setState(() {});
+                },
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _openConvertDocSheet(ScanDoc d) {
