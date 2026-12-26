@@ -19,6 +19,9 @@ import 'screens/import_session.dart';
 import 'screens/multi_page_review.dart'
     show LastPageAction, MultiPageReviewScreen, showLastPageDialog;
 import 'screens/save_pdf_sheet.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
+import 'convert/convert_tools.dart';
 import 'refine.dart';
 import 'summarize.dart';
 import 'translate_page.dart';
@@ -2241,6 +2244,14 @@ class _EditPageState extends State<EditPage> {
                   Expanded(child: _headerTitle()),
                   if (_pages.isNotEmpty) ...[
                   ],
+                  if (_pages.isNotEmpty) ...[
+                    NChipButton(
+                      sf: 'swap',
+                      tooltip: t('convertToTitle'),
+                      onTap: _busy ? null : _openConvertSheet,
+                    ),
+                    const SizedBox(width: 8),
+                  ],
                   NGradientButton(
                     label: _filterMode || widget.returnPagesOnPop
                         ? t('done')
@@ -3183,6 +3194,80 @@ class _EditPageState extends State<EditPage> {
         ),
       ),
     );
+  }
+
+  /// Every page as a finished picture, for the formats that read or share the pictures.
+  Future<List<Uint8List>> _renderPages() async => [
+    for (final p in _pages)
+      await compressForPdf(
+        await applyFilterAndAdjust(await _fullBase(p), p.filter, brightness: p.brightness, contrast: p.contrast),
+        maxSide: 2000,
+        quality: 88,
+      ),
+  ];
+
+  void _openConvertSheet() {
+    showGlassSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+          children: [
+            NSheetTitle(t('convertToTitle'), subtitle: t('convertToSub')),
+            for (final r in [
+              ('pdf', 'd2pdf', NHue.blue, 'PDF'),
+              ('jpg', 'p2img', NHue.pink, t('fmtJpg')),
+              ('word', 'i2doc', NHue.violet, t('fmtWordTitle')),
+              ('excel', 'p2xls', NHue.green, 'Excel'),
+              ('text', 'p2doc', NHue.yellow, t('fmtTextTitle')),
+              ('ppt', 'p2ppt', NHue.orange, 'PowerPoint'),
+            ])
+              _EditRow(
+                sf: r.$2,
+                hue: r.$3,
+                title: r.$4,
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _convertAs(r.$1);
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _convertAs(String kind) async {
+    if (_busy || _pages.isEmpty) return;
+    if (kind == 'pdf') {
+      await _save();
+      return;
+    }
+    List<Uint8List> imgs = const [];
+    await _guard(() async => imgs = await _renderPages());
+    if (!mounted || imgs.isEmpty) return;
+    final name = _name.text.trim().isEmpty ? 'Scan' : _name.text.trim();
+    switch (kind) {
+      case 'word':
+        await convertScanPages(context, imgs, name, word: true);
+      case 'text':
+        await convertScanPages(context, imgs, name, word: false);
+      case 'excel':
+        await convertScanPagesToOffice(context, imgs, name, excel: true);
+      case 'ppt':
+        await convertScanPagesToOffice(context, imgs, name, excel: false);
+      case 'jpg':
+        final dir = await getTemporaryDirectory();
+        final files = <XFile>[];
+        for (final (i, b) in imgs.indexed) {
+          final f = File('${dir.path}/$name-${i + 1}.jpg');
+          await f.writeAsBytes(b);
+          files.add(XFile(f.path, mimeType: 'image/jpeg'));
+        }
+        await SharePlus.instance.share(ShareParams(files: files));
+    }
   }
 
   /// The full size picture with the pending turns and crop applied, ready to be cleaned.

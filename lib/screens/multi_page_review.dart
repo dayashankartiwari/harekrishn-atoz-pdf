@@ -8,7 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../camera_page.dart';
 import '../design/document_row.dart' show formatBytes;
 import '../design/progress_sheet.dart';
-import '../convert/convert_tools.dart' show convertScanPages;
+import '../convert/convert_tools.dart' show convertScanPages, convertScanPagesToOffice;
 import '../design/n_sheet.dart';
 import '../design/sf_icons.dart';
 import '../design/n_widgets.dart';
@@ -553,6 +553,20 @@ class _MultiPageReviewScreenState extends State<MultiPageReviewScreen> {
               subtitle: t('fmtTextSub'),
               onTap: () => Navigator.pop(ctx, 'text'),
             ),
+            NSheetRow(
+              sf: 'p2xls',
+              hue: NHue.green,
+              title: 'Excel',
+              subtitle: '',
+              onTap: () => Navigator.pop(ctx, 'excel'),
+            ),
+            NSheetRow(
+              sf: 'p2ppt',
+              hue: NHue.orange,
+              title: 'PowerPoint',
+              subtitle: '',
+              onTap: () => Navigator.pop(ctx, 'ppt'),
+            ),
           ],
         ),
       ),
@@ -575,7 +589,11 @@ class _MultiPageReviewScreenState extends State<MultiPageReviewScreen> {
     }
     if (!mounted) return;
     setState(() => _saving = false);
-    await convertScanPages(context, imgs, _defaultTitle, word: choice == 'word');
+    if (choice == 'excel' || choice == 'ppt') {
+      await convertScanPagesToOffice(context, imgs, _defaultTitle, excel: choice == 'excel');
+    } else {
+      await convertScanPages(context, imgs, _defaultTitle, word: choice == 'word');
+    }
   }
 
   @override
