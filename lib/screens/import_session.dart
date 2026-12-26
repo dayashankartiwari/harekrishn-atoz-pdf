@@ -608,7 +608,7 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
             revealScan: smartDone.isNotEmpty,
             filtersLanding: true,
             returnToCropOnBack: !widget.skipCrop,
-            proceedToReviewOnDone: prepared.length > 1 || widget.openReview,
+            proceedToReviewOnDone: prepared.length > 1,
           ),
           transitionsBuilder: (_, anim, _, child) =>
               FadeTransition(opacity: anim, child: child),

@@ -1,3 +1,4 @@
+import 'dart:async' show unawaited;
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -235,6 +236,7 @@ class _EditPageState extends State<EditPage> {
   double _penFrac = 0.006; // pen width as a fraction of the page width
   bool _busy = false;
   bool _firstLoad = true;
+  bool _tiltTip = false;
   bool _navigating = false;
   bool _deleting = false;
   final bool _runOcr = false; // OCR is opt-in ("Make PDF searchable") so ordinary saves are fast & crash-safe
@@ -480,6 +482,14 @@ class _EditPageState extends State<EditPage> {
     }
     _firstLoad = false;
     if (mounted) setState(() {});
+    unawaited(_checkTilt());
+  }
+
+  /// Shows the Straighten tip when the text of the page is clearly tilted.
+  Future<void> _checkTilt() async {
+    if (_pages.isEmpty) return;
+    final a = await tiltOf(_cur.prev);
+    if (mounted && a.abs() >= 1.5) setState(() => _tiltTip = true);
   }
 
   void _msg(String t) =>
@@ -604,6 +614,11 @@ class _EditPageState extends State<EditPage> {
       } finally {
         if (mounted) _navigating = false;
       }
+      return;
+    }
+    if (widget.filtersLanding && _pages.length == 1) {
+      // One page: Done goes straight to the save sheet. No second screen to press Save on.
+      await _save();
       return;
     }
     setState(() {
@@ -3170,6 +3185,30 @@ class _EditPageState extends State<EditPage> {
                 ),
               ),
 
+            if (_tiltTip)
+              Container(
+                key: const Key('tilt_tip'),
+                margin: const EdgeInsets.only(top: 6),
+                padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+                decoration: BoxDecoration(color: _accent.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(14)),
+                child: Row(
+                  children: [
+                    Expanded(child: Text(t('tiltTip'), style: TextStyle(color: _fg, fontSize: 12.5, fontWeight: FontWeight.w600))),
+                    TextButton(
+                      onPressed: () {
+                        setState(() => _tiltTip = false);
+                        _refineStep(RefineStep.straighten, all: false, geometry: true);
+                      },
+                      child: Text(t('refStraighten')),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      icon: Icon(Icons.close_rounded, size: 18, color: _fgMuted),
+                      onPressed: () => setState(() => _tiltTip = false),
+                    ),
+                  ],
+                ),
+              ),
             const SizedBox(height: 8),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,

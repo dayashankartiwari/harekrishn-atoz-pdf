@@ -56,3 +56,11 @@ Uint8List _fit((Uint8List, double) a) {
   img.compositeImage(page, im, dstX: (w - im.width) ~/ 2, dstY: (h - im.height) ~/ 2);
   return img.encodeJpg(page, quality: 92);
 }
+
+/// How many degrees the page text is tilted, from a small copy of the picture. 0 when it looks straight.
+Future<double> tiltOf(Uint8List bytes) => compute(_tilt, bytes);
+
+double _tilt(Uint8List bytes) {
+  final im = img.decodeImage(bytes);
+  return im == null ? 0 : skewAngle(im);
+}
