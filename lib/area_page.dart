@@ -133,6 +133,7 @@ class _AreaPageState extends State<AreaPage> {
                         builder: (_, box) {
                           final size = box.biggest;
                           return GestureDetector(
+                            key: const Key('area_canvas'),
                             onPanStart: (d) => _drag = _near(d.localPosition, size),
                             onPanUpdate: (d) {
                               final i = _drag;

@@ -5,6 +5,9 @@ import 'package:pdf_maker/count_page.dart';
 
 void main() {
   testWidgets('Count page counts the objects and a tap adds and removes a mark', (tester) async {
+    tester.view.physicalSize = const Size(900, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     final im = img.Image(width: 600, height: 450);
     img.fill(im, color: img.ColorRgb8(215, 215, 215));
     for (var j = 0; j < 3; j++) {
@@ -20,7 +23,7 @@ void main() {
     expect(int.parse(total()), inInclusiveRange(11, 13), reason: 'drew 12');
     final before = int.parse(total());
     // A tap on an empty corner adds a mark.
-    final box = tester.getRect(find.byType(Image).first);
+    final box = tester.getRect(find.byKey(const Key('count_canvas')));
     await tester.tapAt(box.topLeft + const Offset(6, 6));
     await tester.pump();
     expect(int.parse(total()), before + 1);

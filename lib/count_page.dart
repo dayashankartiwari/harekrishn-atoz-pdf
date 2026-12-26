@@ -141,6 +141,7 @@ class _CountPageState extends State<CountPage> {
                 aspectRatio: _aspect,
                 child: LayoutBuilder(
                   builder: (_, box) => GestureDetector(
+                    key: const Key('count_canvas'),
                     onTapUp: _busy ? null : (d) => _tap(d.localPosition, box.biggest),
                     child: Stack(
                       fit: StackFit.expand,
