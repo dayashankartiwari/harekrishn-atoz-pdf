@@ -714,6 +714,24 @@ class Store {
     revision.value++;
   }
 
+  /// Makes a copy of a document next to it, named with (copy) added.
+  static Future<ScanDoc> duplicate(ScanDoc d) async {
+    final id = DateTime.now().microsecondsSinceEpoch.toString();
+    final target = Directory('${d.dir.parent.path}/$id');
+    await target.create(recursive: true);
+    await for (final e in d.dir.list()) {
+      if (e is File) {
+        await e.copy('${target.path}/${e.uri.pathSegments.last}');
+      }
+    }
+    final meta = File('${target.path}/meta.json');
+    final m = jsonDecode(await meta.readAsString()) as Map<String, dynamic>;
+    m['name'] = '${d.name} (copy)';
+    await meta.writeAsString(jsonEncode(m));
+    revision.value++;
+    return all().firstWhere((x) => x.id == id);
+  }
+
   static Future<void> move(ScanDoc d, String folder) async {
     final target = Directory('${_folderDir(folder).path}/${d.id}');
     await target.parent.create(recursive: true);

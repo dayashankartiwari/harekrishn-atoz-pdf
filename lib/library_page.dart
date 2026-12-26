@@ -572,6 +572,26 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
           MaterialPageRoute(builder: (_) => SplitPdfScreen(sourceBytes: src.$1, sourceName: src.$2, folder: src.$3)),
         );
         if (mounted) _refresh();
+      case 'copy':
+        await Store.duplicate(d);
+        _msg(t('copyMade'));
+      case 'merge':
+        final others = Store.all().where((o) => o.id != d.id).toList();
+        if (others.isEmpty) {
+          _msg(t('mergeNone'));
+          return;
+        }
+        final other = await showDialog<ScanDoc>(
+          context: context,
+          builder: (_) => SimpleDialog(
+            title: Text(t('mergeWithAnother')),
+            children: [
+              for (final o in others)
+                SimpleDialogOption(onPressed: () => Navigator.pop(context, o), child: Text(o.name)),
+            ],
+          ),
+        );
+        if (other != null) await _mergeDocs([d, other]);
       case 'fav':
         await _toggleFavourite(d);
       case 'edit':
@@ -647,99 +667,70 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     if (mounted) _refresh();
   }
 
-  Widget _docMenuBuilder(ScanDoc d) => IconButton(
-    key: Key('doc_menu_${d.id}'),
-    tooltip: t('more'),
-    icon: const Icon(Icons.more_vert_rounded),
-    onPressed: () => _openDocSheet(d),
+  Widget _docMenuBuilder(ScanDoc d) => Builder(
+    builder: (btn) => IconButton(
+      key: Key('doc_menu_${d.id}'),
+      tooltip: t('more'),
+      icon: const Icon(Icons.more_vert_rounded),
+      onPressed: () => _openDocMenu(btn, d),
+    ),
   );
 
-  /// The menu of one document: quick actions on top, then the rest in groups.
-  void _openDocSheet(ScanDoc d) {
-    void go(String action) {
-      Navigator.pop(context);
-      _menu(action, d);
-    }
-
-    Widget group(String title) => Padding(
-      padding: const EdgeInsets.fromLTRB(6, 12, 6, 4),
-      child: Text(title, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: .6)),
-    );
-    Widget quick(String sf, NHue hue, String label, VoidCallback onTap, {Key? key}) => Expanded(
-      child: GestureDetector(
-        key: key,
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Column(
-          children: [
-            NIconTile(sf: sf, hue: hue, size: 48),
-            const SizedBox(height: 4),
-            Text(label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
-          ],
-        ),
-      ),
-    );
+  /// Small popup next to the three dots. Every action of one document on one list.
+  Future<void> _openDocMenu(BuildContext btn, ScanDoc d) async {
+    final box = btn.findRenderObject() as RenderBox;
+    final overlay = Overlay.of(btn).context.findRenderObject() as RenderBox;
+    final topLeft = box.localToGlobal(Offset.zero, ancestor: overlay);
+    final pos = RelativeRect.fromRect(topLeft & box.size, Offset.zero & overlay.size);
     final lockLabel = d.locked
         ? t('removeLock')
         : (Platform.isIOS ? t('lockPinFaceId') : t('lockPinFaceLock'));
-    showGlassSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
-          children: [
-            Row(
+    final rows = <(String, IconData, String, bool)>[
+      ('share', Icons.ios_share_rounded, t('shareBtn'), false),
+      ('convert', Icons.swap_horiz_rounded, t('convertToTitle'), false),
+      ('smaller', Icons.compress_rounded, t('docSmaller'), false),
+      ('edit', Icons.edit_note_rounded, t('docPages'), false),
+      ('word', Icons.description_outlined, t('wordEditor'), false),
+      ('translate', Icons.translate_rounded, t('smartTranslate'), false),
+      ('rename', Icons.drive_file_rename_outline_rounded, t('rename'), false),
+      ('move', Icons.folder_open_rounded, t('moveToFolder'), false),
+      ('split', Icons.call_split_rounded, t('docSplit'), false),
+      ('merge', Icons.merge_rounded, t('mergeWithAnother'), false),
+      ('copy', Icons.copy_rounded, t('makeCopy'), false),
+      ('tag', Icons.sell_outlined, t('tagsLabel'), false),
+      ('lock', d.locked ? Icons.lock_open_rounded : Icons.lock_outline_rounded, lockLabel, false),
+      ('delete', Icons.delete_outline_rounded, t('delete'), true),
+    ];
+    final red = AppTokens.of(btn).destructive;
+    final pick = await showMenu<String>(
+      context: btn,
+      position: pos,
+      constraints: const BoxConstraints(minWidth: 200, maxWidth: 240),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      items: [
+        for (final r in rows)
+          PopupMenuItem<String>(
+            key: Key('doc_item_${r.$1}'),
+            value: r.$1,
+            height: 36,
+            child: Row(
               children: [
-                const NIconTile(sf: 'doc', hue: NHue.blue, size: 44),
+                Icon(r.$2, size: 19, color: r.$4 ? red : null),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(d.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-                      Text('${d.pages} ${t('pagesWord')} · ${d.created.year}-${d.created.month.toString().padLeft(2, '0')}-${d.created.day.toString().padLeft(2, '0')}',
-                          style: const TextStyle(fontSize: 12)),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  key: const Key('doc_menu_star'),
-                  icon: Icon(d.favourite ? Icons.star_rounded : Icons.star_border_rounded),
-                  onPressed: () => go('fav'),
+                  child: Text(r.$3, style: TextStyle(fontSize: 13.5, color: r.$4 ? red : null)),
                 ),
               ],
             ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                quick('share', NHue.blue, t('shareBtn'), () => go('share'), key: const Key('doc_quick_share')),
-                quick('swap', NHue.violet, t('convertToTitle'), () {
-                  Navigator.pop(ctx);
-                  _openConvertDocSheet(d);
-                }, key: const Key('doc_quick_convert')),
-                quick('compress', NHue.orange, t('docSmaller'), () => go('smaller'), key: const Key('doc_quick_smaller')),
-                quick(d.locked ? 'unlock' : 'lock', NHue.green, d.locked ? t('removeLock') : t('lockShort'), () => go('lock')),
-              ],
-            ),
-            group(t('groupEdit')),
-            NSheetRow(sf: 'edit', hue: NHue.blue, title: t('docPages'), onTap: () => go('edit')),
-            NSheetRow(sf: 'doc', hue: NHue.violet, title: t('wordEditor'), onTap: () => go('word')),
-            NSheetRow(sf: 'etext', hue: NHue.violet, title: t('smartTranslate'), onTap: () => go('translate')),
-            NSheetRow(sf: 'sign', hue: NHue.yellow, title: t('rename'), onTap: () => go('rename')),
-            group(t('groupOrganise')),
-            NSheetRow(sf: 'move', hue: NHue.blue, title: t('moveToFolder'), onTap: () => go('move')),
-            NSheetRow(sf: 'split', hue: NHue.orange, title: t('docSplit'), onTap: () => go('split')),
-            NSheetRow(sf: 'tag', hue: NHue.pink, title: t('tagsLabel'), onTap: () => go('tag')),
-            group(t('groupProtect')),
-            NSheetRow(sf: d.locked ? 'unlock' : 'lock', hue: NHue.blue, title: lockLabel, onTap: () => go('lock')),
-            const SizedBox(height: 8),
-            NSheetRow(sf: 'delete', hue: NHue.pink, title: t('delete'), onTap: () => go('delete')),
-          ],
-        ),
-      ),
+          ),
+      ],
     );
+    if (pick == null || !mounted) return;
+    if (pick == 'convert') {
+      _openConvertDocSheet(d);
+    } else {
+      await _menu(pick, d);
+    }
   }
 
   void _openConvertDocSheet(ScanDoc d) {

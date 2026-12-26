@@ -245,7 +245,7 @@ void main() {
   });
 
 
-  testWidgets('Document menu: quick actions and groups open', (tester) async {
+  testWidgets('Document menu: every row is on one small list', (tester) async {
     await start(tester);
     final photo = img.Image(width: 300, height: 400);
     img.fill(photo, color: img.ColorRgb8(240, 240, 240));
@@ -260,12 +260,10 @@ void main() {
     }
     await tester.tap(menu);
     await tester.pumpAndSettle();
-    for (final key in ['doc_quick_share', 'doc_quick_convert', 'doc_quick_smaller']) {
-      expect(find.byKey(Key(key)), findsOneWidget, reason: key);
+    for (final key in ['share', 'convert', 'smaller', 'edit', 'word', 'translate', 'rename', 'move', 'split', 'merge', 'copy', 'tag', 'lock', 'delete']) {
+      expect(find.byKey(Key('doc_item_$key')), findsOneWidget, reason: key);
     }
-    expect(find.text(t('docSplit')), findsOneWidget);
-    expect(find.text(t('docPages')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('doc_quick_convert')));
+    await tester.tap(find.byKey(const Key('doc_item_convert')));
     await tester.pumpAndSettle();
     expect(find.text('PowerPoint'), findsOneWidget);
     expect(find.text('Excel'), findsOneWidget);
