@@ -19,7 +19,7 @@ class DoneChoice {
   });
 
   final String name;
-  final Set<String> formats; // pdf, word, excel, ppt, text, jpg
+  final Set<String> formats; // pdf, word, text, jpg
   final bool smaller;
   final bool lock;
   final bool share;
@@ -71,8 +71,6 @@ class _DonePageState extends State<DonePage> {
   static const _tiles = <(String, String, Color)>[
     ('pdf', 'PDF', Color(0xFFE6584A)),
     ('word', 'Word', Color(0xFF4C7FD5)),
-    ('excel', 'Excel', Color(0xFF2E9E78)),
-    ('ppt', 'PowerPoint', Color(0xFFD9822B)),
     ('text', 'Text', Color(0xFF7A4CD5)),
     ('jpg', 'JPG', Color(0xFFC9A21B)),
   ];

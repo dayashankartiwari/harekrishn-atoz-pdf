@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 
-/// One group of editable paragraphs: a Word body, one slide, or the cells of a workbook.
+/// One group of editable paragraphs: a Word body.
 class OfficeGroup {
   OfficeGroup(this.label, this.part, this.texts);
 
@@ -12,12 +12,12 @@ class OfficeGroup {
   final List<String> texts;
 }
 
-/// Text read from a Word, Excel or PowerPoint file, grouped by body, slide or sheet.
+/// Text read from a Word file.
 /// Everything else in the file (fonts, pictures, layout) stays as it was when the text is written back.
 class OfficeText {
   OfficeText(this.ext, this.groups);
 
-  final String ext; // docx, xlsx, pptx, txt
+  final String ext; // docx, txt
   final List<OfficeGroup> groups;
 }
 
@@ -34,16 +34,6 @@ final _kinds = <String, _Kind>{
     RegExp(r'<w:t(?:\s[^>]*)?>(.*?)</w:t>', dotAll: true),
     (p) => p == 'word/document.xml',
   ),
-  'pptx': _Kind(
-    RegExp(r'<a:p[ >].*?</a:p>', dotAll: true),
-    RegExp(r'<a:t(?:\s[^>]*)?>(.*?)</a:t>', dotAll: true),
-    (p) => RegExp(r'^ppt/slides/slide\d+\.xml$').hasMatch(p),
-  ),
-  'xlsx': _Kind(
-    RegExp(r'<si>.*?</si>', dotAll: true),
-    RegExp(r'<t(?:\s[^>]*)?>(.*?)</t>', dotAll: true),
-    (p) => p == 'xl/sharedStrings.xml',
-  ),
 };
 
 String _unescape(String s) => s
@@ -59,8 +49,6 @@ String _escape(String s) => s
     .replaceAll('>', '&gt;')
     .replaceAll(RegExp(r'[\x00-\x08\x0B\x0C\x0E-\x1F]'), '');
 
-int _num(String p) => int.parse(RegExp(r'(\d+)\.xml$').firstMatch(p)!.group(1)!);
-
 String _paraText(String para, RegExp run) => [for (final m in run.allMatches(para)) _unescape(m.group(1)!)].join();
 
 /// Reads the text of the file. Plain text files come back as one group.
@@ -72,19 +60,13 @@ OfficeText readOfficeText(Uint8List bytes, String ext) {
   if (kind == null) throw ArgumentError('Cannot edit .$ext files');
   final zip = ZipDecoder().decodeBytes(bytes);
   final files = [for (final f in zip.files) if (f.isFile && kind.parts(f.name)) f];
-  if (ext == 'pptx') files.sort((a, b) => _num(a.name).compareTo(_num(b.name)));
   final groups = <OfficeGroup>[];
   for (var i = 0; i < files.length; i++) {
     final xml = utf8.decode(files[i].content as List<int>, allowMalformed: true);
     final texts = [
       for (final m in kind.para.allMatches(xml)) _paraText(m.group(0)!, kind.run),
     ];
-    final label = switch (ext) {
-      'pptx' => 'Slide ${i + 1}',
-      'xlsx' => 'Cells',
-      _ => '',
-    };
-    groups.add(OfficeGroup(label, files[i].name, texts));
+    groups.add(OfficeGroup('', files[i].name, texts));
   }
   return OfficeText(ext, groups);
 }

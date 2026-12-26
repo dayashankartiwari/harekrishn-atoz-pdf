@@ -21,14 +21,4 @@ void main() {
     expect(back.groups.first.texts, ['Hi <you>', 'Second']);
     expect(ZipDecoder().decodeBytes(out).files.any((f) => f.name == 'x.bin'), isTrue);
   });
-  test('pptx slides and xlsx strings', () {
-    final p = zipOf({'ppt/slides/slide2.xml': '<p><a:p><a:r><a:t>B</a:t></a:r></a:p></p>', 'ppt/slides/slide1.xml': '<p><a:p><a:r><a:t>A</a:t></a:r></a:p></p>'});
-    final r = readOfficeText(p, 'pptx');
-    expect(r.groups.map((g) => g.texts.first), ['A', 'B']);
-    final x = zipOf({'xl/sharedStrings.xml': '<sst><si><t>Pens</t></si><si><t xml:space="preserve"> Ink</t></si></sst>'});
-    final xr = readOfficeText(x, 'xlsx');
-    expect(xr.groups.first.texts, ['Pens', ' Ink']);
-    final xe = readOfficeText(x, 'xlsx'); xe.groups.first.texts[0] = 'Pen';
-    expect(readOfficeText(writeOfficeText(x, xe, xr), 'xlsx').groups.first.texts, ['Pen', ' Ink']);
-  });
 }

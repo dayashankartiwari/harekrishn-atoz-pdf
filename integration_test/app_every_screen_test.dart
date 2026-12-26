@@ -114,7 +114,7 @@ void main() {
       if (!await _scrollTo(tester, find.text(t(tool.titleKey)))) missing.add(tool.id);
     }
     expect(missing, isEmpty, reason: 'Tools missing from the Tools screen: $missing');
-    for (final key in ['toPdf', 'toWord', 'toImage', 'toText', 'toExcel', 'toPpt']) {
+    for (final key in ['toPdf', 'toWord', 'toImage', 'toText']) {
       expect(await _scrollTo(tester, find.text(t(key))), isTrue, reason: key);
     }
   });
@@ -265,8 +265,6 @@ void main() {
     }
     await tester.tap(find.byKey(const Key('doc_item_convert')));
     await tester.pumpAndSettle();
-    expect(find.text('PowerPoint'), findsOneWidget);
-    expect(find.text('Excel'), findsOneWidget);
     await tester.tapAt(const Offset(10, 10));
     await tester.pumpAndSettle();
     await tester.runAsync(() => Store.delete(doc));

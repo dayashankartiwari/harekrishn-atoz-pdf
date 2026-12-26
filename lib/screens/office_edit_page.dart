@@ -7,8 +7,8 @@ import '../l10n.dart';
 import '../office_edit.dart';
 import '../store.dart';
 
-/// The Edit page for Word, Excel, PowerPoint and Text files saved in My Files.
-/// Every paragraph, slide text or cell text is editable. Layout and pictures stay as they are.
+/// The Edit page for Word and Text files saved in My Files.
+/// Every paragraph is editable. Layout and pictures stay as they are.
 class OfficeEditPage extends StatefulWidget {
   const OfficeEditPage({super.key, required this.doc});
 

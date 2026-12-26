@@ -2085,10 +2085,6 @@ class _EditPageState extends State<EditPage> {
               await convertScanPages(context, jpgs, docName, word: true);
             case 'text':
               await convertScanPages(context, jpgs, docName, word: false);
-            case 'excel':
-              await convertScanPagesToOffice(context, jpgs, docName, excel: true);
-            case 'ppt':
-              await convertScanPagesToOffice(context, jpgs, docName, excel: false);
             case 'jpg':
               final tmp = await getTemporaryDirectory();
               final files = <File>[];
@@ -3267,9 +3263,7 @@ class _EditPageState extends State<EditPage> {
               ('pdf', 'd2pdf', NHue.blue, 'PDF'),
               ('jpg', 'p2img', NHue.pink, t('fmtJpg')),
               ('word', 'i2doc', NHue.violet, t('fmtWordTitle')),
-              ('excel', 'p2xls', NHue.green, 'Excel'),
               ('text', 'p2doc', NHue.yellow, t('fmtTextTitle')),
-              ('ppt', 'p2ppt', NHue.orange, 'PowerPoint'),
             ])
               _EditRow(
                 sf: r.$2,
@@ -3301,10 +3295,6 @@ class _EditPageState extends State<EditPage> {
         await convertScanPages(context, imgs, name, word: true);
       case 'text':
         await convertScanPages(context, imgs, name, word: false);
-      case 'excel':
-        await convertScanPagesToOffice(context, imgs, name, excel: true);
-      case 'ppt':
-        await convertScanPagesToOffice(context, imgs, name, excel: false);
       case 'jpg':
         final dir = await getTemporaryDirectory();
         final files = <XFile>[];

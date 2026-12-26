@@ -177,8 +177,6 @@ Widget _extBadge(String ext) {
   final e = ext.toLowerCase();
   final color = switch (e) {
     'docx' || 'doc' => const Color(0xFF4C7FD5),
-    'xlsx' || 'xls' => const Color(0xFF2E9E78),
-    'pptx' || 'ppt' => const Color(0xFFD9822B),
     'txt' => const Color(0xFF7A4CD5),
     'jpg' || 'jpeg' || 'png' => const Color(0xFFC9A21B),
     _ => const Color(0xFF6B7794),

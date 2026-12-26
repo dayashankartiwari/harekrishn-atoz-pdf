@@ -35,7 +35,7 @@ class ScanDoc {
   final List<String> tags;
   final List<dynamic> pageMeta; // per page: filter and overlays
   final String sourceKind; // 'scan' | 'pdf' | 'file'
-  final String? ext; // file kind only: docx, xlsx, pptx, txt, jpg, zip
+  final String? ext; // file kind only: docx, txt, jpg, zip
 
   bool get isPdfBacked => sourceKind == 'pdf';
   bool get isFile => sourceKind == 'file';
@@ -744,7 +744,7 @@ class Store {
 
   static final Set<String> freshIds = <String>{};
 
-  /// Stores a ready file (Word, Excel, PowerPoint, Text, picture, zip) as its own item in My Files.
+  /// Stores a ready file (Word, Text, picture, zip) as its own item in My Files.
   static Future<ScanDoc> saveFile(File f, {String? name, String folder = ''}) async {
     final base = f.path.split('/').last;
     final dot = base.lastIndexOf('.');
