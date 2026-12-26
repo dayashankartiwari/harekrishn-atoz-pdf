@@ -9,7 +9,6 @@ import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'camera_page.dart';
-import 'design/menu_row.dart';
 import 'design/sf_icons.dart';
 import 'design/floating_dock.dart';
 import 'design/tokens.dart';
@@ -552,6 +551,27 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
         } else {
           await Store.setLocked(d, !d.locked);
         }
+      case 'smaller':
+        try {
+          await exportDialog(context, d, format: ExportFormat.pdfSmall);
+        } catch (e) {
+          if (mounted) _msg('Could not make it smaller: $e');
+        }
+      case 'translate':
+        if (d.text.trim().isEmpty) {
+          await Navigator.push(context, MaterialPageRoute(builder: (_) => OcrScreen(doc: d)));
+          if (mounted) _refresh();
+        } else {
+          await Navigator.push(context, MaterialPageRoute(builder: (_) => TranslatePage(text: d.text)));
+        }
+      case 'split':
+        final src = await _pickPdfSource(initialDoc: d);
+        if (src == null || !mounted) return;
+        await Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => SplitPdfScreen(sourceBytes: src.$1, sourceName: src.$2, folder: src.$3)),
+        );
+        if (mounted) _refresh();
       case 'fav':
         await _toggleFavourite(d);
       case 'edit':
@@ -627,26 +647,133 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     if (mounted) _refresh();
   }
 
-  Widget _docMenuBuilder(ScanDoc d) => PopupMenuButton<String>(
-    onSelected: (a) => _menu(a, d),
-    itemBuilder: (_) => [
-      PopupMenuItem(
-        value: 'fav',
-        child: MenuRow('star', d.favourite ? t('unfavourite') : t('favouriteAction'), filled: d.favourite),
-      ),
-      PopupMenuItem(value: 'edit', child: MenuRow('edit', t('editPages'))),
-      PopupMenuItem(value: 'word', child: MenuRow('doc', t('wordEditor'))),
-      PopupMenuItem(value: 'share', child: MenuRow('share', t('shareBtn'))),
-      PopupMenuItem(value: 'tag', child: MenuRow('tag', t('tagsLabel'))),
-      PopupMenuItem(
-        value: 'lock',
-        child: MenuRow(d.locked ? 'unlock' : 'lock', d.locked ? t('removeLock') : t('lockInApp')),
-      ),
-      PopupMenuItem(value: 'rename', child: MenuRow('sign', t('rename'))),
-      PopupMenuItem(value: 'move', child: MenuRow('move', t('moveToFolder'))),
-      PopupMenuItem(value: 'delete', child: MenuRow('delete', t('delete'), danger: true)),
-    ],
+  Widget _docMenuBuilder(ScanDoc d) => IconButton(
+    key: Key('doc_menu_${d.id}'),
+    tooltip: t('more'),
+    icon: const Icon(Icons.more_vert_rounded),
+    onPressed: () => _openDocSheet(d),
   );
+
+  /// The menu of one document: quick actions on top, then the rest in groups.
+  void _openDocSheet(ScanDoc d) {
+    void go(String action) {
+      Navigator.pop(context);
+      _menu(action, d);
+    }
+
+    Widget group(String title) => Padding(
+      padding: const EdgeInsets.fromLTRB(6, 12, 6, 4),
+      child: Text(title, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: .6)),
+    );
+    Widget quick(String sf, NHue hue, String label, VoidCallback onTap, {Key? key}) => Expanded(
+      child: GestureDetector(
+        key: key,
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Column(
+          children: [
+            NIconTile(sf: sf, hue: hue, size: 48),
+            const SizedBox(height: 4),
+            Text(label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+          ],
+        ),
+      ),
+    );
+    final lockLabel = d.locked
+        ? t('removeLock')
+        : (Platform.isIOS ? t('lockPinFaceId') : t('lockPinFaceLock'));
+    showGlassSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+          children: [
+            Row(
+              children: [
+                const NIconTile(sf: 'doc', hue: NHue.blue, size: 44),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(d.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                      Text('${d.pages} ${t('pagesWord')} · ${d.created.year}-${d.created.month.toString().padLeft(2, '0')}-${d.created.day.toString().padLeft(2, '0')}',
+                          style: const TextStyle(fontSize: 12)),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  key: const Key('doc_menu_star'),
+                  icon: Icon(d.favourite ? Icons.star_rounded : Icons.star_border_rounded),
+                  onPressed: () => go('fav'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                quick('share', NHue.blue, t('shareBtn'), () => go('share'), key: const Key('doc_quick_share')),
+                quick('swap', NHue.violet, t('convertToTitle'), () {
+                  Navigator.pop(ctx);
+                  _openConvertDocSheet(d);
+                }, key: const Key('doc_quick_convert')),
+                quick('compress', NHue.orange, t('docSmaller'), () => go('smaller'), key: const Key('doc_quick_smaller')),
+                quick(d.locked ? 'unlock' : 'lock', NHue.green, d.locked ? t('removeLock') : t('lockShort'), () => go('lock')),
+              ],
+            ),
+            group(t('groupEdit')),
+            NSheetRow(sf: 'edit', hue: NHue.blue, title: t('docPages'), onTap: () => go('edit')),
+            NSheetRow(sf: 'doc', hue: NHue.violet, title: t('wordEditor'), onTap: () => go('word')),
+            NSheetRow(sf: 'etext', hue: NHue.violet, title: t('smartTranslate'), onTap: () => go('translate')),
+            NSheetRow(sf: 'sign', hue: NHue.yellow, title: t('rename'), onTap: () => go('rename')),
+            group(t('groupOrganise')),
+            NSheetRow(sf: 'move', hue: NHue.blue, title: t('moveToFolder'), onTap: () => go('move')),
+            NSheetRow(sf: 'split', hue: NHue.orange, title: t('docSplit'), onTap: () => go('split')),
+            NSheetRow(sf: 'tag', hue: NHue.pink, title: t('tagsLabel'), onTap: () => go('tag')),
+            group(t('groupProtect')),
+            NSheetRow(sf: d.locked ? 'unlock' : 'lock', hue: NHue.blue, title: lockLabel, onTap: () => go('lock')),
+            const SizedBox(height: 8),
+            NSheetRow(sf: 'delete', hue: NHue.pink, title: t('delete'), onTap: () => go('delete')),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _openConvertDocSheet(ScanDoc d) {
+    showGlassSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+          children: [
+            NSheetTitle(t('convertToTitle')),
+            for (final r in [
+              ('to_pdf', 'd2pdf', NHue.blue, 'PDF'),
+              ('to_image', 'p2img', NHue.pink, t('fmtJpg')),
+              ('to_word', 'i2doc', NHue.violet, t('fmtWordTitle')),
+              ('to_excel', 'p2xls', NHue.green, 'Excel'),
+              ('to_text', 'p2doc', NHue.yellow, t('fmtTextTitle')),
+              ('to_ppt', 'p2ppt', NHue.orange, 'PowerPoint'),
+            ])
+              NSheetRow(
+                sf: r.$2,
+                hue: r.$3,
+                title: r.$4,
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _convertDoc(r.$1, d);
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 
   /// Lets the user pick one PDF or picture from the device and saves it in My Files,
   /// so every tool can work on it like on a document the app made itself.

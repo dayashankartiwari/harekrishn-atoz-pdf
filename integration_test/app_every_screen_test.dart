@@ -15,6 +15,7 @@ import 'package:pdf_maker/main.dart' show buildAppTheme;
 import 'package:pdf_maker/math_page.dart';
 import 'package:pdf_maker/onboarding.dart' show welcomedKey;
 import 'package:pdf_maker/screens/import_session.dart';
+import 'package:pdf_maker/store.dart';
 import 'package:pdf_maker/tools/tool_registry.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -241,6 +242,36 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
     final n = int.parse(tester.widget<Text>(find.byKey(const Key('count_total'))).data!);
     expect(n, inInclusiveRange(11, 13));
+  });
+
+
+  testWidgets('Document menu: quick actions and groups open', (tester) async {
+    await start(tester);
+    final photo = img.Image(width: 300, height: 400);
+    img.fill(photo, color: img.ColorRgb8(240, 240, 240));
+    final doc = await tester.runAsync(
+      () => Store.save(name: 'Menu test', folder: '', pages: [PageSave(Uint8List.fromList(img.encodeJpg(photo)))]),
+    );
+    await tester.tap(find.text(t('myFiles')).last);
+    await tester.pumpAndSettle();
+    final menu = find.byKey(Key('doc_menu_${doc!.id}'));
+    for (var i = 0; i < 40 && menu.evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 250));
+    }
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    for (final key in ['doc_quick_share', 'doc_quick_convert', 'doc_quick_smaller']) {
+      expect(find.byKey(Key(key)), findsOneWidget, reason: key);
+    }
+    expect(find.text(t('docSplit')), findsOneWidget);
+    expect(find.text(t('docPages')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('doc_quick_convert')));
+    await tester.pumpAndSettle();
+    expect(find.text('PowerPoint'), findsOneWidget);
+    expect(find.text('Excel'), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    await tester.runAsync(() => Store.delete(doc));
   });
 
   testWidgets('Settings screen opens and shows the version', (tester) async {
