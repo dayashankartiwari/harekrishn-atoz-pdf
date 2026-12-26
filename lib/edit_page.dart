@@ -2840,31 +2840,31 @@ class _EditPageState extends State<EditPage> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceAround,
                   children: [
-                    NToolItem(
+                    Expanded(child: NToolItem(
                       sf: 'crop',
                       hue: NHue.blue,
                       label: t('crop'),
                       onTap: _busy ? null : _cropPage,
-                    ),
-                    NToolItem(
+                    )),
+                    Expanded(child: NToolItem(
                       sf: 'filter',
                       hue: NHue.pink,
                       label: t('toolFilter'),
                       onTap: _busy ? null : _enterFilterMode,
-                    ),
-                    NToolItem(
+                    )),
+                    Expanded(child: NToolItem(
                       sf: 'atext',
                       hue: NHue.yellow,
                       label: t('toolText'),
                       onTap: _busy ? null : _addText,
-                    ),
-                    NToolItem(
+                    )),
+                    Expanded(child: NToolItem(
                       sf: 'sign',
                       hue: NHue.violet,
                       label: t('sign'),
                       onTap: _busy ? null : _sign,
-                    ),
-                    NToolItem(
+                    )),
+                    Expanded(child: NToolItem(
                       sf: 'rotate',
                       hue: NHue.green,
                       label: t('toolRotate'),
@@ -2874,19 +2874,19 @@ class _EditPageState extends State<EditPage> {
                               _pushUndo();
                               _rotate();
                             },
-                    ),
-                    NToolItem(
+                    )),
+                    Expanded(child: NToolItem(
                       sf: 'erase',
                       hue: NHue.orange,
                       label: t('toolErase'),
                       onTap: _busy ? null : _addMask,
-                    ),
-                    NToolItem(
+                    )),
+                    Expanded(child: NToolItem(
                       icon: Icons.more_horiz_rounded,
                       hue: NHue.blue,
                       label: t('toolMore'),
                       onTap: _busy ? null : _openMarkupSheet,
-                    ),
+                    )),
                   ],
                 ),
               ),

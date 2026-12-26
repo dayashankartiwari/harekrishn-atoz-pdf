@@ -948,6 +948,24 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
                   ),
                 ),
               ),
+              if (_mode == CameraMode.count || _mode == CameraMode.area)
+                Positioned(
+                  top: pad.top + 100,
+                  right: 22,
+                  child: GestureDetector(
+                    key: const Key('cam_how'),
+                    onTap: _showHow,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(color: const Color(0xCC000000), borderRadius: BorderRadius.circular(20)),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        const Icon(Icons.play_circle_fill, color: Colors.white, size: 20),
+                        const SizedBox(width: 6),
+                        Text(t('howItWorks'), style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w800)),
+                      ]),
+                    ),
+                  ),
+                ),
               if (_mode == CameraMode.count && !_expectBack)
                 Positioned(
                   top: pad.top + 100,
@@ -1272,6 +1290,42 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     return Padding(
       padding: area,
       child: Center(child: AspectRatio(aspectRatio: a, child: box)),
+    );
+  }
+
+  void _showHow() {
+    final count = _mode == CameraMode.count;
+    final steps = count
+        ? ['howCount1', 'howCount2', 'howCount3']
+        : ['howArea1', 'howArea2', 'howArea3'];
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF14161C),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (_) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(t(count ? 'howCountTitle' : 'howAreaTitle'),
+                style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 14),
+            for (var i = 0; i < steps.length; i++)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  CircleAvatar(radius: 13, backgroundColor: const Color(0xFF6EA8FF),
+                      child: Text('${i + 1}', style: const TextStyle(color: Colors.black, fontWeight: FontWeight.w800))),
+                  const SizedBox(width: 12),
+                  Expanded(child: Text(t(steps[i]), style: const TextStyle(color: Colors.white, fontSize: 15))),
+                ]),
+              ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(key: const Key('cam_how_close'), onPressed: () => Navigator.pop(context), child: Text(t('gotIt'))),
+            ),
+          ]),
+        ),
+      ),
     );
   }
 
