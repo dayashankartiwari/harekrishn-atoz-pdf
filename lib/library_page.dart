@@ -37,6 +37,7 @@ import 'screens/settings_screen.dart';
 import 'screens/split_pdf_screen.dart';
 import 'screens/tools_screen.dart';
 import 'screens/watermark_screen.dart';
+import 'screens/office_edit_page.dart';
 import 'store.dart';
 import 'tools/tool_guide.dart';
 import 'tools/tool_registry.dart';
@@ -439,10 +440,37 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _fromFiles() => _openImportSession(
-    skipCrop: true,
-    loadBatchWithContext: pickFilesAsTempPaths,
-  );
+  Future<void> _fromFiles() async {
+    final picked = await FilePicker.pickFiles(type: FileType.any);
+    if (picked.isEmpty || !mounted) return;
+    final office = RegExp(r'\.(docx|xlsx|pptx|txt)$', caseSensitive: false);
+    final pages = RegExp(r'\.(jpg|jpeg|png|pdf)$', caseSensitive: false);
+    final officeFiles = [for (final f in picked) if (f.path != null && office.hasMatch(f.name)) f];
+    final pageFiles = [for (final f in picked) if (f.path != null && pages.hasMatch(f.name)) f];
+    if (officeFiles.isEmpty && pageFiles.isEmpty) {
+      _msg(t('pickSupported'));
+      return;
+    }
+    ScanDoc? firstOffice;
+    for (final f in officeFiles) {
+      final name = f.name.replaceFirst(RegExp(r'\.\w+$'), '');
+      final saved = await Store.saveFile(File(f.path!), name: name, folder: _folder);
+      firstOffice ??= saved;
+    }
+    if (pageFiles.isNotEmpty) {
+      await _openImportSession(
+        skipCrop: true,
+        loadBatchWithContext: (ctx) => importSharedPaths(
+          ctx,
+          [for (final f in pageFiles) f.path!],
+          names: [for (final f in pageFiles) f.name],
+        ),
+      );
+    } else if (firstOffice != null && mounted) {
+      await _openDoc(firstOffice);
+    }
+    if (mounted) _refresh();
+  }
 
   Future<String?> _ask(String title, {String initial = ''}) async {
     final c = TextEditingController(text: initial);
@@ -515,7 +543,11 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     if (!mounted) return;
     if (d.isFile) {
       Store.freshIds.remove(d.id);
-      await SharePlus.instance.share(ShareParams(files: [XFile(d.file.path)]));
+      if (const {'docx', 'xlsx', 'pptx', 'txt'}.contains(d.ext)) {
+        await Navigator.push(context, MaterialPageRoute(builder: (_) => OfficeEditPage(doc: d)));
+      } else {
+        await SharePlus.instance.share(ShareParams(files: [XFile(d.file.path)]));
+      }
       return;
     }
     await Navigator.push(
