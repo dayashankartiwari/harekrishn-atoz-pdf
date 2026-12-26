@@ -225,6 +225,7 @@ class _EditPageState extends State<EditPage> {
   Color _penColor = Colors.black;
   double _penFrac = 0.006; // pen width as a fraction of the page width
   bool _busy = false;
+  bool _firstLoad = true;
   bool _navigating = false;
   bool _deleting = false;
   final bool _runOcr = false; // OCR is opt-in ("Make PDF searchable") so ordinary saves are fast & crash-safe
@@ -468,6 +469,7 @@ class _EditPageState extends State<EditPage> {
         ),
       );
     }
+    _firstLoad = false;
     if (mounted) setState(() {});
   }
 
@@ -2262,7 +2264,7 @@ class _EditPageState extends State<EditPage> {
         ),
         body: _pages.isEmpty
             ? Center(
-                child: _busy
+                child: _busy || _firstLoad
                     ? CircularProgressIndicator(color: _accent)
                     : Text(t('noPages'), style: TextStyle(color: _fgMuted)),
               )
