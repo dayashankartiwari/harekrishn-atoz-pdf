@@ -84,6 +84,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     });
     _checkInbox();
     Store.revision.addListener(_onStoreChanged);
+    Store.showMyFiles.addListener(_showMyFiles);
     _refresh();
     SharedPreferences.getInstance().then((prefs) {
       final grid = prefs.getBool('home_grid_view') ?? false;
@@ -179,10 +180,15 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
   @override
   void dispose() {
     Store.revision.removeListener(_onStoreChanged);
+    Store.showMyFiles.removeListener(_showMyFiles);
     WidgetsBinding.instance.removeObserver(this);
     _shareChannel.setMethodCallHandler(null);
     _searchFocus.dispose();
     super.dispose();
+  }
+
+  void _showMyFiles() {
+    if (mounted) _selectTab(1);
   }
 
   void _refresh() => setState(() {
@@ -508,7 +514,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     if (!await _allowed(d, 'Open ${d.name}')) return;
     if (!mounted) return;
     if (d.isFile) {
-      Store.lastSavedId.value = null;
+      Store.freshIds.remove(d.id);
       await SharePlus.instance.share(ShareParams(files: [XFile(d.file.path)]));
       return;
     }

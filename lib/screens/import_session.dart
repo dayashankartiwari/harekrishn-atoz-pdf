@@ -15,7 +15,6 @@ import '../onboarding.dart' show freshLook;
 import '../pickers.dart' show PickedImportBatch;
 import '../smart_prepare.dart';
 import '../smart_scan.dart';
-import '../store.dart';
 import '../design/tokens.dart';
 import 'multi_page_review.dart';
 
@@ -323,16 +322,11 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
         return;
       }
 
-      if (widget.skipCrop) {
+      {
         await _handoffToFiltersOrReview(
           initialIndex: 0,
           goToReviewDirect: true,
         );
-      } else {
-        setState(() {
-          _cropIndex = 0;
-          _phase = _SessionPhase.cropping;
-        });
       }
     } catch (e) {
       if (_disposed || !mounted) return;
@@ -572,27 +566,6 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
         return;
       }
 
-      final useReviewDirect =
-          goToReviewDirect && widget.openReview && prepared.length > 1;
-      if (useReviewDirect) {
-        await Navigator.pushReplacement(
-          context,
-          PageRouteBuilder<ScanDoc?>(
-            opaque: true,
-            transitionDuration: const Duration(milliseconds: 140),
-            reverseTransitionDuration: const Duration(milliseconds: 140),
-            pageBuilder: (_, _, _) => MultiPageReviewScreen(
-              initialPages: prepared,
-              folder: widget.folder,
-              initialName: suggested,
-            ),
-            transitionsBuilder: (_, anim, _, child) =>
-                FadeTransition(opacity: anim, child: child),
-          ),
-        );
-        return;
-      }
-
       final res = await Navigator.push<Object?>(
         context,
         PageRouteBuilder<Object?>(
@@ -607,8 +580,8 @@ class _ImportSessionPageState extends State<ImportSessionPage> {
             initialName: suggested,
             revealScan: smartDone.isNotEmpty,
             filtersLanding: true,
-            returnToCropOnBack: !widget.skipCrop,
-            proceedToReviewOnDone: prepared.length > 1,
+            returnToCropOnBack: false,
+            proceedToReviewOnDone: true,
           ),
           transitionsBuilder: (_, anim, _, child) =>
               FadeTransition(opacity: anim, child: child),

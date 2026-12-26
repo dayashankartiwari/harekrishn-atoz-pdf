@@ -97,7 +97,7 @@ class DocumentRow extends StatelessWidget {
       ],
     );
 
-    final fresh = Store.lastSavedId.value == doc.id;
+    final fresh = Store.freshIds.contains(doc.id);
     return NGlass(
       radius: 22,
       height: 64,

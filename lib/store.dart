@@ -393,7 +393,7 @@ class Store {
       }
 
       final saved = _read(targetDir)!;
-      lastSavedId.value = id;
+      freshIds.add(id);
       try {
         PaintingBinding.instance.imageCache.evict(FileImage(saved.thumb));
       } catch (_) {}
@@ -739,7 +739,10 @@ class Store {
   }
 
   /// The newest saved item. My Files shows it in green until something else is saved.
-  static final ValueNotifier<String?> lastSavedId = ValueNotifier<String?>(null);
+  /// Bumped to ask the app shell to show My Files.
+  static final ValueNotifier<int> showMyFiles = ValueNotifier<int>(0);
+
+  static final Set<String> freshIds = <String>{};
 
   /// Stores a ready file (Word, Excel, PowerPoint, Text, picture, zip) as its own item in My Files.
   static Future<ScanDoc> saveFile(File f, {String? name, String folder = ''}) async {
@@ -766,7 +769,7 @@ class Store {
       }),
       flush: true,
     );
-    lastSavedId.value = id;
+    freshIds.add(id);
     revision.value++;
     return _read(target)!;
   }

@@ -19,6 +19,7 @@ import 'doc_detect.dart';
 import 'screens/import_session.dart';
 import 'screens/multi_page_review.dart'
     show LastPageAction, MultiPageReviewScreen, showLastPageDialog;
+import 'screens/done_page.dart';
 import 'screens/save_pdf_sheet.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -26,7 +27,6 @@ import 'convert/convert_tools.dart';
 import 'refine.dart';
 import 'summarize.dart';
 import 'translate_page.dart';
-import 'viewer_page.dart';
 import 'design/n_sheet.dart';
 import 'design/n_widgets.dart';
 import 'design/sf_icons.dart';
@@ -39,6 +39,8 @@ import 'pdf_builder.dart';
 import 'pick_words_page.dart';
 import 'pickers.dart';
 import 'signatures.dart';
+import 'lock.dart' show deviceAuth;
+import 'export_dialog.dart' show deliverFiles;
 import 'store.dart';
 import 'design/glass_surface.dart' show showGlassSheet;
 
@@ -593,27 +595,7 @@ class _EditPageState extends State<EditPage> {
       return;
     }
     if (widget.proceedToReviewOnDone) {
-      _navigating = true;
-      try {
-        final saved = await Navigator.push<ScanDoc?>(
-          context,
-          MaterialPageRoute<ScanDoc?>(
-            builder: (_) => MultiPageReviewScreen(
-              initialPages: _exportPreparedPages(),
-              doc: widget.doc,
-              folder: widget.folder,
-              initialName: _name.text.trim(),
-            ),
-          ),
-        );
-        if (saved != null &&
-            mounted &&
-            ModalRoute.of(context)?.isCurrent == true) {
-          Navigator.pop(context, saved);
-        }
-      } finally {
-        if (mounted) _navigating = false;
-      }
+      await _save();
       return;
     }
     if (widget.filtersLanding && _pages.length == 1) {
@@ -1947,15 +1929,16 @@ class _EditPageState extends State<EditPage> {
 
     final isNew = widget.doc == null;
     SavePdfOptions? opts;
+    DoneChoice? choice;
     if (isNew) {
-      opts = await showSavePdfSheet(
+      choice = await showDonePage(
         context,
         initialName: _name.text.trim().isEmpty ? 'Scan' : _name.text.trim(),
-        pageCount: _pages.length,
-        folderLabel: widget.folder.isEmpty ? null : widget.folder,
-        defaultOcr: _runOcr,
+        thumbs: [for (final p in _pages) p.prev],
       );
-      if (opts == null || !mounted) return;
+      if (choice == null || !mounted) return;
+      Store.freshIds.clear();
+      opts = choice.toPdfOptions(_runOcr);
     }
 
     await _guard(() async {
@@ -2092,17 +2075,42 @@ class _EditPageState extends State<EditPage> {
       }
 
       if (!mounted) return;
-      if (isNew) {
-        await Navigator.pushAndRemoveUntil<void>(
-          context,
-          MaterialPageRoute(
-            builder: (_) => ViewerPage(
-              doc: savedDoc,
-              confirmationMessage: t('pdfSavedSuccess'),
-            ),
-          ),
-          (route) => route.isFirst,
-        );
+      final c = choice;
+      if (isNew && c != null) {
+        final others = c.formats.difference({'pdf'});
+        for (final f in others) {
+          if (!mounted) return;
+          switch (f) {
+            case 'word':
+              await convertScanPages(context, jpgs, docName, word: true);
+            case 'text':
+              await convertScanPages(context, jpgs, docName, word: false);
+            case 'excel':
+              await convertScanPagesToOffice(context, jpgs, docName, excel: true);
+            case 'ppt':
+              await convertScanPagesToOffice(context, jpgs, docName, excel: false);
+            case 'jpg':
+              final tmp = await getTemporaryDirectory();
+              final files = <File>[];
+              for (var i = 0; i < jpgs.length; i++) {
+                final n = jpgs.length == 1 ? docName : '$docName page ${i + 1}';
+                files.add(await File('${tmp.path}/${n.replaceAll(RegExp(r'[^A-Za-z0-9 _.-]'), '_')}.jpg').writeAsBytes(jpgs[i]));
+              }
+              await deliverFiles(context, files);
+          }
+        }
+        if (!mounted) return;
+        if (c.lock) {
+          final problem = await deviceAuth('Lock $docName');
+          if (problem == null) await Store.setLocked(savedDoc, true);
+        }
+        if (c.share) {
+          await SharePlus.instance.share(ShareParams(files: [XFile(savedDoc.pdf.path, mimeType: 'application/pdf')]));
+        }
+        if (!c.pdf && !c.share) await Store.delete(savedDoc);
+        if (!mounted) return;
+        Navigator.of(context).popUntil((route) => route.isFirst);
+        Store.showMyFiles.value++;
       } else {
         Navigator.pop(context, savedDoc);
       }

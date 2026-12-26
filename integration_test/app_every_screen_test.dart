@@ -144,7 +144,7 @@ void main() {
     await tester.tap(find.byKey(const Key('cam_shutter')));
     await waitFor(tester, find.byKey(const Key('cam_shot_0')), 'the photo in the strip');
     await tester.tap(find.byKey(const Key('cam_done')));
-    await waitFor(tester, find.byType(ImportSessionPage), 'the crop screen');
+    await waitFor(tester, find.byType(EditPage), 'the editor');
     await pressBack(tester);
     await waitFor(tester, find.byKey(const Key('cam_shutter')), 'the camera after Back');
     expect(find.byType(ImportSessionPage), findsNothing);
