@@ -27,5 +27,12 @@ void main() {
     await tester.tapAt(box.topLeft + const Offset(6, 6));
     await tester.pump();
     expect(int.parse(total()), before);
+    // Every kind runs and keeps the counting working.
+    for (final k in ['kindCoins', 'kindPipes', 'kindBoxes']) {
+      await tester.tap(find.byKey(Key('count_$k')));
+      await tester.runAsync(() => Future.delayed(const Duration(seconds: 2)));
+      await tester.pump();
+      expect(int.parse(total()), greaterThan(0), reason: k);
+    }
   });
 }

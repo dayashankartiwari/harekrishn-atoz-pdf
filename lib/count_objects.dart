@@ -12,8 +12,15 @@ class CountSpot {
 
 /// Counts small objects of one kind that lie apart on a plain background (pills, coins, rods, boxes).
 /// [dark] is true for dark objects on a light surface. [sensitivity] runs from 0 (only clear objects)
-/// to 1 (also faint ones). Objects that touch are split by their size against the typical object.
-List<CountSpot> countObjects(img.Image src, {bool dark = true, double sensitivity = 0.5}) {
+/// to 1 (also faint ones). Objects that touch are split by their size against the typical object:
+/// a piece [splitAt] times bigger than typical is cut in several, and pieces under [smallest] times typical are dust.
+List<CountSpot> countObjects(
+  img.Image src, {
+  bool dark = true,
+  double sensitivity = 0.5,
+  double splitAt = 1.6,
+  double smallest = 0.3,
+}) {
   final scale = 420 / math.max(src.width, src.height);
   final w = math.max(16, (src.width * scale).round()), h = math.max(16, (src.height * scale).round());
   final small = img.gaussianBlur(
@@ -85,8 +92,8 @@ List<CountSpot> countObjects(img.Image src, {bool dark = true, double sensitivit
   final typical = sizes[(sizes.length * 0.3).floor().clamp(0, sizes.length - 1)].toDouble();
   final out = <CountSpot>[];
   for (final p in kept) {
-    if (p.length < typical * 0.3) continue;
-    final n = p.length > typical * 1.6 ? math.max(1, (p.length / typical).round()) : 1;
+    if (p.length < typical * smallest) continue;
+    final n = p.length > typical * splitAt ? math.max(1, (p.length / typical).round()) : 1;
     if (n == 1) {
       var sx = 0.0, sy = 0.0;
       for (final i in p) {

@@ -9,10 +9,29 @@ import 'count_objects.dart';
 import 'design/n_sheet.dart' show NGradientButton;
 import 'l10n.dart';
 
-List<CountSpot> _run((Uint8List, bool, double) a) {
+/// What is being counted. Each kind has its own starting settings.
+class CountKind {
+  const CountKind(this.key, this.dark, this.sens, this.splitAt, this.smallest);
+
+  final String key;
+  final bool dark;
+  final double sens, splitAt, smallest;
+}
+
+const countKinds = [
+  CountKind('kindAny', true, 0.5, 1.6, 0.3),
+  CountKind('kindCoins', true, 0.5, 1.5, 0.4),
+  CountKind('kindPills', false, 0.5, 1.5, 0.4),
+  CountKind('kindPipes', true, 0.6, 1.3, 0.3),
+  CountKind('kindLogs', true, 0.4, 1.3, 0.3),
+  CountKind('kindBoxes', true, 0.35, 1.8, 0.5),
+  CountKind('kindParts', true, 0.7, 1.7, 0.25),
+];
+
+List<CountSpot> _run((Uint8List, bool, double, double, double) a) {
   final im = img.decodeImage(a.$1);
   if (im == null) return const [];
-  return countObjects(im, dark: a.$2, sensitivity: a.$3);
+  return countObjects(im, dark: a.$2, sensitivity: a.$3, splitAt: a.$4, smallest: a.$5);
 }
 
 /// Counts the objects in a photo. The marks can be fixed by hand: tap an empty place to add one,
@@ -31,6 +50,7 @@ class _CountPageState extends State<CountPage> {
   bool _dark = true, _busy = true;
   double _sens = 0.5;
   double _aspect = 1;
+  CountKind _kind = countKinds.first;
 
   @override
   void initState() {
@@ -47,7 +67,7 @@ class _CountPageState extends State<CountPage> {
 
   Future<void> _count() async {
     setState(() => _busy = true);
-    final r = await compute(_run, (widget.photo, _dark, _sens));
+    final r = await compute(_run, (widget.photo, _dark, _sens, _kind.splitAt, _kind.smallest));
     if (!mounted) return;
     setState(() {
       _spots = r;
@@ -133,6 +153,30 @@ class _CountPageState extends State<CountPage> {
                   ),
                 ),
               ),
+            ),
+          ),
+          SizedBox(
+            height: 44,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              children: [
+                for (final k in countKinds)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: ChoiceChip(
+                      key: Key('count_${k.key}'),
+                      label: Text(t(k.key)),
+                      selected: _kind == k,
+                      onSelected: (_) {
+                        _kind = k;
+                        _dark = k.dark;
+                        _sens = k.sens;
+                        _count();
+                      },
+                    ),
+                  ),
+              ],
             ),
           ),
           Padding(
