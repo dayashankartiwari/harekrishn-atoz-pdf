@@ -30,6 +30,12 @@ const countKinds = [
   CountKind('kindParts', true, 0.7, 1.7, 0.25),
 ];
 
+List<CountSpot> _similar((Uint8List, double, double, double, double) a) {
+  final im = img.decodeImage(a.$1);
+  if (im == null) return const [];
+  return countSimilar(im, a.$2, a.$3, sensitivity: a.$4, colour: a.$5);
+}
+
 List<CountSpot> _run((Uint8List, bool, double, double, double) a) {
   final im = img.decodeImage(a.$1);
   if (im == null) return const [];
@@ -55,6 +61,8 @@ class _CountPageState extends State<CountPage> {
   double _sens = 0.5;
   double _aspect = 1;
   CountKind _kind = countKinds.first;
+  // true: a tap on an object finds all objects like it. false: a tap adds or removes one mark.
+  bool _find = true;
 
   @override
   void initState() {
@@ -82,8 +90,32 @@ class _CountPageState extends State<CountPage> {
     });
   }
 
-  void _tap(Offset p, Size box) {
+  Future<void> _tap(Offset p, Size box) async {
     final nx = p.dx / box.width, ny = p.dy / box.height;
+    if (_find) {
+      setState(() => _busy = true);
+      final found = await compute(_similar, (widget.photo, nx, ny, _sens, 70.0));
+      if (!mounted) return;
+      final keep = [..._spots];
+      var added = 0;
+      for (final f in found) {
+        final near = keep.any((s) => (s.x - f.x) * (s.x - f.x) * _aspect * _aspect + (s.y - f.y) * (s.y - f.y) < 0.03 * 0.03);
+        if (!near) {
+          keep.add(f);
+          added++;
+        }
+      }
+      setState(() {
+        _spots = keep;
+        _busy = false;
+      });
+      if (found.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('countNoneHere')), persist: false, duration: const Duration(seconds: 3)));
+      } else if (added == 0) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('countAllMarked')), persist: false, duration: const Duration(seconds: 2)));
+      }
+      return;
+    }
     final r = 22 / box.width;
     final hit = _spots.indexWhere((s) => (s.x - nx) * (s.x - nx) + (s.y - ny) * (s.y - ny) < r * r * (box.height / box.width) * (box.height / box.width) + r * r);
     setState(() {
@@ -138,7 +170,7 @@ class _CountPageState extends State<CountPage> {
               children: [
                 Text('${_spots.length}', key: const Key('count_total'), style: const TextStyle(fontSize: 44, fontWeight: FontWeight.w800)),
                 const SizedBox(width: 10),
-                Expanded(child: Text(t('countHint'), style: const TextStyle(fontSize: 12.5))),
+                Expanded(child: Text(_find ? t('countFindHint') : t('countHint'), style: const TextStyle(fontSize: 12.5))),
               ],
             ),
           ),
@@ -161,6 +193,23 @@ class _CountPageState extends State<CountPage> {
                   ),
                 ),
               ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+            child: Row(
+              children: [
+                ChoiceChip(key: const Key('count_tool_find'), label: Text(t('countToolFind')), selected: _find, onSelected: (_) => setState(() => _find = true)),
+                const SizedBox(width: 8),
+                ChoiceChip(key: const Key('count_tool_edit'), label: Text(t('countToolEdit')), selected: !_find, onSelected: (_) => setState(() => _find = false)),
+                const Spacer(),
+                TextButton.icon(
+                  key: const Key('count_clear'),
+                  icon: const Icon(Icons.layers_clear_outlined, size: 18),
+                  label: Text(t('countClear')),
+                  onPressed: _spots.isEmpty ? null : () => setState(() => _spots = const []),
+                ),
+              ],
             ),
           ),
           SizedBox(

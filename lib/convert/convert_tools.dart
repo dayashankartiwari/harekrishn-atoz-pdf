@@ -281,6 +281,35 @@ List<DBlock> _ocrToBlocks(OcrPage p, bool pageBreak) => linesToBlocks(
       firstBreak: pageBreak,
     );
 
+/// A scanned page as Word blocks: paragraphs and headings, tables found from the columns, and the pictures on the page.
+/// Without the page picture ([bytes] null) only the text part is built.
+Future<List<DBlock>> _ocrToBlocksRich(OcrPage p, bool pageBreak, Uint8List? bytes) async {
+  if (p.lines.isEmpty || p.width <= 0) return _ocrToBlocks(p, pageBreak);
+  const pageW = 595.0;
+  final s = pageW / p.width;
+  final pieces = [for (final (text, r) in p.lines) LineBox(text, r.left * s, r.top * s, r.right * s, r.bottom * s)];
+  var pics = <PicRegion>[];
+  if (bytes != null) {
+    final boxes = [
+      for (final (_, r) in p.lines) [(r.left - 3).floor(), (r.top - 3).floor(), (r.right + 3).ceil(), (r.bottom + 3).ceil()],
+    ];
+    final crops = await compute(_ocrPictures, (bytes, p.width, p.height, boxes));
+    pics = [for (final c in crops) PicRegion(c.$1 * s, c.$2 * s, c.$3 * s, c.$4 * s, c.$5)];
+  }
+  return layoutPage(pieces, pageW, pics, firstBreak: pageBreak);
+}
+
+List<(int, int, int, int, Uint8List)> _ocrPictures((Uint8List, int, int, List<List<int>>) a) {
+  final (bytes, w, h, boxes) = a;
+  var im = img.decodeImage(bytes);
+  if (im == null) return const [];
+  if (im.width != w || im.height != h) im = img.copyResize(im, width: w, height: h);
+  final px = im.convert(numChannels: 4).getBytes(order: img.ChannelOrder.bgra);
+  final crops = _cutPictures((Uint8List.fromList(px), w, h, boxes));
+  // A picture that covers most of the page is the page itself, not something on it.
+  return [for (final c in crops) if ((c.$3 - c.$1) * (c.$4 - c.$2) < w * h * 0.6) c];
+}
+
 Future<File> _writeDocx(List<DBlock> blocks, String name) async {
   final bytes = await Isolate.run(() => buildDocx(blocks));
   final dir = await getTemporaryDirectory();
@@ -322,7 +351,7 @@ Future<void> convertPdfToDocx(
           final jpg = await _renderPageJpg(doc, i, 2000);
           script ??= await loadOcrScript();
           final ocr = await recognizePages([jpg], script, caller: 'pdfToDocx');
-          if (ocr.isNotEmpty) blocks.addAll(_ocrToBlocks(ocr.first, i > 0));
+          if (ocr.isNotEmpty) blocks.addAll(await _ocrToBlocksRich(ocr.first, i > 0, jpg));
         }
       }
     } finally {
@@ -388,7 +417,7 @@ Future<void> convertImageToDocx(
         }
       }
       for (var i = 0; i < pages.length; i++) {
-        blocks.addAll(_ocrToBlocks(pages[i], i > 0));
+        blocks.addAll(await _ocrToBlocksRich(pages[i], i > 0, null));
       }
     } else {
       for (var i = 0; i < paths.length; i++) {
@@ -396,7 +425,7 @@ Future<void> convertImageToDocx(
         job.status.value = '${t('convReadingPage')} ${i + 1} / ${paths.length}';
         final bytes = await File(paths[i]).readAsBytes();
         final ocr = await recognizePages([bytes], script, caller: 'imageToDocx');
-        if (ocr.isNotEmpty) blocks.addAll(_ocrToBlocks(ocr.first, i > 0));
+        if (ocr.isNotEmpty) blocks.addAll(await _ocrToBlocksRich(ocr.first, i > 0, bytes));
       }
     }
     if (blocks.isEmpty) throw StateError(t('convNoText'));
@@ -431,7 +460,7 @@ Future<void> convertScanPages(
     if (word) {
       final blocks = <DBlock>[];
       for (var i = 0; i < pages.length; i++) {
-        blocks.addAll(_ocrToBlocks(pages[i], i > 0));
+        blocks.addAll(await _ocrToBlocksRich(pages[i], i > 0, pageImages[i]));
       }
       if (blocks.isEmpty) throw StateError(t('nothingToRead'));
       return _writeDocx(blocks, name);

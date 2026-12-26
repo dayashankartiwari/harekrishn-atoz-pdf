@@ -688,6 +688,8 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
           context,
           MaterialPageRoute(builder: (_) => RebuildPage(doc: d)),
         );
+      case 'savephone':
+        await saveDocToPhone(context, d);
       case 'share':
         if (d.isFile) {
           await SharePlus.instance.share(ShareParams(files: [XFile(d.file.path)]));
@@ -778,6 +780,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
         : (Platform.isIOS ? t('lockPinFaceId') : t('lockPinFaceLock'));
     final rows = <(String, IconData, String, bool)>[
       ('share', Icons.ios_share_rounded, t('shareBtn'), false),
+      ('savephone', Icons.download_rounded, t('saveToPhone'), false),
       ('convert', Icons.swap_horiz_rounded, t('convertToTitle'), false),
       ('smaller', Icons.compress_rounded, t('docSmaller'), false),
       ('edit', Icons.edit_note_rounded, t('docPages'), false),
@@ -794,7 +797,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       ('delete', Icons.delete_outline_rounded, t('delete'), true),
     ];
     if (d.isFile) {
-      const keep = {'share', 'convert', 'rename', 'move', 'copy', 'tag', 'remind', 'lock', 'delete'};
+      const keep = {'share', 'savephone', 'convert', 'rename', 'move', 'copy', 'tag', 'remind', 'lock', 'delete'};
       rows.removeWhere((r) => !keep.contains(r.$1) || (r.$1 == 'convert' && d.ext != 'docx' && d.ext != 'txt'));
     }
     final red = AppTokens.of(btn).destructive;

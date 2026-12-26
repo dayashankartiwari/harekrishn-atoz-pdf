@@ -1,7 +1,8 @@
-import 'dart:typed_data';
-import 'dart:ui' as ui;
+
+import 'dart:async';
 
 import 'package:ar_flutter_plugin_plus/datatypes/config_planedetection.dart';
+import 'package:ar_flutter_plugin_plus/datatypes/hittest_result_types.dart';
 import 'package:ar_flutter_plugin_plus/managers/ar_anchor_manager.dart';
 import 'package:ar_flutter_plugin_plus/managers/ar_location_manager.dart';
 import 'package:ar_flutter_plugin_plus/managers/ar_object_manager.dart';
@@ -10,8 +11,9 @@ import 'package:ar_flutter_plugin_plus/models/ar_hittest_result.dart';
 import 'package:ar_flutter_plugin_plus/widgets/ar_view.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:vector_math/vector_math_64.dart' show Vector3;
+import 'package:vector_math/vector_math_64.dart' show Matrix4, Vector3;
 
+import 'ar_diagram.dart';
 import 'ar_measure.dart';
 import 'l10n.dart';
 
@@ -32,6 +34,10 @@ class _ArMeasurePageState extends State<ArMeasurePage> {
   bool _metric = true;
   bool _busy = false;
   Offset _lastTap = Offset.zero;
+  ArProjector? _proj;
+  Matrix4? _pose;
+  Timer? _poll;
+  bool _noSurface = false;
 
   ArMeasure get _m => ArMeasure(_points);
 
@@ -39,13 +45,32 @@ class _ArMeasurePageState extends State<ArMeasurePage> {
     _session = s;
     s.onInitialize(showFeaturePoints: false, showPlanes: true, showWorldOrigin: false, handleTaps: true);
     o.onInitialize();
-    s.onPlaneOrPointTap = (List<ARHitTestResult> hits) {
-      if (hits.isEmpty || !mounted) return;
-      final p = hits.first.worldTransform.getTranslation();
+    _poll = Timer.periodic(const Duration(milliseconds: 60), (_) async {
+      final pose = await s.getCameraPose();
+      if (pose != null && mounted && _points.isNotEmpty) setState(() => _pose = pose);
+    });
+    s.onPlaneOrPointTap = (List<ARHitTestResult> hits) async {
+      if (!mounted) return;
+      // Only a real surface counts. A loose feature point can be metres away and gives wrong sizes.
+      final planes = hits.where((h) => h.type == ARHitTestResultType.plane && h.distance < 8).toList();
+      if (planes.isEmpty) {
+        setState(() => _noSurface = true);
+        return;
+      }
+      final p = planes.first.worldTransform.getTranslation();
+      final tap = _lastTap;
+      final world = Vector3(p.x, p.y, p.z);
+      final pose = await s.getCameraPose();
+      if (!mounted) return;
       HapticFeedback.selectionClick();
+      final size = MediaQuery.sizeOf(context);
+      final proj = _proj ??= ArProjector(size.width, size.height);
+      if (pose != null) proj.addTap(pose, world, tap.dx, tap.dy);
       setState(() {
-        _points.add(Vector3(p.x, p.y, p.z));
-        _marks.add(_lastTap);
+        _noSurface = false;
+        _pose = pose ?? _pose;
+        _points.add(world);
+        _marks.add(tap);
       });
     };
   }
@@ -65,6 +90,7 @@ class _ArMeasurePageState extends State<ArMeasurePage> {
 
   String get _summary {
     final m = _m;
+    if (_noSurface) return t('arNoSurface');
     if (_points.length < 2) return t('arTapHint');
     final len = arLength(m.length, metric: _metric);
     if (_points.length < 3) return '${t('areaLength')} $len';
@@ -72,13 +98,16 @@ class _ArMeasurePageState extends State<ArMeasurePage> {
   }
 
   Future<void> _use() async {
-    final s = _session;
-    if (s == null || _busy) return;
+    if (_busy) return;
     setState(() => _busy = true);
     try {
-      final shot = await s.snapshot();
-      final bytes = (shot as MemoryImage).bytes;
-      final out = await _withText(bytes, _summary);
+      final out = await buildMeasureDiagram(
+        _m,
+        metric: _metric,
+        areaLabel: t('areaArea'),
+        perimeterLabel: t('areaPerimeter'),
+        lengthLabel: t('areaLength'),
+      );
       if (mounted) Navigator.pop(context, out);
     } catch (e) {
       if (mounted) {
@@ -88,43 +117,9 @@ class _ArMeasurePageState extends State<ArMeasurePage> {
     }
   }
 
-  Future<Uint8List> _withText(Uint8List png, String text) async {
-    final codec = await ui.instantiateImageCodec(png);
-    final base = (await codec.getNextFrame()).image;
-    final w = base.width.toDouble(), h = base.height.toDouble();
-    final rec = ui.PictureRecorder();
-    final cv = Canvas(rec);
-    cv.drawImage(base, Offset.zero, Paint());
-    final tp = TextPainter(
-      text: TextSpan(text: text, style: TextStyle(fontSize: w * 0.05, fontWeight: FontWeight.w800, color: Colors.white)),
-      textDirection: TextDirection.ltr,
-    )..layout(maxWidth: w * 0.9);
-    final pad = w * 0.03;
-    cv.drawRRect(
-      RRect.fromRectAndRadius(Rect.fromLTWH(pad, h - tp.height - pad * 3, tp.width + pad * 2, tp.height + pad * 2), Radius.circular(pad)),
-      Paint()..color = const Color(0xCC1B2A4E),
-    );
-    tp.paint(cv, Offset(pad * 2, h - tp.height - pad * 2));
-    final dot = Paint()..color = const Color(0xFF2F8CFF);
-    final ring = Paint()
-      ..color = Colors.white
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = w * 0.004;
-    final box = MediaQuery.sizeOf(context);
-    for (final m in _marks) {
-      final o = Offset(m.dx / box.width * w, m.dy / box.height * h);
-      cv.drawCircle(o, w * 0.014, dot);
-      cv.drawCircle(o, w * 0.014, ring);
-    }
-    final out = await rec.endRecording().toImage(base.width, base.height);
-    final data = await out.toByteData(format: ui.ImageByteFormat.png);
-    base.dispose();
-    out.dispose();
-    return data!.buffer.asUint8List();
-  }
-
   @override
   void dispose() {
+    _poll?.cancel();
     _session?.dispose();
     super.dispose();
   }
@@ -145,7 +140,7 @@ class _ArMeasurePageState extends State<ArMeasurePage> {
               planeDetectionConfig: PlaneDetectionConfig.horizontalAndVertical,
             ),
           ),
-          IgnorePointer(child: CustomPaint(painter: _MarksPainter(_marks))),
+          IgnorePointer(child: CustomPaint(painter: _MarksPainter(_points, _marks, _proj, _pose, _metric))),
           Positioned(
             top: pad.top + 8,
             left: 12,
@@ -200,20 +195,70 @@ class _ArMeasurePageState extends State<ArMeasurePage> {
 }
 
 class _MarksPainter extends CustomPainter {
-  const _MarksPainter(this.marks);
+  const _MarksPainter(this.world, this.taps, this.proj, this.pose, this.metric);
 
-  final List<Offset> marks;
+  final List<Vector3> world;
+  final List<Offset> taps;
+  final ArProjector? proj;
+  final Matrix4? pose;
+  final bool metric;
 
   @override
   void paint(Canvas canvas, Size size) {
+    // Each corner stays on its spot on the real surface when the phone moves. Until the lens is learned from the taps,
+    // the corner is drawn where the finger touched.
+    final pts = <Offset?>[];
+    for (var i = 0; i < world.length; i++) {
+      final r = (proj != null && pose != null && proj!.ready) ? proj!.project(pose!, world[i]) : null;
+      pts.add(r != null ? Offset(r.$1, r.$2) : (proj != null && proj!.ready ? null : taps[i]));
+    }
+    final line = Paint()
+      ..color = const Color(0xFF2F8CFF)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.5
+      ..strokeJoin = StrokeJoin.round;
+    final n = pts.length;
+    if (n >= 2) {
+      final path = Path();
+      var started = false;
+      for (final p in pts) {
+        if (p == null) continue;
+        if (!started) {
+          path.moveTo(p.dx, p.dy);
+          started = true;
+        } else {
+          path.lineTo(p.dx, p.dy);
+        }
+      }
+      if (n >= 3 && !pts.contains(null)) {
+        path.close();
+        canvas.drawPath(path, Paint()..color = const Color(0x332F8CFF));
+      }
+      canvas.drawPath(path, line);
+      final m = ArMeasure(world);
+      final sides = m.sides;
+      for (var i = 0; i < sides.length; i++) {
+        final a = pts[i], b = pts[(i + 1) % n];
+        if (a == null || b == null) continue;
+        final mid = Offset((a.dx + b.dx) / 2, (a.dy + b.dy) / 2);
+        final tp = TextPainter(
+          text: TextSpan(text: arLength(sides[i], metric: metric), style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700)),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        final r = RRect.fromRectAndRadius(Rect.fromCenter(center: mid, width: tp.width + 14, height: tp.height + 8), const Radius.circular(10));
+        canvas.drawRRect(r, Paint()..color = const Color(0xCC2F8CFF));
+        tp.paint(canvas, mid - Offset(tp.width / 2, tp.height / 2));
+      }
+    }
     final fill = Paint()..color = const Color(0xFF2F8CFF);
     final ring = Paint()
       ..color = Colors.white
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2;
-    for (final m in marks) {
-      canvas.drawCircle(m, 8, fill);
-      canvas.drawCircle(m, 8, ring);
+    for (final p in pts) {
+      if (p == null) continue;
+      canvas.drawCircle(p, 8, fill);
+      canvas.drawCircle(p, 8, ring);
     }
   }
 

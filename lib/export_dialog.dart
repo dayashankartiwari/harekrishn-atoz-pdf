@@ -744,6 +744,28 @@ Future<List<File>> _prepare(
   return files;
 }
 
+/// Saves a copy of one document straight to a place the user picks on the phone (Documents, Downloads, Drive,
+/// or the Files app on iPhone). A scan becomes a PDF; a Word or text file is copied as it is.
+/// Returns true when it was saved.
+Future<bool> saveDocToPhone(BuildContext context, ScanDoc d) async {
+  try {
+    final List<File> files;
+    if (d.isFile) {
+      files = [d.file];
+    } else {
+      files = await _prepare(d, d.name, ExportFormat.pdf, true, true, '', 1 << 40, ValueNotifier<String>(''));
+    }
+    final ok = await _save(files);
+    if (ok && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('savedToPhone')), persist: false, duration: const Duration(seconds: 3)));
+    }
+    return ok;
+  } catch (e) {
+    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'), persist: false));
+    return false;
+  }
+}
+
 /// Lets the user choose where on the phone to save (Downloads, Documents, Drive...).
 /// Several pictures go into one ZIP file. Returns false when the user cancelled.
 Future<bool> _save(List<File> files) async {

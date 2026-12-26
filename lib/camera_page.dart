@@ -20,8 +20,11 @@ import 'area_page.dart';
 import 'count_objects.dart';
 import 'count_page.dart';
 import 'doc_detect.dart';
+import 'how_it_works.dart';
 import 'math_page.dart';
+import 'math_steps.dart' show cleanMathText;
 import 'qr_result.dart';
+import 'signature_result.dart';
 import 'signatures.dart';
 import 'package:google_mlkit_barcode_scanning/google_mlkit_barcode_scanning.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
@@ -326,8 +329,10 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('sigNoInk'))));
         return;
       }
-      await SignatureLibrary.save(png);
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('sigFromCamera'))));
+      final kept = await showSignatureResult(context, png);
+      if (kept && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('sigSavedMsg')), persist: false, duration: const Duration(seconds: 2)));
+      }
       return;
     }
     if (_mode == CameraMode.count || _mode == CameraMode.area) {
@@ -348,7 +353,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       if (!mounted) return;
       await Navigator.push(
         context,
-        MaterialPageRoute(builder: (_) => MathPage(initialText: res.text.replaceAll('\n', ' ').trim())),
+        MaterialPageRoute(builder: (_) => MathPage(initialText: cleanMathText(res.text))),
       );
     } finally {
       await r.close();
@@ -962,7 +967,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
                   ),
                 ),
               ),
-              if (_mode == CameraMode.count || _mode == CameraMode.area)
+              if (!_expectBack)
                 Positioned(
                   top: pad.top + 100,
                   right: 22,
@@ -980,7 +985,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
                     ),
                   ),
                 ),
-              if (_mode == CameraMode.count && !_expectBack)
+              if (_mode == CameraMode.count && !_expectBack && _liveDots.isNotEmpty)
                 Positioned(
                   top: pad.top + 100,
                   left: 22,
@@ -1336,41 +1341,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     );
   }
 
-  void _showHow() {
-    final count = _mode == CameraMode.count;
-    final steps = count
-        ? ['howCount1', 'howCount2', 'howCount3']
-        : ['howArea1', 'howArea2', 'howArea3'];
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: const Color(0xFF14161C),
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (_) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(t(count ? 'howCountTitle' : 'howAreaTitle'),
-                style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
-            const SizedBox(height: 14),
-            for (var i = 0; i < steps.length; i++)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  CircleAvatar(radius: 13, backgroundColor: const Color(0xFF6EA8FF),
-                      child: Text('${i + 1}', style: const TextStyle(color: Colors.black, fontWeight: FontWeight.w800))),
-                  const SizedBox(width: 12),
-                  Expanded(child: Text(t(steps[i]), style: const TextStyle(color: Colors.white, fontSize: 15))),
-                ]),
-              ),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(key: const Key('cam_how_close'), onPressed: () => Navigator.pop(context), child: Text(t('gotIt'))),
-            ),
-          ]),
-        ),
-      ),
-    );
-  }
+  void _showHow() => showHowItWorks(context, _mode);
 
   String get _hint {
     if (_isQr) return t('camHintQr');

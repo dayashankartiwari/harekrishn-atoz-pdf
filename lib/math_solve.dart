@@ -11,7 +11,8 @@ class MathError implements Exception {
   final String message;
 }
 
-String solveMath(String input) {
+/// The text with the signs and the left-out times signs put in order, ready to be read as maths.
+String normaliseMath(String input) {
   var s = input
       .replaceAll('×', '*')
       .replaceAll('÷', '/')
@@ -27,6 +28,27 @@ String solveMath(String input) {
   // Insert the times sign that people leave out: 2x, 3(4+1), x(x+1).
   s = s.replaceAllMapped(RegExp(r'(\d|\))(?=[x(])'), (m) => '${m[1]}*');
   s = s.replaceAllMapped(RegExp(r'x(?=[\d(])'), (m) => 'x*');
+  return s;
+}
+
+/// a, b and c of a x^2 + b x + c = 0, from the text of an equation in x. Throws [MathError] when it is not
+/// an equation of that kind.
+({double a, double b, double c}) equationCoefficients(String normalised) {
+  final parts = normalised.split('=');
+  if (parts.length != 2) throw const MathError('Only one = sign is allowed');
+  final p = GrammarParser();
+  double f(double x) => _eval(p, parts[0], x) - _eval(p, parts[1], x);
+  final f0 = f(0), f1 = f(1), fm = f(-1), f2 = f(2);
+  final c = f0, a = (f1 + fm) / 2 - c, b = (f1 - fm) / 2;
+  final tol = 1e-7 * (1 + f0.abs() + f1.abs());
+  if ((4 * a + 2 * b + c - f2).abs() > tol) {
+    throw const MathError('Only equations up to x squared are supported');
+  }
+  return (a: a, b: b, c: c);
+}
+
+String solveMath(String input) {
+  final s = normaliseMath(input);
 
   final parts = s.split('=');
   if (parts.length > 2) throw const MathError('Only one = sign is allowed');
@@ -70,6 +92,8 @@ double _eval(GrammarParser p, String text, double x) {
   if (v is! num || v.isNaN || v.isInfinite) throw const MathError('The answer is not a number');
   return v.toDouble();
 }
+
+String formatNumber(double v) => _fmt(v);
 
 String _fmt(double v) {
   if ((v - v.round()).abs() < 1e-9) return v.round().toString();
