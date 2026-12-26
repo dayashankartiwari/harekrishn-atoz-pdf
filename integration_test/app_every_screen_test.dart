@@ -156,11 +156,17 @@ void main() {
     await waitFor(tester, find.byKey(const Key('cam_live')), 'the live camera picture');
     expect(find.text(t('modeQr').toUpperCase()), findsNothing, reason: 'the ID card camera has no mode row');
     await tester.tap(find.byKey(const Key('cam_shutter')));
-    await waitFor(tester, find.text(t('backSide')), 'the Back side question');
-    await tester.tap(find.text(t('frontOnly')));
-    await waitFor(tester, find.byType(EditPage), 'the editor');
+    await waitFor(tester, find.byType(EditPage), 'the editor (One side is the default)');
     await pressBack(tester);
     await waitFor(tester, find.byKey(const Key('cam_shutter')), 'the camera after Back');
+    // Both sides: the first shot asks for the back, the second goes to the editor.
+    await tester.tap(find.byKey(const Key('cam_both_sides')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('cam_shutter')));
+    await waitFor(tester, find.text(t('cardBack')), 'the back of the card');
+    await tester.pump(const Duration(seconds: 2));
+    await tester.tap(find.byKey(const Key('cam_shutter')));
+    await waitFor(tester, find.byType(EditPage), 'the editor after both sides');
   });
 
   testWidgets('Settings screen opens and shows the version', (tester) async {

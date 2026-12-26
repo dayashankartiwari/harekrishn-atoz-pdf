@@ -114,6 +114,9 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   bool _codeShowing = false;
   bool _finishing = false;
   bool _expectBack = false;
+  bool _bothSides = false;
+  int? _count;
+  Timer? _countTimer;
   Uint8List? _lastPhoto;
   late final BarcodeScanner _barcodes = BarcodeScanner();
 
@@ -255,6 +258,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _countTimer?.cancel();
     _c?.dispose();
     _barcodes.close();
     super.dispose();
@@ -315,6 +319,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
 
   Future<void> _setMode(CameraMode m) async {
     if (m == _mode) return;
+    _cancelCount();
     final wasQr = _isQr;
     setState(() {
       _mode = m;
@@ -402,9 +407,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       await _finish();
       return;
     }
-    final both = await askCardBackSide(context);
-    if (!mounted) return;
-    if (both == true) {
+    if (_bothSides) {
       setState(() => _expectBack = true);
     } else {
       await _finish();
@@ -575,14 +578,44 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       }
       _prevQuad = q;
       setState(() => _liveQuad = q);
-      if (_stableFrames >= 2 &&
+      if (q == null) {
+        _cancelCount();
+      } else if (_stableFrames >= 2 &&
+          _count == null &&
           DateTime.now().difference(_lastCaptureAt).inMilliseconds >= 1800) {
-        _shoot();
+        _startCount();
       }
     } catch (_) {
     } finally {
       _streamBusy = false;
     }
+  }
+
+  /// Auto mode: the page is steady, so 3, 2, 1 shows in the shutter and the photo is taken at 0.
+  void _startCount() {
+    _countTimer?.cancel();
+    setState(() => _count = 3);
+    _countTimer = Timer.periodic(const Duration(seconds: 1), (tm) {
+      if (!mounted || !_autoCapture || _liveQuad == null || _busy) {
+        _cancelCount();
+        return;
+      }
+      final next = (_count ?? 1) - 1;
+      if (next <= 0) {
+        tm.cancel();
+        setState(() => _count = null);
+        _shoot();
+      } else {
+        HapticFeedback.selectionClick();
+        setState(() => _count = next);
+      }
+    });
+  }
+
+  void _cancelCount() {
+    _countTimer?.cancel();
+    _countTimer = null;
+    if (_count != null && mounted) setState(() => _count = null);
   }
 
   static bool _quadClose(Quad a, Quad b) {
@@ -597,6 +630,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   }
 
   Future<void> _toggleAutoCapture() async {
+    _cancelCount();
     final next = !_autoCapture;
     setState(() {
       _autoCapture = next;
@@ -783,21 +817,52 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
                   ],
                 ),
               ),
-              if (cardMode && _mode == CameraMode.idCard)
+              Positioned(
+                top: pad.top + 62,
+                left: 0,
+                right: 0,
+                child: IgnorePointer(
+                  child: Center(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: cardMode && _mode == CameraMode.idCard ? const Color(0xFF2A55D6) : const Color(0x99000000),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Text(
+                        _hint,
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Colors.white),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (cardMode && _mode == CameraMode.idCard && !_expectBack && _shots.isEmpty)
                 Positioned(
-                  top: pad.top + 62,
+                  bottom: pad.bottom + 250,
                   left: 0,
                   right: 0,
-                  child: IgnorePointer(
-                    child: Center(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                        decoration: BoxDecoration(color: const Color(0xFF2A55D6), borderRadius: BorderRadius.circular(14)),
-                        child: Text(
-                          _expectBack ? t('cardBack') : t('cardFront'),
-                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Colors.white),
-                        ),
-                      ),
+                  child: Center(
+                    child: Container(
+                      padding: const EdgeInsets.all(3),
+                      decoration: BoxDecoration(color: const Color(0x66000000), borderRadius: BorderRadius.circular(18)),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        for (final both in [false, true])
+                          GestureDetector(
+                            key: Key(both ? 'cam_both_sides' : 'cam_one_side'),
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => setState(() => _bothSides = both),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                              decoration: BoxDecoration(
+                                color: _bothSides == both ? const Color(0xFF6E96FF) : Colors.transparent,
+                                borderRadius: BorderRadius.circular(15),
+                              ),
+                              child: Text(both ? t('camBothSides') : t('camOneSide'),
+                                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Colors.white)),
+                            ),
+                          ),
+                      ]),
                     ),
                   ),
                 ),
@@ -916,7 +981,10 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
                           ),
                           GestureDetector(
                             key: const Key('cam_shutter'),
-                            onTap: _shoot,
+                            onTap: () {
+                              _cancelCount();
+                              _shoot();
+                            },
                             child: Container(
                               width: 84,
                               height: 84,
@@ -937,6 +1005,10 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
                                       : null,
                                   boxShadow: const [BoxShadow(color: Color(0x4D000000), blurRadius: 20, offset: Offset(0, 8))],
                                 ),
+                                alignment: Alignment.center,
+                                child: _count == null
+                                    ? null
+                                    : Text('$_count', style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w800, color: Color(0xFF1B2A4E))),
                               ),
                             ),
                           ),
@@ -965,6 +1037,46 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
         ),
       ),
     );
+  }
+
+  /// Width over height of the guide box for each mode. A document has no fixed shape.
+  double? get _boxAspect => switch (_mode) {
+        CameraMode.idCard => 1.586,
+        CameraMode.passport => 0.704,
+        CameraMode.receipt => 0.42,
+        CameraMode.signature => 2.6,
+        CameraMode.math => 3.0,
+        CameraMode.qr => 1.0,
+        CameraMode.document => null,
+      };
+
+  Widget _modeBox(EdgeInsets pad) {
+    final a = _boxAspect;
+    final box = Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(a == null ? 18 : 14),
+        border: Border.all(color: const Color(0xFF7CA3FF).withValues(alpha: 0.7), width: 3),
+      ),
+    );
+    final area = EdgeInsets.fromLTRB(44, 120 + pad.top, 44, 170 + pad.bottom);
+    if (a == null) return Padding(padding: area, child: box);
+    return Padding(
+      padding: area,
+      child: Center(child: AspectRatio(aspectRatio: a, child: box)),
+    );
+  }
+
+  String get _hint {
+    if (_isQr) return t('camHintQr');
+    return switch (_mode) {
+      CameraMode.document => _liveQuad == null ? t('camHintDoc') : (_count != null ? t('camHold') : t('camFound')),
+      CameraMode.idCard => _expectBack ? t('cardBack') : t('cardFront'),
+      CameraMode.passport => t('camHintPassport'),
+      CameraMode.receipt => t('camHintReceipt'),
+      CameraMode.signature => t('camHintSignature'),
+      CameraMode.math => t('camHintMath'),
+      CameraMode.qr => t('camHintQr'),
+    };
   }
 
   /// The camera picture fills the whole screen. The live document outline and the fixed box sit on top of it.
@@ -1001,18 +1113,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
                   IgnorePointer(
                     child: _liveQuad != null
                         ? CustomPaint(painter: _LiveQuadPainter(_liveQuad!, const Color(0xFF7CA3FF)))
-                        : Padding(
-                            padding: EdgeInsets.fromLTRB(44, 120 + pad.top, 44, 170 + pad.bottom),
-                            child: Container(
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(18),
-                                border: Border.all(
-                                  color: const Color(0xFF7CA3FF).withValues(alpha: 0.5),
-                                  width: 3,
-                                ),
-                              ),
-                            ),
-                          ),
+                        : _modeBox(pad),
                   ),
                 ],
               ),
