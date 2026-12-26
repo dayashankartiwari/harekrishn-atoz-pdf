@@ -22,6 +22,7 @@ class ScanDoc {
     this.favourite = false,
     this.tags = const [],
     this.sourceKind = 'scan',
+    this.ext,
   });
 
   final Directory dir;
@@ -33,9 +34,12 @@ class ScanDoc {
   final bool favourite;
   final List<String> tags;
   final List<dynamic> pageMeta; // per page: filter and overlays
-  final String sourceKind; // 'scan' | 'pdf'
+  final String sourceKind; // 'scan' | 'pdf' | 'file'
+  final String? ext; // file kind only: docx, xlsx, pptx, txt, jpg, zip
 
   bool get isPdfBacked => sourceKind == 'pdf';
+  bool get isFile => sourceKind == 'file';
+  File get file => File('${dir.path}/file.$ext');
 
   String get id => dir.path.split('/').last;
   String get folder {
@@ -233,6 +237,7 @@ class Store {
       favourite: m['favourite'] == true,
       tags: tags,
       sourceKind: (m['sourceKind'] as String?) ?? 'scan',
+      ext: m['ext'] as String?,
     );
   }
 
@@ -388,6 +393,7 @@ class Store {
       }
 
       final saved = _read(targetDir)!;
+      lastSavedId.value = id;
       try {
         PaintingBinding.instance.imageCache.evict(FileImage(saved.thumb));
       } catch (_) {}
@@ -730,6 +736,39 @@ class Store {
     await meta.writeAsString(jsonEncode(m));
     revision.value++;
     return all().firstWhere((x) => x.id == id);
+  }
+
+  /// The newest saved item. My Files shows it in green until something else is saved.
+  static final ValueNotifier<String?> lastSavedId = ValueNotifier<String?>(null);
+
+  /// Stores a ready file (Word, Excel, PowerPoint, Text, picture, zip) as its own item in My Files.
+  static Future<ScanDoc> saveFile(File f, {String? name, String folder = ''}) async {
+    final base = f.path.split('/').last;
+    final dot = base.lastIndexOf('.');
+    final ext = dot < 0 ? 'bin' : base.substring(dot + 1).toLowerCase();
+    final id = DateTime.now().microsecondsSinceEpoch.toString();
+    final parent = _folderDir(folder);
+    final target = Directory('${parent.path}/$id');
+    await target.create(recursive: true);
+    await f.copy('${target.path}/file.$ext');
+    await File('${target.path}/meta.json').writeAsString(
+      jsonEncode({
+        'name': name ?? (dot < 0 ? base : base.substring(0, dot)),
+        'created': DateTime.now().toIso8601String(),
+        'pages': 0,
+        'text': '',
+        'pageMeta': const <dynamic>[],
+        'locked': false,
+        'favourite': false,
+        'tags': const <String>[],
+        'sourceKind': 'file',
+        'ext': ext,
+      }),
+      flush: true,
+    );
+    lastSavedId.value = id;
+    revision.value++;
+    return _read(target)!;
   }
 
   static Future<void> move(ScanDoc d, String folder) async {

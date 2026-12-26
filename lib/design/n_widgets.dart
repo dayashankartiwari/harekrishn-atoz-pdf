@@ -51,6 +51,7 @@ class NGlass extends StatelessWidget {
     this.onLongPress,
     this.fill,
     this.height,
+    this.border,
   });
 
   final Widget child;
@@ -60,6 +61,7 @@ class NGlass extends StatelessWidget {
   final VoidCallback? onLongPress;
   final Color? fill;
   final double? height;
+  final Color? border;
 
   @override
   Widget build(BuildContext context) {
@@ -78,7 +80,9 @@ class NGlass extends StatelessWidget {
       decoration: BoxDecoration(
         color: solid ? solidPanelColor(context) : (fill ?? tk.glassFill),
         borderRadius: br,
-        border: Border.all(color: solid ? solidBorderColor(context) : tk.glassBorder),
+        border: border != null
+            ? Border.all(color: border!, width: 2)
+            : Border.all(color: solid ? solidBorderColor(context) : tk.glassBorder),
       ),
       child: Material(
         type: MaterialType.transparency,

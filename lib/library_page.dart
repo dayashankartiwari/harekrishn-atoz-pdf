@@ -507,6 +507,11 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
   Future<void> _openDoc(ScanDoc d, {int initialPage = 0}) async {
     if (!await _allowed(d, 'Open ${d.name}')) return;
     if (!mounted) return;
+    if (d.isFile) {
+      Store.lastSavedId.value = null;
+      await SharePlus.instance.share(ShareParams(files: [XFile(d.file.path)]));
+      return;
+    }
     await Navigator.push(
       context,
       MaterialPageRoute(
@@ -576,7 +581,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
         await Store.duplicate(d);
         _msg(t('copyMade'));
       case 'merge':
-        final others = Store.all().where((o) => o.id != d.id).toList();
+        final others = Store.all().where((o) => o.id != d.id && !o.isFile).toList();
         if (others.isEmpty) {
           _msg(t('mergeNone'));
           return;
@@ -602,6 +607,10 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
           MaterialPageRoute(builder: (_) => RebuildPage(doc: d)),
         );
       case 'share':
+        if (d.isFile) {
+          await SharePlus.instance.share(ShareParams(files: [XFile(d.file.path)]));
+          return;
+        }
         try {
           await exportDialog(context, d);
         } catch (e) {
@@ -701,6 +710,10 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       ('lock', d.locked ? Icons.lock_open_rounded : Icons.lock_outline_rounded, lockLabel, false),
       ('delete', Icons.delete_outline_rounded, t('delete'), true),
     ];
+    if (d.isFile) {
+      const keep = {'share', 'rename', 'move', 'copy', 'tag', 'lock', 'delete'};
+      rows.removeWhere((r) => !keep.contains(r.$1));
+    }
     final red = AppTokens.of(btn).destructive;
     final pick = await showMenu<String>(
       context: btn,
@@ -1011,7 +1024,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
   }
 
   Future<ScanDoc?> _pickAppDocument() async {
-    final pool = Store.all();
+    final pool = Store.all().where((d) => !d.isFile).toList();
     if (pool.isEmpty) {
       _msg(t('noDocs'));
       return null;

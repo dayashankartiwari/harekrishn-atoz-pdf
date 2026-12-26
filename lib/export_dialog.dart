@@ -779,38 +779,32 @@ Future<bool> _save(List<File> files) async {
   return saved != null;
 }
 
-/// Asks whether to save a ready file on the phone or share it, then does it.
+/// Saves a ready file in My Files and offers Share. Several files go in one ZIP.
 Future<void> deliverFile(BuildContext context, File f) => deliverFiles(context, [f]);
 
 /// Same as [deliverFile] for several files. Several files are saved together in one ZIP.
 Future<void> deliverFiles(BuildContext context, List<File> files) async {
-  final action = await showDialog<_Action>(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      title: Text(t('shareTitle')),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(ctx),
-          child: Text(t('cancel')),
-        ),
-        OutlinedButton.icon(
-          icon: const Icon(Icons.download),
-          label: Text(t('saveToPhone')),
-          onPressed: () => Navigator.pop(ctx, _Action.save),
-        ),
-        FilledButton.icon(
-          icon: const Icon(Icons.share),
-          label: Text(t('shareBtn')),
-          onPressed: () => Navigator.pop(ctx, _Action.share),
-        ),
-      ],
+  File out = files.first;
+  if (files.length > 1) {
+    final zip = Archive();
+    for (final f in files) {
+      final b = await f.readAsBytes();
+      zip.addFile(ArchiveFile(f.path.split('/').last, b.length, b));
+    }
+    final dir = await getTemporaryDirectory();
+    final name = files.first.path.split('/').last.replaceAll(RegExp(r' page \d+\.\w+$'), '');
+    out = File('${dir.path}/${name.replaceAll(RegExp(r'\.\w+$'), '')}.zip');
+    await out.writeAsBytes(ZipEncoder().encode(zip), flush: true);
+  }
+  await Store.saveFile(out);
+  if (!context.mounted) return;
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      content: Text(t('savedInMyFiles')),
+      action: SnackBarAction(
+        label: t('shareBtn'),
+        onPressed: () => SharePlus.instance.share(ShareParams(files: [XFile(out.path)])),
+      ),
     ),
   );
-  if (action == null || !context.mounted) return;
-  if (action == _Action.share) {
-    await SharePlus.instance.share(ShareParams(files: [for (final f in files) XFile(f.path)]));
-  } else if (await _save(files) && context.mounted) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(t('savedMsg'))));
-  }
 }
