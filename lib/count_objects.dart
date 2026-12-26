@@ -87,6 +87,12 @@ List<CountSpot> countObjects(
   final minArea = math.max(6, (w * h * 0.00012).round());
   final kept = pieces.where((p) => p.length >= minArea && p.length < w * h * 0.5).toList();
   if (kept.isEmpty) return const [];
+  // Objects of one kind are all about the same size. A busy picture (keyboard, screen, texture) gives
+  // hundreds of pieces of mixed sizes, and that is not a count, so nothing is shown.
+  final ordered = kept.map((p) => p.length).toList()..sort();
+  final median = ordered[ordered.length ~/ 2].toDouble();
+  final alike = ordered.where((n) => n >= median * 0.35 && n <= median * 6).length;
+  if (kept.length > 300 || alike < kept.length * 0.6) return const [];
   // The typical object is a single one, so it is taken from the smaller sizes: merged pieces are always bigger.
   final sizes = kept.map((p) => p.length).toList()..sort();
   final typical = sizes[(sizes.length * 0.3).floor().clamp(0, sizes.length - 1)].toDouble();

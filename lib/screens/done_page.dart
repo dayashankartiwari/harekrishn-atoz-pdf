@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 
+import '../design/n_widgets.dart';
 import '../design/tokens.dart';
 import '../l10n.dart';
 import '../pdf_builder.dart';
@@ -68,11 +69,11 @@ class _DonePageState extends State<DonePage> {
   bool _smaller = false;
   bool _lock = false;
 
-  static const _tiles = <(String, String, Color)>[
-    ('pdf', 'PDF', Color(0xFFE6584A)),
-    ('word', 'Word', Color(0xFF4C7FD5)),
-    ('text', 'Text', Color(0xFF7A4CD5)),
-    ('jpg', 'JPG', Color(0xFFC9A21B)),
+  static const _tiles = <(String, String, String, NHue)>[
+    ('pdf', 'PDF', 'd2pdf', NHue.blue),
+    ('word', 'Word', 'i2doc', NHue.violet),
+    ('text', 'Text', 'p2doc', NHue.yellow),
+    ('jpg', 'JPG', 'p2img', NHue.pink),
   ];
 
   @override
@@ -126,7 +127,7 @@ class _DonePageState extends State<DonePage> {
               ),
             ),
             const SizedBox(height: 16),
-            Text(t('saveAsLabel'), style: TextStyle(fontSize: 12, letterSpacing: 1, color: tk.textSupporting)),
+            Text(t('saveAsOne'), style: TextStyle(fontSize: 12, letterSpacing: 1, color: tk.textSupporting)),
             const SizedBox(height: 8),
             GridView.count(
               crossAxisCount: 3,
@@ -136,11 +137,13 @@ class _DonePageState extends State<DonePage> {
               crossAxisSpacing: 10,
               childAspectRatio: 1.25,
               children: [
-                for (final (key, label, color) in _tiles)
+                for (final (key, label, sf, hue) in _tiles)
                   GestureDetector(
                     key: Key('done_fmt_$key'),
                     onTap: () => setState(() {
-                      if (!_formats.remove(key)) _formats.add(key);
+                      _formats
+                        ..clear()
+                        ..add(key);
                     }),
                     child: Container(
                       decoration: BoxDecoration(
@@ -151,11 +154,7 @@ class _DonePageState extends State<DonePage> {
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Container(
-                            width: 30,
-                            height: 30,
-                            decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(9)),
-                          ),
+                          NIconTile(sf: sf, hue: hue, size: 34),
                           const SizedBox(height: 6),
                           Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
                         ],
@@ -189,7 +188,7 @@ class _DonePageState extends State<DonePage> {
               key: const Key('done_save'),
               style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52), shape: const StadiumBorder()),
               onPressed: _formats.isEmpty ? null : () => _done(share: false),
-              child: Text(t('saveToMyFiles')),
+              child: Text(t('save')),
             ),
             const SizedBox(height: 10),
             OutlinedButton(

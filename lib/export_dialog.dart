@@ -800,6 +800,8 @@ Future<void> deliverFiles(BuildContext context, List<File> files) async {
   if (!context.mounted) return;
   ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(
+      persist: false,
+      duration: const Duration(seconds: 3),
       content: Text(t('savedInMyFiles')),
       action: SnackBarAction(
         label: t('shareBtn'),

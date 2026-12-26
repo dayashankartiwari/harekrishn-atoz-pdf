@@ -313,7 +313,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               sf: 'info',
               hue: NHue.yellow,
               title: t('aboutLabel'),
-              trailing: const _Value('v1.3.2'),
+              trailing: const _Value('v1.3.3'),
               chevron: false,
             ),
             const _Divider(),
@@ -324,7 +324,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               onTap: () => showLicensePage(
                 context: context,
                 applicationName: 'ScanFam',
-                applicationVersion: '1.3.2',
+                applicationVersion: '1.3.3',
                 applicationLegalese: '© 2026 HK Tech (Harekrishn Tech)',
               ),
             ),
@@ -332,7 +332,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(height: 18),
           Center(
             child: Text(
-              'v1.3.2 · Offline PDF & Scanner\n© 2026 HK Tech (Harekrishn Tech)',
+              'v1.3.3 · Offline PDF & Scanner\n© 2026 HK Tech (Harekrishn Tech)',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 13, color: tk.textSupporting),
             ),

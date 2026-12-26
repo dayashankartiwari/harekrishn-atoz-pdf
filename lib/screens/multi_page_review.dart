@@ -147,7 +147,7 @@ class _MultiPageReviewScreenState extends State<MultiPageReviewScreen> {
       final messenger = ScaffoldMessenger.of(context);
       messenger.hideCurrentSnackBar();
       messenger.showSnackBar(
-        SnackBar(
+        SnackBar(persist: false, 
           content: Text(t('pageDeleted')),
           action: SnackBarAction(label: t('undo'), onPressed: _undoDelete),
         ),
@@ -442,7 +442,7 @@ class _MultiPageReviewScreenState extends State<MultiPageReviewScreen> {
       closeProgress();
       if (!cancelled && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
+          SnackBar(persist: false, 
             content: Text('${t('couldNotFinish')}: $e'),
             action: SnackBarAction(label: t('retry'), onPressed: _savePdfFlow),
           ),

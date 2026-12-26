@@ -637,6 +637,7 @@ const _s = <String, String>{
   'howArea1': 'On a phone with AR, move slowly until the surface is found.|AR वाले फ़ोन में धीरे चलाएँ जब तक सतह मिले।',
   'howArea2': 'Tap each corner of the surface. The area shows at the bottom.|हर कोने पर टैप करें। क्षेत्रफल नीचे दिखेगा।',
   'howArea3': 'Without AR, photograph a flat sheet and tap its corners.|AR न हो तो सपाट शीट की फोटो लेकर कोने टैप करें।',
+  'saveAsOne': 'SAVE AS|इस रूप में सहेजें',
   'modeMath': 'Math|गणित|गणित|ગણિત|গণিত|கணிதம்|గణితం|Matemáticas|Maths|Mathe|Matemática|رياضيات|Matematika|Математика|数学|数学',
   'sigFromCamera': 'Signature saved. Use it from Sign in the editor.|हस्ताक्षर सहेजा गया। संपादक में Sign से उपयोग करें।|सही जतन केली. संपादकात Sign मधून वापरा.|સહી સાચવાઈ. એડિટરમાં Sign થી વાપરો.|স্বাক্ষর সংরক্ষিত। এডিটরে Sign থেকে ব্যবহার করুন।|கையொப்பம் சேமிக்கப்பட்டது. எடிட்டரில் Sign மூலம் பயன்படுத்தவும்.|సంతకం సేవ్ అయింది. ఎడిటర్‌లో Sign నుండి వాడండి.|Firma guardada. Úsala desde Firmar en el editor.|Signature enregistrée. Utilisez-la depuis Signer dans l’éditeur.|Unterschrift gespeichert. Im Editor unter Signieren verwenden.|Assinatura salva. Use em Assinar no editor.|تم حفظ التوقيع. استخدمه من توقيع في المحرر.|Tanda tangan disimpan. Pakai dari Tanda tangan di editor.|Подпись сохранена. Используйте её в редакторе через «Подписать».|签名已保存，可在编辑器的“签名”中使用。|署名を保存しました。エディタの「署名」から使えます。',
   'resLow': 'Low|कम|कमी|ઓછું|কম|குறைவு|తక్కువ|Baja|Basse|Niedrig|Baixa|منخفضة|Rendah|Низкое|低|低',

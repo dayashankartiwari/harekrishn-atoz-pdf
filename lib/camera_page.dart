@@ -104,6 +104,17 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   FlashMode _flash = FlashMode.off;
   bool _autoCapture = false;
   CameraMode _mode = CameraMode.document;
+  final Map<CameraMode, GlobalKey> _modeKeys = {for (final m in CameraMode.values) m: GlobalKey()};
+
+  /// Keeps the picked mode in the middle of the mode bar, so the bar never jumps back to its start.
+  void _centerMode() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _modeKeys[_mode]?.currentContext;
+      if (ctx != null && ctx.mounted) {
+        Scrollable.ensureVisible(ctx, alignment: 0.5, duration: const Duration(milliseconds: 200));
+      }
+    });
+  }
   bool _grid = false;
   double _zoom = 1, _minZoom = 1, _maxZoom = 1, _pinchBase = 1;
   int _res = 2; // 0 low, 1 medium, 2 high
@@ -147,6 +158,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     _mode = widget.lockedMode ?? widget.initialMode ?? CameraMode.document;
     if (_isQr) _autoCapture = true;
     WidgetsBinding.instance.addObserver(this);
+    _centerMode();
     _start();
   }
 
@@ -355,6 +367,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       if (m == CameraMode.qr) _autoCapture = true;
       if (wasQr && m != CameraMode.qr) _autoCapture = false;
     });
+    _centerMode();
     // QR reading uses another frame format, so the camera is opened again.
     if (wasQr != _isQr) {
       await _stop();
@@ -427,6 +440,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       _lastCaptureAt = DateTime.now();
       _stableFrames = 0;
       _prevQuad = null;
+      if (!_isQr && _mode != CameraMode.document && _liveQuad == null) await _cropToBox(f.path);
       if (_isQr) {
         await _showCodeFrom(f.path);
         if (_autoCapture && mounted) _startStreamIfSupported(c);
@@ -1123,11 +1137,13 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
                       SizedBox(
                         height: 40,
                         child: ListView(
+                          key: const PageStorageKey('cam_modes'),
                           scrollDirection: Axis.horizontal,
                           padding: const EdgeInsets.symmetric(horizontal: 16),
                           children: [
                             for (final m in CameraMode.values)
                               _ModeLabel(
+                                key: _modeKeys[m],
                                 label: _modeLabel(m).toUpperCase(),
                                 selected: _mode == m,
                                 color: fg,
@@ -1270,12 +1286,39 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
         CameraMode.passport => 0.704,
         CameraMode.receipt => 0.42,
         CameraMode.signature => 2.6,
-        CameraMode.math => 3.0,
+        CameraMode.math => 1.5,
         CameraMode.count => null,
         CameraMode.area => null,
         CameraMode.qr => 1.0,
         CameraMode.document => null,
       };
+
+  Size _layerSize = Size.zero;
+  EdgeInsets _layerPad = EdgeInsets.zero;
+
+  /// The guide box on the screen, in the same space as the camera picture layer.
+  Rect? _boxRect() {
+    if (_layerSize.isEmpty) return null;
+    final avail = Rect.fromLTRB(44, 120 + _layerPad.top, _layerSize.width - 44, _layerSize.height - 170 - _layerPad.bottom);
+    final a = _boxAspect;
+    if (a == null) return avail;
+    var w = avail.width, h = w / a;
+    if (h > avail.height) {
+      h = avail.height;
+      w = h * a;
+    }
+    return Rect.fromCenter(center: avail.center, width: w, height: h);
+  }
+
+  /// Cuts the photo down to what is inside the guide box, so the box is what is saved. The photo fills the
+  /// screen with BoxFit.cover, so the box is mapped back through the same scale.
+  Future<void> _cropToBox(String path) async {
+    final box = _boxRect();
+    if (box == null || _layerSize.isEmpty) return;
+    final bytes = await File(path).readAsBytes();
+    final out = await compute(_cropBytes, (bytes, box.left, box.top, box.right, box.bottom, _layerSize.width, _layerSize.height));
+    if (out != null) await File(path).writeAsBytes(out, flush: true);
+  }
 
   Widget _modeBox(EdgeInsets pad) {
     final a = _boxAspect;
@@ -1354,7 +1397,10 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       Positioned.fill(
         key: const Key('cam_live'),
         child: LayoutBuilder(
-          builder: (_, box) => GestureDetector(
+          builder: (_, box) {
+            _layerSize = box.biggest;
+            _layerPad = pad;
+            return GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTapUp: (d) => _focusAt(d, box),
             onScaleStart: (_) => _pinchBase = _zoom,
@@ -1393,11 +1439,27 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
                 ],
               ),
             ),
-          ),
+          );
+          },
         ),
       ),
     ];
   }
+}
+
+Uint8List? _cropBytes((Uint8List, double, double, double, double, double, double) a) {
+  final src = img.decodeImage(a.$1);
+  if (src == null) return null;
+  final im = img.bakeOrientation(src);
+  final lw = a.$6, lh = a.$7;
+  final s = math.max(lw / im.width, lh / im.height);
+  final ox = (im.width * s - lw) / 2, oy = (im.height * s - lh) / 2;
+  final x0 = ((a.$2 + ox) / s).round().clamp(0, im.width - 1);
+  final y0 = ((a.$3 + oy) / s).round().clamp(0, im.height - 1);
+  final x1 = ((a.$4 + ox) / s).round().clamp(x0 + 1, im.width);
+  final y1 = ((a.$5 + oy) / s).round().clamp(y0 + 1, im.height);
+  final c = img.copyCrop(im, x: x0, y: y0, width: x1 - x0, height: y1 - y0);
+  return Uint8List.fromList(img.encodeJpg(c, quality: 92));
 }
 
 List<CountSpot> _countLive((img.Image, bool, double, double, double) a) =>
@@ -1454,6 +1516,7 @@ class _FloatIcon extends StatelessWidget {
 /// A mode name as plain text. The chosen one is in the accent colour with a dot under it.
 class _ModeLabel extends StatelessWidget {
   const _ModeLabel({
+    super.key,
     required this.label,
     required this.selected,
     required this.color,

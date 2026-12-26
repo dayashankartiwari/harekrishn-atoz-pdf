@@ -1724,7 +1724,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     await saveQuickToolIds(updated);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
+      SnackBar(persist: false, 
         content: Text(wasPinned ? t('unpinnedMsg') : t('pinnedMsg')),
         action: SnackBarAction(
           label: t('undo'),
