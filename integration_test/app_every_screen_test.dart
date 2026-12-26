@@ -1,7 +1,12 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pdf_maker/camera_page.dart';
+import 'package:pdf_maker/count_page.dart';
+import 'package:pdf_maker/imaging.dart' show PageFilter;
 import 'package:pdf_maker/design/startup_splash.dart';
 import 'package:pdf_maker/edit_page.dart';
 import 'package:pdf_maker/l10n.dart';
@@ -44,6 +49,14 @@ void main() {
   }
 
   /// Pumps until [item] is on screen. Fails loudly when it never shows.
+  Future<void> waitForGone(WidgetTester tester, Finder item, String what, {int seconds = 90}) async {
+    for (var i = 0; i < seconds * 4; i++) {
+      await tester.pump(const Duration(milliseconds: 250));
+      if (item.evaluate().isEmpty) return;
+    }
+    fail('Timed out waiting for $what');
+  }
+
   Future<void> waitFor(WidgetTester tester, Finder item, String what, {int seconds = 90}) async {
     for (var i = 0; i < seconds * 2 && item.evaluate().isEmpty; i++) {
       await tester.pump(const Duration(milliseconds: 500));
@@ -167,6 +180,67 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     await tester.tap(find.byKey(const Key('cam_shutter')));
     await waitFor(tester, find.byType(EditPage), 'the editor after both sides');
+  });
+
+
+  testWidgets('Edit page: Refine, Size and Smart open and work, Delete asks first', (tester) async {
+    final photo = img.Image(width: 500, height: 400);
+    img.fill(photo, color: img.ColorRgb8(235, 235, 235));
+    for (var y = 60; y < 340; y += 40) {
+      img.fillRect(photo, x1: 60, y1: y, x2: 440, y2: y + 8, color: img.ColorRgb8(30, 30, 30));
+    }
+    final jpg = Uint8List.fromList(img.encodeJpg(photo));
+    final page = PreparedEditorPage(id: 'p0', base: jpg, preview: jpg, shown: jpg, aspect: 400 / 500, filter: PageFilter.original);
+    final page2 = PreparedEditorPage(id: 'p1', base: jpg, preview: jpg, shown: jpg, aspect: 400 / 500, filter: PageFilter.original);
+    await tester.pumpWidget(MaterialApp(theme: buildAppTheme(Brightness.light), home: EditPage(preloaded: [page, page2])));
+    await tester.pumpAndSettle();
+    // Size: Square runs and the busy spinner goes away.
+    await tester.tap(find.text(t('pageSize')).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(t('sizeSquare')));
+    await tester.pump(const Duration(seconds: 1));
+    await waitForGone(tester, find.byType(CircularProgressIndicator), 'Size to finish');
+    // Refine: Sharpen, then Revert.
+    await tester.tap(find.text(t('refine')).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(t('refSharpen')));
+    await tester.pump(const Duration(seconds: 1));
+    await waitForGone(tester, find.byType(CircularProgressIndicator), 'Sharpen to finish');
+    await tester.tap(find.text(t('refine')).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(t('refRevert')));
+    await tester.pump(const Duration(seconds: 1));
+    await waitForGone(tester, find.byType(CircularProgressIndicator), 'Revert to finish');
+    // Smart lists the four tools.
+    await tester.tap(find.text(t('smart')).last);
+    await tester.pumpAndSettle();
+    for (final k in ['smartTranslate', 'smartSummary', 'smartRead', 'smartName']) {
+      expect(find.text(t(k)), findsOneWidget, reason: k);
+    }
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    // Delete asks first and Cancel keeps the page.
+    await tester.tap(find.text(t('delete')).last);
+    await tester.pumpAndSettle();
+    expect(find.text(t('deletePage')), findsWidgets);
+    await tester.tap(find.text(t('cancel')));
+    await tester.pumpAndSettle();
+    expect(find.byType(EditPage), findsOneWidget);
+  });
+
+  testWidgets('Count page counts discs in a photo', (tester) async {
+    final im = img.Image(width: 600, height: 450);
+    img.fill(im, color: img.ColorRgb8(215, 215, 215));
+    for (var j = 0; j < 3; j++) {
+      for (var i = 0; i < 4; i++) {
+        img.fillCircle(im, x: 80 + i * 130, y: 80 + j * 130, radius: 20, color: img.ColorRgb8(60, 60, 60));
+      }
+    }
+    await tester.pumpWidget(MaterialApp(theme: buildAppTheme(Brightness.light), home: CountPage(photo: Uint8List.fromList(img.encodePng(im)))));
+    await waitFor(tester, find.byKey(const Key('count_total')), 'the total');
+    await tester.pump(const Duration(seconds: 3));
+    final n = int.parse(tester.widget<Text>(find.byKey(const Key('count_total'))).data!);
+    expect(n, inInclusiveRange(11, 13));
   });
 
   testWidgets('Settings screen opens and shows the version', (tester) async {

@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'dart:math' as math;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
 import 'text_box.dart';
 import 'camera_page.dart';
@@ -18,6 +19,9 @@ import 'screens/import_session.dart';
 import 'screens/multi_page_review.dart'
     show LastPageAction, MultiPageReviewScreen, showLastPageDialog;
 import 'screens/save_pdf_sheet.dart';
+import 'refine.dart';
+import 'summarize.dart';
+import 'translate_page.dart';
 import 'viewer_page.dart';
 import 'design/n_sheet.dart';
 import 'design/n_widgets.dart';
@@ -66,6 +70,7 @@ class _Page {
   double brightness;
   double contrast;
   int revision;
+  Uint8List? origin; // the picture before the first Refine or Size step, for Revert
   final List<PageOverlay> overlays;
 
   _Page copy() {
@@ -98,6 +103,7 @@ class _Page {
       revision: revision,
     );
     c.turns = turns;
+    c.origin = origin;
     return c;
   }
 }
@@ -2234,12 +2240,6 @@ class _EditPageState extends State<EditPage> {
                   ),
                   Expanded(child: _headerTitle()),
                   if (_pages.isNotEmpty) ...[
-                    NChipButton(
-                      icon: Icons.delete_outline_rounded,
-                      tooltip: t('deletePage'),
-                      onTap: _busy || _deleting ? null : _deleteCurrentPage,
-                    ),
-                    const SizedBox(width: 8),
                   ],
                   NGradientButton(
                     label: _filterMode || widget.returnPagesOnPop
@@ -3160,44 +3160,273 @@ class _EditPageState extends State<EditPage> {
               ),
 
             const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: _barAction('crop', t('crop'), _cropPage),
-                ),
-                Expanded(
-                  child: _barAction('rotate',
-                    t('rotateLeft'),
-                    () {
-                      _pushUndo();
-                      _rotate(3);
-                    },
-                  ),
-                ),
-                Expanded(
-                  child: _barAction('rotate',
-                    t('rotateRight'),
-                    () {
-                      _pushUndo();
-                      _rotate();
-                    },
-                  ),
-                ),
-                Expanded(
-                  child: _barAction('filter',
-                    t('filters'),
-                    () => setState(() => _showAdjust = !_showAdjust),
-                    active: true,
-                  ),
-                ),
-                Expanded(
-                  child: _barAction('sign',
-                    t('markUp'),
-                    _openMarkupSheet,
-                  ),
-                ),
-              ],
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final it in [
+                    ('crop', t('crop'), _cropPage, false),
+                    ('rotate', t('rotateLeft'), () { _pushUndo(); _rotate(3); }, false),
+                    ('rotate', t('rotateRight'), () { _pushUndo(); _rotate(); }, false),
+                    ('filter', t('filters'), () => setState(() => _showAdjust = !_showAdjust), true),
+                    ('filter', t('refine'), _openRefineSheet, false),
+                    ('crop', t('pageSize'), _openSizeSheet, false),
+                    ('sign', t('markUp'), _openMarkupSheet, false),
+                    ('scan', t('smart'), _openSmartSheet, false),
+                    ('delete', t('delete'), _deleteCurrentPage, false),
+                  ])
+                    SizedBox(width: 74, child: _barAction(it.$1, it.$2, it.$3, active: it.$4)),
+                ],
+              ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// The full size picture with the pending turns and crop applied, ready to be cleaned.
+  Future<Uint8List> _fullBase(_Page p) async {
+    var src = p.base;
+    if (src.isEmpty && p.sourcePath != null) src = await File(p.sourcePath!).readAsBytes();
+    if (src.isEmpty) src = p.prev;
+    src = await normalizeImage(src);
+    if (p.turns % 4 != 0) src = await rotateTurns(src, p.turns % 4);
+    if (p.cropQuad != null && !p.cropQuad!.isFull) src = await cropToQuad(src, p.cropQuad!);
+    return src;
+  }
+
+  Future<void> _rebuild(_Page p, Uint8List base) async {
+    p.base = base;
+    p.cropQuad = null;
+    p.turns = 0;
+    p.prev = await makeFastPreview(base);
+    p.shown = await applyFilterAndAdjust(p.prev, p.filter, brightness: p.brightness, contrast: p.contrast);
+    p.aspect = await _aspectOf(p.shown);
+    p.revision++;
+  }
+
+  /// One clean-up step on this page or on every page. Marks are cleared when the picture changes shape.
+  Future<void> _refineStep(RefineStep step, {required bool all, bool geometry = false}) => _guard(() async {
+    _pushUndo();
+    for (final p in all ? List.of(_pages) : [_cur]) {
+      if (geometry) p.overlays.clear();
+      final src = await _fullBase(p);
+      p.origin ??= src;
+      await _rebuild(p, await refine(src, step));
+    }
+    _selOverlay = null;
+    if (_filterMode) _warmFilterThumbs(_cur);
+    setState(() {});
+  });
+
+  Future<void> _sizeStep(double? heightOverWidth, {required bool all}) => _guard(() async {
+    _pushUndo();
+    for (final p in all ? List.of(_pages) : [_cur]) {
+      if (heightOverWidth == null) {
+        final o = p.origin;
+        if (o == null) continue;
+        p.overlays.clear();
+        p.origin = null;
+        await _rebuild(p, o);
+      } else {
+        p.overlays.clear();
+        final src = await _fullBase(p);
+        p.origin ??= src;
+        await _rebuild(p, await fitToPage(src, heightOverWidth));
+      }
+    }
+    _selOverlay = null;
+    setState(() {});
+  });
+
+  Future<void> _revertRefine({required bool all}) => _sizeStep(null, all: all);
+
+  void _openRefineSheet() {
+    var all = false;
+    showGlassSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+            children: [
+              if (_pages.length > 1)
+                SwitchListTile(
+                  key: const Key('refine_all'),
+                  dense: true,
+                  title: Text(t('applyAllPages')),
+                  value: all,
+                  onChanged: (v) => setSheet(() => all = v),
+                ),
+              for (final r in [
+                (RefineStep.straighten, 'rotate', NHue.blue, 'refStraighten', true),
+                (RefineStep.edges, 'crop', NHue.green, 'refEdges', true),
+                (RefineStep.background, 'filter', NHue.yellow, 'refBackground', false),
+                (RefineStep.noFingers, 'mask', NHue.pink, 'refNoFingers', false),
+                (RefineStep.sharpen, 'filter', NHue.violet, 'refSharpen', false),
+                (RefineStep.polish, 'filter', NHue.orange, 'refPolish', false),
+              ])
+                _EditRow(
+                  sf: r.$2,
+                  hue: r.$3,
+                  title: t(r.$4),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _refineStep(r.$1, all: all, geometry: r.$5);
+                  },
+                ),
+              _EditRow(
+                sf: 'rotate',
+                hue: NHue.blue,
+                title: t('refRevert'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _revertRefine(all: all);
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openSizeSheet() {
+    var all = false;
+    showGlassSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+            children: [
+              if (_pages.length > 1)
+                SwitchListTile(
+                  key: const Key('size_all'),
+                  dense: true,
+                  title: Text(t('applyAllPages')),
+                  value: all,
+                  onChanged: (v) => setSheet(() => all = v),
+                ),
+              for (final z in [
+                ('sizeOriginal', null),
+                ('sizeA4', 1.4142),
+                ('sizeLetter', 1.2941),
+                ('sizeCard', 0.6306),
+                ('sizeSquare', 1.0),
+              ])
+                _EditRow(
+                  sf: 'crop',
+                  hue: NHue.blue,
+                  title: t(z.$1),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _sizeStep(z.$2, all: all);
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<String> _pageText() async {
+    final src = await _fullBase(_cur);
+    final r = await recognizePages([src], _script);
+    return r.map((e) => e.text).join('\n').trim();
+  }
+
+  void _showTextSheet(String title, String text) {
+    showGlassSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 10),
+              Flexible(child: SingleChildScrollView(child: SelectableText(text, key: const Key('text_sheet_body')))),
+              const SizedBox(height: 12),
+              NGradientButton(
+                label: t('copy'),
+                onTap: () async {
+                  await Clipboard.setData(ClipboardData(text: text));
+                  if (ctx.mounted) Navigator.pop(ctx);
+                  if (mounted) _msg(t('copied'));
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _smart(String what) => _guard(() async {
+    final text = await _pageText();
+    if (!mounted) return;
+    if (text.isEmpty) {
+      _msg(t('noTextOnPage'));
+      return;
+    }
+    switch (what) {
+      case 'read':
+        _showTextSheet(t('smartRead'), text);
+      case 'summary':
+        final sum = summarize(text);
+        if (sum.isEmpty) {
+          _msg(t('noTextOnPage'));
+        } else {
+          _showTextSheet(t('smartSummary'), sum);
+        }
+      case 'translate':
+        await Navigator.push(context, MaterialPageRoute(builder: (_) => TranslatePage(text: text)));
+      case 'name':
+        final line = text.split('\n').map((l) => l.trim()).firstWhere((l) => l.length >= 3, orElse: () => '');
+        if (line.isEmpty) {
+          _msg(t('noTextOnPage'));
+        } else {
+          final clean = line.replaceAll(RegExp(r'[\\/:*?"<>|]'), ' ').trim();
+          setState(() => _name.text = clean.length > 40 ? clean.substring(0, 40).trim() : clean);
+          _msg('${t('smartNamed')}: ${_name.text}');
+        }
+    }
+  });
+
+  void _openSmartSheet() {
+    showGlassSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+          children: [
+            for (final r in [
+              ('translate', 'etext', NHue.violet, 'smartTranslate'),
+              ('summary', 'atext', NHue.blue, 'smartSummary'),
+              ('read', 'scan', NHue.green, 'smartRead'),
+              ('name', 'edit', NHue.orange, 'smartName'),
+            ])
+              _EditRow(
+                sf: r.$2,
+                hue: r.$3,
+                title: t(r.$4),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _smart(r.$1);
+                },
+              ),
           ],
         ),
       ),
