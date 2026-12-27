@@ -33,6 +33,7 @@ import 'screens/ocr_screen.dart';
 import 'screens/pdf_success_screen.dart';
 import 'screens/reorder_pdf_screen.dart';
 import 'screens/search_screen.dart';
+import 'screens/select_pages_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/split_pdf_screen.dart';
 import 'screens/tools_screen.dart';
@@ -608,6 +609,9 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
         } else {
           await Navigator.push(context, MaterialPageRoute(builder: (_) => TranslatePage(text: d.text)));
         }
+      case 'pickpages':
+        await Navigator.push(context, MaterialPageRoute(builder: (_) => SelectPagesScreen(doc: d)));
+        if (mounted) _refresh();
       case 'split':
         final src = await _pickPdfSource(initialDoc: d);
         if (src == null || !mounted) return;
@@ -784,6 +788,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       ('convert', Icons.swap_horiz_rounded, t('convertToTitle'), false),
       ('smaller', Icons.compress_rounded, t('docSmaller'), false),
       ('edit', Icons.edit_note_rounded, t('docPages'), false),
+      ('pickpages', Icons.checklist_rounded, t('pgMenu'), false),
       ('word', Icons.description_outlined, t('wordEditor'), false),
       ('translate', Icons.translate_rounded, t('smartTranslate'), false),
       ('rename', Icons.drive_file_rename_outline_rounded, t('rename'), false),
