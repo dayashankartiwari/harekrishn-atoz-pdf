@@ -69,7 +69,7 @@ Filters: Original, Magic, Grayscale, Black and white, Clean and Auto. Auto stret
 | Markup | Add text, Doodle, Highlight |
 | Protect | Mask, Unmask, Lock, Unlock |
 | Scan | Smart Scan, ID Card (both sides on one page), QR and barcode |
-| Other | Print PDF (opens the phone's share sheet with the PDF, it does not print directly), Handwriting to text, Math solver |
+| Other | Print PDF (opens the phone's share sheet with the PDF, it does not print directly), Handwriting to text |
 
 Every tool that works on a document asks whether to use a file from My Files or one from the device.
 
@@ -77,7 +77,7 @@ Every tool that works on a document asks whether to use a file from My Files or 
 
 - OCR screen: read text from a scan, copy it, save it as text, pick the script.
 - Translate the recognised text (on-device ML Kit).
-- Handwriting recognition and a math solver for expressions and equations in x.
+- Handwriting recognition.
 - QR and barcode reader with share.
 
 ### Organising and finding files

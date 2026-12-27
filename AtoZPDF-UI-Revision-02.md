@@ -72,7 +72,7 @@ Place Recent immediately below. Show real, uncropped portrait previews, a readab
 | Create | Scan document, Take photo, Photos to PDF, ID card, Open file, QR scanner |
 | Organise | Merge PDFs, Extract pages, Reorder, Compress |
 | Edit | Crop, Rotate, Enhance, Add text, Edit text, Highlight, Sign, Watermark |
-| Read and convert | Extract text, Translate, Rebuild layout, Export JPG, Export PNG, Save text, Write by hand, Solve maths |
+| Read and convert | Extract text, Translate, Rebuild layout, Export JPG, Export PNG, Save text, Write by hand |
 | Protect | Add password, Mask details, Find sensitive text, Safe, App lock |
 
 Reconcile this inventory with the actual registry before coding. Consolidate synonyms only when the underlying operations are identical. Keep existing features absent from this table. No fake premium symbols. Place a one-line section heading above a quiet open grid. Three columns on standard phones, two for narrow or large-text layouts, four or more on tablets when labels fit. Minimum cell width about 98dp, section gap 24dp, row gap 16dp, consistent 48dp icon area and aligned two-line label region. Grow rows for long translations. Avoid enclosing each cell in a card. Tools open with one tap, long press or an accessible menu allows Pin to Home and How to use. Descriptions belong in first-use guidance, not under every icon.

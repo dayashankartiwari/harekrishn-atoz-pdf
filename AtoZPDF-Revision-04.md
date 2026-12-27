@@ -54,7 +54,7 @@ Keep stable IDs, existing permissions, translations, stored references and worki
 | extract_text, translate, rebuild_doc | One Text flow. Recognize on explicit request, then offer Copy, Translate and existing editable-document actions. Do not imply full PDF text editing where unsupported. |
 | mask_details, find_sensitive | One document privacy flow with review before applying changes. Do not call a visual overlay secure redaction. Verify exported pixels, selectable text and metadata before making privacy claims. |
 | open_safe, app_lock | Files → Safe and Settings → Privacy. Never ordinary tool cards. |
-| scan_qr, solve_math | QR in camera modes or More actions. Keep math in a secondary utilities section of More actions, out of core PDF screens. |
+| scan_qr | QR in camera modes or More actions. |
 
 ## 4. Make the page review experience the centre of the app
 

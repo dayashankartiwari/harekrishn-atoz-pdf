@@ -12,7 +12,6 @@ import 'package:pdf_maker/edit_page.dart';
 import 'package:pdf_maker/l10n.dart';
 import 'package:pdf_maker/library_page.dart';
 import 'package:pdf_maker/main.dart' show buildAppTheme;
-import 'package:pdf_maker/math_page.dart';
 import 'package:pdf_maker/onboarding.dart' show welcomedKey;
 import 'package:pdf_maker/screens/import_session.dart';
 import 'package:pdf_maker/store.dart';
@@ -277,21 +276,10 @@ void main() {
     expect(await _scrollTo(tester, find.textContaining('v1.2.')), isTrue);
   });
 
-  testWidgets('Math solver gives the right answers', (tester) async {
-    final cases = {'12 x 4 + 3': '51', '2x + 3 = 11': '4', '(2+3)*4': '20'};
-    for (final c in cases.entries) {
-      await tester.pumpWidget(MaterialApp(theme: buildAppTheme(Brightness.light), home: const MathPage()));
-      await tester.enterText(find.byType(TextField), c.key);
-      await tester.tap(find.text(t('solve')));
-      await tester.pumpAndSettle();
-      expect(find.textContaining(c.value), findsWidgets, reason: c.key);
-    }
-  });
-
   testWidgets('every language has a translation for the main labels', (tester) async {
     for (final code in langs.keys) {
       appLang.value = code;
-      for (final key in ['tools', 'settings', 'myFiles', 'camera', 'solve', 'fromText']) {
+      for (final key in ['tools', 'settings', 'myFiles', 'camera', 'fromText']) {
         expect(t(key), isNotEmpty, reason: '$code $key');
         expect(t(key), isNot(key), reason: 'missing key $key in $code');
       }

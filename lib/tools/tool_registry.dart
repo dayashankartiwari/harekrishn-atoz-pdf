@@ -547,17 +547,6 @@ const List<ToolSpec> utilityTools = [
     inToolsGrid: false,
     aliases: ['handwriting', 'stylus'],
   ),
-  ToolSpec(
-    id: 'solve_math',
-    titleKey: 'solveMath',
-    subtitleKey: 'solveMathSub',
-    category: ToolCategory.scanAndRead,
-    icon: Icons.calculate_outlined,
-    iconName: 'math',
-    roleColor: ToolRoleColor.ocr,
-    inToolsGrid: false,
-    aliases: ['math', 'equation'],
-  ),
 ];
 
 List<ToolSpec> searchTools(String query) {

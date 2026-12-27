@@ -22,7 +22,6 @@ import 'count_objects.dart';
 import 'count_page.dart';
 import 'doc_detect.dart';
 import 'how_it_works.dart';
-import 'math_page.dart';
 import 'qr_result.dart';
 import 'signature_result.dart';
 import 'signatures.dart';
@@ -33,8 +32,8 @@ import 'l10n.dart';
 /// Camera that keeps taking photos until Done (or [maxShots] reached).
 /// Full quality, nothing is resized. Returns the file paths of the photos taken.
 /// What the camera is taking a picture of. Document and receipt make pages, ID card and passport
-/// make one card page, signature saves the ink, math solves the sum, QR opens the code reader.
-enum CameraMode { qr, document, idCard, passport, signature, receipt, area, count, math }
+/// make one card page, signature saves the ink, QR opens the code reader.
+enum CameraMode { qr, document, idCard, passport, signature, receipt, area, count }
 
 /// "Scan the back too?" for an ID card. True scans the back, false keeps the front only.
 Future<bool?> askCardBackSide(BuildContext context) => showDialog<bool>(
@@ -79,13 +78,13 @@ class CameraPage extends StatefulWidget {
 
   final int? maxShots;
 
-  /// Shows the mode row (QR code, Document, ID card, Passport, Signature, Receipt, Math).
+  /// Shows the mode row (QR code, Document, ID card, Passport, Signature, Receipt).
   final bool showModes;
 
   /// Called with the chosen mode just before the photos are returned.
   final ValueChanged<CameraMode>? onMode;
 
-  /// Opens the camera already in one mode (QR code or Math) and shows no mode row.
+  /// Opens the camera already in one mode (QR code) and shows no mode row.
   final CameraMode? lockedMode;
 
   /// The mode that is selected when the camera opens. The mode row still shows, so it can be changed.
@@ -347,9 +346,6 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       if (mounted) setState(() {});
       return;
     }
-    final text = await readMathFromBytes(bytes);
-    if (!mounted) return;
-    await Navigator.push(context, MaterialPageRoute(builder: (_) => MathPage(initialText: text)));
   }
 
   Future<void> _setMode(CameraMode m) async {
@@ -397,7 +393,6 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
         CameraMode.receipt => t('modeReceipt'),
         CameraMode.area => t('modeArea'),
         CameraMode.count => t('modeCount'),
-        CameraMode.math => t('modeMath'),
       };
 
   /// Area on phones with Apple AR or Google AR: the AR screen takes over the camera, then the camera comes back.
@@ -443,13 +438,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
         if (_autoCapture && mounted) _startStreamIfSupported(c);
         return;
       }
-      if (widget.lockedMode == CameraMode.math) {
-        // The Math solver reads the picture itself.
-        _shots.add(f.path);
-        if (mounted) Navigator.pop(context, _shots);
-        return;
-      }
-      if (widget.showModes && (_mode == CameraMode.signature || _mode == CameraMode.math || _mode == CameraMode.count || _mode == CameraMode.area)) {
+      if (widget.showModes && (_mode == CameraMode.signature || _mode == CameraMode.count || _mode == CameraMode.area)) {
         await _useSpecial(f.path);
         if (mounted && _mode == CameraMode.count) _startStreamIfSupported(c);
         if (mounted) setState(() => _busy = false);
@@ -1278,7 +1267,6 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
         CameraMode.passport => 0.704,
         CameraMode.receipt => 0.42,
         CameraMode.signature => 2.6,
-        CameraMode.math => 1.5,
         CameraMode.count => null,
         CameraMode.area => null,
         CameraMode.qr => 1.0,
@@ -1338,7 +1326,6 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       CameraMode.passport => t('camHintPassport'),
       CameraMode.receipt => t('camHintReceipt'),
       CameraMode.signature => t('camHintSignature'),
-      CameraMode.math => t('camHintMath'),
       CameraMode.count => t('camHintCount'),
       CameraMode.area => t('camHintArea'),
       CameraMode.qr => t('camHintQr'),

@@ -828,14 +828,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.14.0"
-  math_expressions:
-    dependency: "direct main"
-    description:
-      name: math_expressions
-      sha256: "4e9e6f53b2290b043db8bf50a07e73162ead605e976781fe9d93fc4d4c0999f8"
-      url: "https://pub.dev"
-    source: hosted
-    version: "3.2.1"
   meta:
     dependency: transitive
     description:

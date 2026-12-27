@@ -46,7 +46,7 @@ How to use: do every row on one Android phone and one iPhone. Write ✓ or ✗ i
 | 3.19 | Take a photo, watch the time (Android and iPhone) | Shutter reacts at once. Note how many seconds until the photo is kept | | | |
 | 3.20 | Gallery (Photos on iPhone): pick photos, tick, then Back from the edit screen | The photo picker opens again. Closing the picker without a choice returns to the page you started from | | | |
 
-## 4 QR code and Math (same camera screen, no mode row)
+## 4 QR code (same camera screen, no mode row)
 | ID | Do | Expected | Auto | Android | iPhone |
 |---|---|---|---|---|---|
 | 4.1 | Tools, QR scan, Camera | Same camera screen, no mode row, starts in Auto | | | |
@@ -55,9 +55,6 @@ How to use: do every row on one Android phone and one iPhone. Write ✓ or ✗ i
 | 4.4 | Press shutter with no code in view | Message: no code in view | | | |
 | 4.5 | QR from Gallery/Photos and from Files | Code in the picture is read | | | |
 | 4.6 | Main scanner: tap the QR code chip | Same screen switches mode, no new screen | | | |
-| 4.7 | Tools, Solve math, Camera | Same camera screen, no mode row; photo of a sum gives the answer | | | |
-| 4.8 | Math: type 12 x 4 + 3, 2x + 3 = 11, (2+3)*4 | 51, x = 4, 20 | Auto | | |
-| 4.9 | Math: Write, Gallery/Photos, Files | Each fills the box | | | |
 
 ## 5 Tools (open each from Tools, run on a sample file)
 | ID | Tool | Expected | Android | iPhone |

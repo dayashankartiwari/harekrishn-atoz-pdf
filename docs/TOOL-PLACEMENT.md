@@ -65,7 +65,7 @@ A change that adds or moves a tool without this row is not ready for review.
 
 ## Code
 
-The registry in `lib/tools/tool_registry.dart` follows these groups: `scanAndRead`, `convert`, `pdfTools`, `markup`, `protect`, `output`. The Tools screen shows them in that order. A tool with `inToolsGrid: false` (Import file, Write by hand, Solve math) is not shown on the Tools screen.
+The registry in `lib/tools/tool_registry.dart` follows these groups: `scanAndRead`, `convert`, `pdfTools`, `markup`, `protect`, `output`. The Tools screen shows them in that order. A tool with `inToolsGrid: false` (Import file, Write by hand) is not shown on the Tools screen.
 
 ## Current tools
 
@@ -76,7 +76,6 @@ The Screens column is the target placement under these rules. The app may differ
 | Scan | scan | Scan and read | Home, Tools, Search | Reads paper with the camera |
 | ID card | scan | Scan and read | Tools, Search | Reads a card with the camera |
 | QR scan | scan | Scan and read | Tools, Search | Reads a code with the camera |
-| Solve math | scan | Scan and read | Search | Reads a written problem with the camera. Not in the Tools grid today. |
 | Photos to PDF | convert | Convert | Tools, Search, Scan sheet (as Gallery or Photos) | Pictures in, PDF out |
 | PDF to images | convert | Convert | Tools, My Files menu, Search | PDF in, pictures out |
 | Extract text | convert | Convert | Tools, My Files menu, Search | Document in, text out |

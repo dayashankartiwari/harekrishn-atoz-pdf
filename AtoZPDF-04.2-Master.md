@@ -28,7 +28,7 @@ The reference is 1000072841.mp4. The current recording is 1000072848.mp4. Use th
 
 | Recording | Time | What matters |
 |---|---|---|
-| Current | 00:13–19 | Tools still includes App lock, Safe, Open a file, To TXT, Word-style editor, Write by hand, Smart mask and Math solver. Icons are small outlines on largely empty tiles. |
+| Current | 00:13–19 | Tools still includes App lock, Safe, Open a file, To TXT, Word-style editor, Write by hand, and Smart mask. Icons are small outlines on largely empty tiles. |
 | Current | 00:30–52 | After three photos are chosen through + → Photos to PDF, a spinner fills the screen for approximately 20 seconds. |
 | Current | 00:52–01:37 | Crop appears before its image, controls are dimmed for part of the time and the proposed crop sometimes cuts through the page. This interval includes user interaction. |
 | Current | 01:38–02:21 | Preparing page 1, 2 and 3 blocks review for roughly 43–45 seconds. |
@@ -82,7 +82,7 @@ Default Home to Scan / Photos to PDF / Merge / More. Preserve three valid custom
 
 Render each category as a heading with a row of three actions. Compress, Merge and Sign form the first row. Use the same icon asset for the same action on Home and Tools.
 
-- Move Safe to My Files and App lock to Settings → Privacy. Open file and ordinary camera scan already live in Create. Keep Translate, editable text and Save as TXT inside the extracted-text result. Combine Smart mask and manual masking under document privacy. Place handwriting and math, if retained, in Settings → Optional utilities. Keep data and older links functional.
+- Move Safe to My Files and App lock to Settings → Privacy. Open file and ordinary camera scan already live in Create. Keep Translate, editable text and Save as TXT inside the extracted-text result. Combine Smart mask and manual masking under document privacy. Place handwriting, if retained, in Settings → Optional utilities. Keep data and older links functional.
 - Never expose Crop, Rotate, Filters, Edit pages, Reorder, Mark up or similar controls as standalone cards, pins, global search suggestions or a fallback catalogue. Apply an explicit curated list across all surfaces instead of displaying all registry items by default.
 - Replace the tiny thin outline glyphs. Aim for compact, filled, two-tone illustrated objects with a common 48 × 48 SVG viewBox, consistent optical weight and minimal internal whitespace. Render a 36–40 dp visible object on Tools and 30–34 dp on Home. Soft neutral surfaces, 14–16 dp radius, little or no border. No outlines inside outlines, glowing icon boxes, emoji or tiny text strings.
 - Scan uses blue scanner corners and a sheet. Photos to PDF uses a coral folded page with photo inset. Merge uses overlapping amber sheets and a clear joining arrow. Compress uses a teal sheet and inward arrows. Sign uses a violet nib and ink stroke. PDF to images uses a photo emerging from a sheet. Extract text uses framed text lines. Scan ID uses a two-tone ID, Scan QR a legible locator pattern, Protect PDF a lock on a page. More uses four solid rounded squares.
