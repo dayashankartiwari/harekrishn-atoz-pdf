@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pdf_maker/math_steps.dart';
 
 void main() {
+  pickMathTests();
   test('brackets then times', () {
     final r = solveWithSteps('(25 + 15) × 2');
     expect(r.answer, '80');
@@ -28,5 +29,27 @@ void main() {
     expect(cleanMathText('5r+ 6z- 1-0.'), '5x+ 6x- 1= 0');
     expect(cleanMathText('5x2+6x-1=0'), '5x^2+6x-1=0');
     expect(cleanMathText('1O+5'), '10+5');
+  });
+}
+
+void pickMathTests() {
+  group('pickMathText', () {
+    test('takes the line that can be solved, not the page title', () {
+      final r = pickMathText([
+        ['Sum and Product of Roots - Examples', 'roots of 5r+ 6z- 1-0.'],
+      ]);
+      expect(solveWithSteps(r).answer, isNotEmpty);
+    });
+    test('prefers the reading that solves over one that does not', () {
+      final r = pickMathText([
+        ['E5a + 62 1=0'],
+        ['(25 + 15) × 2'],
+      ]);
+      expect(r, contains('25'));
+      expect(solveWithSteps(r).answer, contains('80'));
+    });
+    test('an unreadable picture still returns its best text to edit', () {
+      expect(pickMathText([['E5a + 62 1=0']]), isNotEmpty);
+    });
   });
 }

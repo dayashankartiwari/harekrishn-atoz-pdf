@@ -84,12 +84,9 @@ class _MathPageState extends State<MathPage> {
   Future<void> _readPath(String path) async {
     setState(() => _busy = true);
     try {
-      final raw = await File(path).readAsBytes();
-      final bytes = await compute(_prepare, raw);
-      final pages = await recognizePages([bytes], OcrScript.latin, caller: 'math_page');
-      final joined = pages.expand((p) => p.lines.map((l) => l.$1)).join(' ').replaceAll('\n', ' ').trim();
+      final text = await readMathFromBytes(await File(path).readAsBytes());
       if (!mounted) return;
-      _text.text = cleanMathText(joined);
+      _text.text = text;
       _solve();
     } catch (e) {
       if (mounted) {
@@ -256,6 +253,32 @@ class _MathPageState extends State<MathPage> {
 }
 
 /// Makes a photo easier to read: grey, stretched contrast, and big enough for the text reader.
+/// Reads the problem from a photo. The picture is read three ways (plain, sharpened, black and white) and
+/// the reading that can really be solved is used.
+Future<String> readMathFromBytes(Uint8List raw) async {
+  final variants = await compute(_variants, raw);
+  final pages = await recognizePages(variants, OcrScript.latin, caller: 'math_page');
+  return pickMathText([
+    for (final p in pages) [for (final l in p.lines) l.$1.replaceAll('\n', ' ').trim()],
+  ]);
+}
+
+List<Uint8List> _variants(Uint8List raw) {
+  final plain = _prepare(raw);
+  final im = img.decodeImage(plain);
+  if (im == null) return [plain];
+  final sharp = img.copyResize(img.convolution(img.Image.from(im), filter: [0, -1, 0, -1, 5, -1, 0, -1, 0], div: 1), width: (im.width * 1.5).round(), interpolation: img.Interpolation.cubic);
+  // Black and white: each pixel against the average of the area around it, so uneven light does not matter.
+  final blur = img.gaussianBlur(img.Image.from(im), radius: 18);
+  final bw = img.Image.from(im);
+  for (final px in bw) {
+    final b = blur.getPixel(px.x, px.y).r;
+    final v = px.r > b - 12 ? 255 : 0;
+    px.setRgb(v, v, v);
+  }
+  return [plain, Uint8List.fromList(img.encodeJpg(sharp, quality: 92)), Uint8List.fromList(img.encodeJpg(bw, quality: 92))];
+}
+
 Uint8List _prepare(Uint8List raw) {
   var im = img.decodeImage(raw);
   if (im == null) return raw;

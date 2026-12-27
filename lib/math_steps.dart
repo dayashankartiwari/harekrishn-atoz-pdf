@@ -333,3 +333,54 @@ _N _replace(_N tree, _N target, _N with_) {
   }
   return tree;
 }
+
+/// Other readings of the same text that fix the usual mistakes of reading a printed or photographed equation.
+List<String> mathRepairs(String cleaned) {
+  final out = <String>{cleaned};
+  // Stray marks in front of the first number or bracket (a bullet, an E, a bar).
+  final lead = cleaned.replaceFirst(RegExp(r'^[^0-9x(\-√]+'), '');
+  out.add(lead);
+  // x read as a, A, X or a cross.
+  for (final c in [cleaned, lead]) {
+    out.add(c.replaceAll(RegExp(r'[aAXχ]'), 'x'));
+  }
+  return [for (final c in out) if (c.trim().isNotEmpty) cleanMathText(c)];
+}
+
+/// Chooses the problem from several readings of one picture (each reading is a list of text lines).
+/// A candidate that can really be solved wins; otherwise the one that looks most like maths.
+String pickMathText(List<List<String>> readings) {
+  final candidates = <String>[];
+  for (final lines in readings) {
+    for (final l in [...lines, lines.join(' ')]) {
+      final c = cleanMathText(l);
+      if (c.isEmpty) continue;
+      candidates.addAll(mathRepairs(c));
+    }
+  }
+  var best = '';
+  var bestScore = -1.0;
+  for (final c in candidates) {
+    var score = 0.0;
+    var solved = false;
+    // Two numbers split by a space ("62 1") are a misread sign or letter. The solver would join them
+    // into one number and give a wrong answer, so such a reading is never counted as solved.
+    final split = RegExp(r'\d\s+\d').hasMatch(c);
+    try {
+      solveWithSteps(c);
+      solved = !split;
+    } catch (_) {}
+    if (solved) {
+      score = 100 + (c.contains('=') ? 5 : 0) + (c.contains('x') ? 3 : 0) + (c.length < 40 ? 2 : 0);
+    } else {
+      final mathy = RegExp(r'[0-9=+\-x^*/()√]').allMatches(c).length;
+      final words = RegExp(r'[A-Za-z]{3,}').allMatches(c).length;
+      score = mathy / (c.length + 1) * 10 - words * 3;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      best = c;
+    }
+  }
+  return best;
+}

@@ -23,7 +23,6 @@ import 'count_page.dart';
 import 'doc_detect.dart';
 import 'how_it_works.dart';
 import 'math_page.dart';
-import 'math_steps.dart' show cleanMathText;
 import 'qr_result.dart';
 import 'signature_result.dart';
 import 'signatures.dart';
@@ -348,17 +347,9 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       if (mounted) setState(() {});
       return;
     }
-    final r = TextRecognizer();
-    try {
-      final res = await r.processImage(InputImage.fromFilePath(path));
-      if (!mounted) return;
-      await Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => MathPage(initialText: cleanMathText(res.text))),
-      );
-    } finally {
-      await r.close();
-    }
+    final text = await readMathFromBytes(bytes);
+    if (!mounted) return;
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => MathPage(initialText: text)));
   }
 
   Future<void> _setMode(CameraMode m) async {
