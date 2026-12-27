@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart' hide Ink;
 import 'package:google_mlkit_digital_ink_recognition/google_mlkit_digital_ink_recognition.dart';
 import 'l10n.dart';
@@ -38,6 +40,21 @@ class _InkPageState extends State<InkPage> {
   String _status = '';
   bool _busy = false;
   Size _area = Size.zero;
+  Timer? _pause;
+
+  @override
+  void dispose() {
+    _pause?.cancel();
+    super.dispose();
+  }
+
+  /// Reads the writing by itself a moment after the finger is lifted, so the result shows while writing.
+  void _readSoon() {
+    _pause?.cancel();
+    _pause = Timer(const Duration(milliseconds: 700), () {
+      if (mounted && !_busy && _strokes.isNotEmpty) _recognize();
+    });
+  }
 
   Future<void> _recognize() async {
     if (_strokes.isEmpty) return;
@@ -100,15 +117,24 @@ class _InkPageState extends State<InkPage> {
                   borderRadius: BorderRadius.circular(22),
                   child: LayoutBuilder(builder: (_, box) {
               _area = box.biggest;
-              return GestureDetector(
-                onPanStart: (d) => setState(() {
-                  _strokes.add([d.localPosition]);
-                  _times.add([_clock.elapsedMilliseconds]);
-                }),
-                onPanUpdate: (d) => setState(() {
-                  _strokes.last.add(d.localPosition);
+              // Raw touch events, not a drag gesture: a drag gesture only starts after the finger has moved about
+              // 18 pixels and loses that first part of every stroke (and every dot), which the reader needs.
+              return Listener(
+                behavior: HitTestBehavior.opaque,
+                onPointerDown: (e) {
+                  _pause?.cancel();
+                  setState(() {
+                    _strokes.add([e.localPosition]);
+                    _times.add([_clock.elapsedMilliseconds]);
+                  });
+                },
+                onPointerMove: (e) => setState(() {
+                  if (_strokes.isEmpty) return;
+                  _strokes.last.add(e.localPosition);
                   _times.last.add(_clock.elapsedMilliseconds);
                 }),
+                onPointerUp: (_) => _readSoon(),
+                onPointerCancel: (_) => _readSoon(),
                 child: Container(
                   color: Colors.transparent,
                   width: double.infinity,
