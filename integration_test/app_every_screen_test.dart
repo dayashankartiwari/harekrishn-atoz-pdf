@@ -279,7 +279,7 @@ void main() {
   testWidgets('every language has a translation for the main labels', (tester) async {
     for (final code in langs.keys) {
       appLang.value = code;
-      for (final key in ['tools', 'settings', 'myFiles', 'camera', 'solve', 'fromText']) {
+      for (final key in ['tools', 'settings', 'myFiles', 'camera', 'fromText']) {
         expect(t(key), isNotEmpty, reason: '$code $key');
         expect(t(key), isNot(key), reason: 'missing key $key in $code');
       }

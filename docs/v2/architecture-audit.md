@@ -29,7 +29,7 @@ lib/
 ├── export_dialog.dart (639 LOC)  # Legacy export dialog & copy/password/compress flows
 ├── onboarding.dart (161 LOC)     # Obsolete onboarding + active theme/prefs keys
 ├── rebuild_core.dart / rebuild_page.dart # PDF-to-images & rebuild utilities
-├── camera_page.dart / qr_page.dart / ink_page.dart / math_page.dart / translate_page.dart / pick_words_page.dart / pickers.dart / mask_match.dart / ui.dart
+├── camera_page.dart / qr_page.dart / ink_page.dart / translate_page.dart / pick_words_page.dart / pickers.dart / mask_match.dart / ui.dart
 ├── design/                       # Design tokens, BrandMark, GlassSurface, FloatingDock, DocumentRow, StartupSplash, ProgressSheet, EmptyState
 ├── screens/                      # HomeScreen, FilesScreen, ToolsScreen, SearchScreen, SettingsScreen, ImportSessionPage, MultiPageReviewScreen, SavePdfSheet, CreateSheet, OcrScreen, PdfSuccessScreen
 └── tools/                        # ToolRegistry (15 tools), ToolIcon (SVG), ToolGuide
@@ -67,7 +67,7 @@ All runtime packages in `pubspec.yaml` use permissive open-source licenses (BSD-
 - **Capture & Pickers**: `camera: ^0.12.2`, `image_picker: ^1.2.4`, `file_picker: ^13.6.3`, `cunning_document_scanner: ^3.1.0`, `mobile_scanner: ^7.5.1`
 - **PDF & Imaging**: `pdf: ^3.13.1`, `pdfrx: ^3.7.0`, `image: ^4.13.1`, `signature: ^6.4.0`, `archive: ^4.7.1`, `crypto: ^3.0.8`
 - **ML Kit (4 heavy native SDKs)**: `google_mlkit_text_recognition: ^1.0.3`, `google_mlkit_translation: ^1.0.3`, `google_mlkit_language_id: ^1.0.3`, `google_mlkit_digital_ink_recognition: ^1.0.3`
-- **Platform / Misc**: `local_auth: ^3.0.3`, `path_provider: ^2.1.6`, `shared_preferences: ^2.5.6`, `share_plus: ^13.3.1`, `url_launcher: ^6.3.3`, `math_expressions: ^3.2.1`
+- **Platform / Misc**: `local_auth: ^3.0.3`, `path_provider: ^2.1.6`, `shared_preferences: ^2.5.6`, `share_plus: ^13.3.1`, `url_launcher: ^6.3.3`, 
 - **Note on `material_ui` & `pdf` internal imports**: `lib/pdf_crypto.dart` suppresses `implementation_imports` (`package:pdf/src/pdf/...`), creating tight coupling to internal `pdf` package classes.
 
 ---

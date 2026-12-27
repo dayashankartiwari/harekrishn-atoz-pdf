@@ -56,4 +56,4 @@ To Image starts from a document, so its sheet shows Files, My Files and Type tex
 - New labels exist in 16 languages. They are not checked by native speakers.
 
 ## Not tested on a phone
-- All screens, the camera and QR layout, Word conversion, Text to Image and the bundled fonts on real phones. Checked on the laptop: the solver, text to PDF, Word to text, and the shaping of each script.
+- All screens, the camera and QR layout, Word conversion, Text to Image and the bundled fonts on real phones. Checked on the laptop: text to PDF, Word to text, and the shaping of each script.
