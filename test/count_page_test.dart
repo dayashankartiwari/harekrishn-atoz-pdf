@@ -22,7 +22,9 @@ void main() {
     String total() => (tester.widget<Text>(find.byKey(const Key('count_total')))).data!;
     expect(int.parse(total()), inInclusiveRange(11, 13), reason: 'drew 12');
     final before = int.parse(total());
-    // A tap on an empty corner adds a mark.
+    // Add or remove mode: a tap on an empty corner adds a mark.
+    await tester.tap(find.byKey(const Key('count_tool_edit')));
+    await tester.pump();
     final box = tester.getRect(find.byKey(const Key('count_canvas')));
     await tester.tapAt(box.topLeft + const Offset(6, 6));
     await tester.pump();
