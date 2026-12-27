@@ -132,10 +132,23 @@ class Store {
     _cleanupStaleStaging();
   }
 
+  /// Staging folders and batch records are only ever created directly in the
+  /// library root or in one of its folders, so only those two levels are listed.
+  /// Walking every page file of every document made each start slower as the
+  /// library grew.
+  static List<FileSystemEntity> _publishEntries() {
+    final top = root.listSync();
+    return [
+      ...top,
+      for (final d in top.whereType<Directory>())
+        if (!_isInternalDir(d) && !File('${d.path}/meta.json').existsSync()) ...d.listSync(),
+    ];
+  }
+
   static void _cleanupStaleStaging() {
     if (!root.existsSync()) return;
     _recoverBatchManifests();
-    for (final entry in root.listSync(recursive: true).whereType<Directory>()) {
+    for (final entry in _publishEntries().whereType<Directory>()) {
       final name = entry.path.split('/').last;
       if (name.startsWith(_stagingPrefix)) {
         try {
@@ -152,7 +165,7 @@ class Store {
 
   static void _recoverBatchManifests() {
     if (!root.existsSync()) return;
-    for (final f in root.listSync(recursive: true).whereType<File>()) {
+    for (final f in _publishEntries().whereType<File>()) {
       final fname = f.path.split('/').last;
       if (!fname.startsWith(_batchManifestPrefix) || !fname.endsWith('.json')) {
         continue;
