@@ -5,6 +5,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'design/document_row.dart';
@@ -34,7 +35,7 @@ enum ExportFormat {
   bool get isPdf => this == pdf || this == pdfSmall;
 }
 
-enum _Action { share, save }
+enum _Action { share, save, print }
 
 // Keeps the full pixel size as long as possible: lower JPEG quality first, then shrink.
 const _attempts = [
@@ -65,6 +66,7 @@ Future<void> exportDialog(
   var pageSize = defaultPageSize.value;
   var marginMode = defaultMargin.value;
   var unit = _SizeUnit.kb;
+  var zipIt = false;
   var compressPreset = 'recommended'; // recommended | high | small | custom
   final origBytes = d.pdfSizeBytes ?? 0;
   final defaultKb = origBytes > 0
@@ -75,6 +77,9 @@ Future<void> exportDialog(
   final size = TextEditingController(text: '$defaultKb');
   final origSize = formatBytes(d.pdfSizeBytes);
   final isTablet = MediaQuery.sizeOf(context).width >= 760;
+  final pictureBytes = d.isFile
+      ? 0
+      : [for (var i = 0; i < d.pages; i++) if (d.page(i).existsSync()) d.page(i).lengthSync()].fold<int>(0, (a, b) => a + b);
 
   Widget buildSheetBody(BuildContext ctx, void Function(void Function()) set) {
     final tk = AppTokens.of(ctx);
@@ -154,6 +159,21 @@ Future<void> exportDialog(
                           formatPagesCount(d.pages),
                           if (origSize.isNotEmpty) origSize,
                         ].join(' · '),
+                        style: AppType.metadata(ctx),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        t('sizeEst').replaceAll(
+                          '{size}',
+                          formatBytes(
+                            _estimateBytes(
+                              d,
+                              format,
+                              pictureBytes,
+                              (double.tryParse(size.text) ?? 0) * (unit == _SizeUnit.kb ? 1000 : 1000 * 1000),
+                            ),
+                          ),
+                        ),
                         style: AppType.metadata(ctx),
                       ),
                     ],
@@ -403,7 +423,14 @@ Future<void> exportDialog(
               ),
             ],
 
-            const SizedBox(height: AppSpace.s20),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              secondary: const Icon(Icons.folder_zip_outlined),
+              title: Text(t('zipPack')),
+              value: zipIt,
+              onChanged: (v) => set(() => zipIt = v),
+            ),
+            const SizedBox(height: AppSpace.s12),
             Row(
               children: [
                 Expanded(
@@ -438,6 +465,12 @@ Future<void> exportDialog(
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: AppSpace.s8),
+            TextButton.icon(
+              icon: const Icon(Icons.print_outlined, size: 18),
+              label: Text(t('printBtn')),
+              onPressed: () => Navigator.pop(ctx, _Action.print),
             ),
           ],
         ),
@@ -508,13 +541,14 @@ Future<void> exportDialog(
   }
 
   try {
-    final files = await _prepare(
+    final printing = action == _Action.print;
+    var files = await _prepare(
       d,
       exportName,
-      format,
+      printing ? ExportFormat.pdf : format,
       masked,
       watermark,
-      password,
+      printing ? '' : password,
       maxBytes,
       status,
       pageSize: pageSize,
@@ -524,7 +558,7 @@ Future<void> exportDialog(
     closeProgress();
     if (cancelled || !context.mounted) return;
 
-    if (format == ExportFormat.pdfSmall && files.isNotEmpty) {
+    if (!printing && format == ExportFormat.pdfSmall && files.isNotEmpty) {
       final actualBytes = files.first.lengthSync();
       if (actualBytes > maxBytes) {
         final keepSmallest = await showDialog<bool>(
@@ -550,6 +584,13 @@ Future<void> exportDialog(
       }
     }
 
+    if (printing) {
+      final bytes = await files.first.readAsBytes();
+      await Printing.layoutPdf(name: exportName, onLayout: (_) async => bytes);
+      return;
+    }
+    if (zipIt) files = [await _zipFiles(files, exportName)];
+
     if (action == _Action.share) {
       await SharePlus.instance.share(
         ShareParams(files: [for (final f in files) XFile(f.path)]),
@@ -573,7 +614,9 @@ Future<void> exportDialog(
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
-                '${t('pdfSaved')} (${formatBytes(files.first.lengthSync())})',
+                zipIt
+                    ? '${t('savedToPhone')} (${formatBytes(files.first.lengthSync())})'
+                    : '${t('pdfSaved')} (${formatBytes(files.first.lengthSync())})',
               ),
             ),
           );
@@ -628,6 +671,38 @@ void _checkThen(
     return;
   }
   Navigator.pop(ctx, action);
+}
+
+/// Rough size of what will be made, shown in the save sheet. Pictures that are already
+/// JPEG keep their size; PNG is bigger; a smaller PDF stops at the size the user chose.
+int _estimateBytes(ScanDoc d, ExportFormat f, int pictureBytes, double targetBytes) {
+  final pdf = d.pdfSizeBytes ?? pictureBytes;
+  switch (f) {
+    case ExportFormat.pdf:
+      return pdf;
+    case ExportFormat.pdfSmall:
+      return targetBytes > 0 && targetBytes < pdf ? targetBytes.round() : pdf;
+    case ExportFormat.jpg:
+      return pictureBytes;
+    case ExportFormat.png:
+      return pictureBytes * 3;
+    case ExportFormat.txt:
+      return d.text.length;
+  }
+}
+
+/// Puts the prepared files into one ZIP file in the temporary folder.
+Future<File> _zipFiles(List<File> files, String exportName) async {
+  final zip = Archive();
+  for (final f in files) {
+    final b = await f.readAsBytes();
+    zip.addFile(ArchiveFile(f.path.split('/').last, b.length, b));
+  }
+  final dir = await getTemporaryDirectory();
+  final safe = exportName.replaceAll(RegExp(r'[^A-Za-z0-9 _.-]'), '_');
+  final out = File('${dir.path}/$safe.zip');
+  await out.writeAsBytes(ZipEncoder().encode(zip), flush: true);
+  return out;
 }
 
 /// Builds the file(s) to share or save, in the temporary folder.
@@ -744,6 +819,28 @@ Future<List<File>> _prepare(
   return files;
 }
 
+/// Saves a copy of one document straight to a place the user picks on the phone (Documents, Downloads, Drive,
+/// or the Files app on iPhone). A scan becomes a PDF; a Word or text file is copied as it is.
+/// Returns true when it was saved.
+Future<bool> saveDocToPhone(BuildContext context, ScanDoc d) async {
+  try {
+    final List<File> files;
+    if (d.isFile) {
+      files = [d.file];
+    } else {
+      files = await _prepare(d, d.name, ExportFormat.pdf, true, true, '', 1 << 40, ValueNotifier<String>(''));
+    }
+    final ok = await _save(files);
+    if (ok && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('savedToPhone')), persist: false, duration: const Duration(seconds: 3)));
+    }
+    return ok;
+  } catch (e) {
+    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'), persist: false));
+    return false;
+  }
+}
+
 /// Lets the user choose where on the phone to save (Downloads, Documents, Drive...).
 /// Several pictures go into one ZIP file. Returns false when the user cancelled.
 Future<bool> _save(List<File> files) async {
@@ -755,6 +852,8 @@ Future<bool> _save(List<File> files) async {
     bytes = await files.first.readAsBytes();
     mime = name.endsWith('.pdf')
         ? 'application/pdf'
+        : name.endsWith('.zip')
+        ? 'application/zip'
         : name.endsWith('.docx')
             ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
             : (name.endsWith('.txt') ? 'text/plain' : 'image/*');
@@ -779,38 +878,34 @@ Future<bool> _save(List<File> files) async {
   return saved != null;
 }
 
-/// Asks whether to save a ready file on the phone or share it, then does it.
+/// Saves a ready file in My Files and offers Share. Several files go in one ZIP.
 Future<void> deliverFile(BuildContext context, File f) => deliverFiles(context, [f]);
 
 /// Same as [deliverFile] for several files. Several files are saved together in one ZIP.
 Future<void> deliverFiles(BuildContext context, List<File> files) async {
-  final action = await showDialog<_Action>(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      title: Text(t('shareTitle')),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(ctx),
-          child: Text(t('cancel')),
-        ),
-        OutlinedButton.icon(
-          icon: const Icon(Icons.download),
-          label: Text(t('saveToPhone')),
-          onPressed: () => Navigator.pop(ctx, _Action.save),
-        ),
-        FilledButton.icon(
-          icon: const Icon(Icons.share),
-          label: Text(t('shareBtn')),
-          onPressed: () => Navigator.pop(ctx, _Action.share),
-        ),
-      ],
+  File out = files.first;
+  if (files.length > 1) {
+    final zip = Archive();
+    for (final f in files) {
+      final b = await f.readAsBytes();
+      zip.addFile(ArchiveFile(f.path.split('/').last, b.length, b));
+    }
+    final dir = await getTemporaryDirectory();
+    final name = files.first.path.split('/').last.replaceAll(RegExp(r' page \d+\.\w+$'), '');
+    out = File('${dir.path}/${name.replaceAll(RegExp(r'\.\w+$'), '')}.zip');
+    await out.writeAsBytes(ZipEncoder().encode(zip), flush: true);
+  }
+  await Store.saveFile(out);
+  if (!context.mounted) return;
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      persist: false,
+      duration: const Duration(seconds: 3),
+      content: Text(t('savedInMyFiles')),
+      action: SnackBarAction(
+        label: t('shareBtn'),
+        onPressed: () => SharePlus.instance.share(ShareParams(files: [XFile(out.path)])),
+      ),
     ),
   );
-  if (action == null || !context.mounted) return;
-  if (action == _Action.share) {
-    await SharePlus.instance.share(ShareParams(files: [for (final f in files) XFile(f.path)]));
-  } else if (await _save(files) && context.mounted) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(t('savedMsg'))));
-  }
 }

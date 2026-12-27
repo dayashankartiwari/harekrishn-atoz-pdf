@@ -48,7 +48,7 @@ class SearchIndex {
     if (_running) return;
     _running = true;
     try {
-      final todo = Store.all().where(_needsIndex).toList();
+      final todo = Store.all().where((d) => !d.isFile).where(_needsIndex).toList();
       var done = 0;
       progress.value = (done: 0, total: todo.length);
       if (todo.isEmpty) return;

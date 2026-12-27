@@ -36,7 +36,7 @@ class ToolsScreen extends StatefulWidget {
   final List<String> quickToolIds;
   final double bottomClearance;
   final ValueChanged<ToolSpec> onRunTool;
-  /// A Convert tile was tapped: 'to_pdf', 'to_word', 'to_image' or 'to_text'.
+  /// A Convert tile was tapped: 'to_pdf', 'to_word', 'to_image', or 'to_text'.
   final ValueChanged<String> onConvert;
   final ValueChanged<ToolSpec> onTogglePin;
   final ValueChanged<ToolSpec>? onShowGuide;

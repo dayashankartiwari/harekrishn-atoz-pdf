@@ -105,7 +105,7 @@ class _SearchScreenState extends State<SearchScreen> {
     // Every word typed must be in the name or the text, in any order.
     final words = lower.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
     final docs = <({ScanDoc doc, String excerpt, int pageIndex})>[];
-    for (final d in Store.all()) {
+    for (final d in Store.all().where((d) => !d.isFile)) {
       if (d.locked) continue;
       final nameLower = d.name.toLowerCase();
       final textLower = d.text.toLowerCase();

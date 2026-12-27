@@ -478,6 +478,17 @@ img.Image removeFingers(img.Image im) {
   final sw = g.width, sh = g.height;
   final small = img.copyResize(im, width: sw, height: sh);
   final skin = Uint8List(sw * sh);
+  // A page is mostly pale paper. A street, a room or a face photo is not, and skin coloured walls or wood
+  // there must never be painted over. So fingers are only removed from pictures that are mostly paper.
+  var paperLike = 0;
+  for (var y = 0; y < sh; y++) {
+    for (var x = 0; x < sw; x++) {
+      final p = small.getPixel(x, y);
+      final hi = math.max(p.r, math.max(p.g, p.b)).toDouble(), lo = math.min(p.r, math.min(p.g, p.b)).toDouble();
+      if (hi > 150 && (hi - lo) / hi < 0.2) paperLike++;
+    }
+  }
+  if (paperLike < sw * sh * 0.4) return im;
   for (var y = 0; y < sh; y++) {
     for (var x = 0; x < sw; x++) {
       final p = small.getPixel(x, y);
@@ -522,7 +533,7 @@ img.Image removeFingers(img.Image im) {
       }
     }
     final share = comp.length / (sw * sh);
-    if (touches && share >= 0.004 && share <= 0.25) {
+    if (touches && share >= 0.004 && share <= 0.15) {
       for (final i in comp) {
         mask[i] = 1;
       }

@@ -67,7 +67,7 @@ Future<SmartPage> smartPage(
   Quad? quad,
   bool fingers = true,
 }) async {
-  final (rgba, w, h) = await decodeNativeRgba(photo, smartWorkSide);
+  final (rgba, w, h) = await decodeNativeRgba(photo, quad == null || quad.isFull ? smartMaxSide : smartWorkSide);
   final r = await compute(_chain, (rgba, w, h, turns % 4, quad, fingers));
   return SmartPage(
     base: r.$1,

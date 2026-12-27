@@ -94,6 +94,7 @@ The Screens column is the target placement under these rules. The app may differ
 | Remove watermark | change | PDF tools | Tools, My Files menu, Search | Takes that mark off |
 | Sign | mark | Markup | Tools, My Files menu, Editor, Search | The person adds their signature |
 | Add text | mark | Markup | Tools, My Files menu, Editor, Search | The person types on the page |
+| Stamp | mark | Markup | Tools, My Files menu, Editor, Search | The person adds a ready-made mark (Paid, Approved, Draft) |
 | Doodle | mark | Markup | Tools, My Files menu, Editor, Search | The person draws on the page |
 | Highlight | mark | Markup | Tools, My Files menu, Editor, Search | The person marks text |
 | Write by hand | mark | Markup | Search | The person writes with a finger. Not in the Tools grid today. |

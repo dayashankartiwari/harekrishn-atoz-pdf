@@ -22,6 +22,7 @@ class ScanDoc {
     this.favourite = false,
     this.tags = const [],
     this.sourceKind = 'scan',
+    this.ext,
   });
 
   final Directory dir;
@@ -33,9 +34,12 @@ class ScanDoc {
   final bool favourite;
   final List<String> tags;
   final List<dynamic> pageMeta; // per page: filter and overlays
-  final String sourceKind; // 'scan' | 'pdf'
+  final String sourceKind; // 'scan' | 'pdf' | 'file'
+  final String? ext; // file kind only: docx, txt, jpg, zip
 
   bool get isPdfBacked => sourceKind == 'pdf';
+  bool get isFile => sourceKind == 'file';
+  File get file => File('${dir.path}/file.$ext');
 
   String get id => dir.path.split('/').last;
   String get folder {
@@ -128,10 +132,23 @@ class Store {
     _cleanupStaleStaging();
   }
 
+  /// Staging folders and batch records are only ever created directly in the
+  /// library root or in one of its folders, so only those two levels are listed.
+  /// Walking every page file of every document made each start slower as the
+  /// library grew.
+  static List<FileSystemEntity> _publishEntries() {
+    final top = root.listSync();
+    return [
+      ...top,
+      for (final d in top.whereType<Directory>())
+        if (!_isInternalDir(d) && !File('${d.path}/meta.json').existsSync()) ...d.listSync(),
+    ];
+  }
+
   static void _cleanupStaleStaging() {
     if (!root.existsSync()) return;
     _recoverBatchManifests();
-    for (final entry in root.listSync(recursive: true).whereType<Directory>()) {
+    for (final entry in _publishEntries().whereType<Directory>()) {
       final name = entry.path.split('/').last;
       if (name.startsWith(_stagingPrefix)) {
         try {
@@ -148,7 +165,7 @@ class Store {
 
   static void _recoverBatchManifests() {
     if (!root.existsSync()) return;
-    for (final f in root.listSync(recursive: true).whereType<File>()) {
+    for (final f in _publishEntries().whereType<File>()) {
       final fname = f.path.split('/').last;
       if (!fname.startsWith(_batchManifestPrefix) || !fname.endsWith('.json')) {
         continue;
@@ -233,6 +250,7 @@ class Store {
       favourite: m['favourite'] == true,
       tags: tags,
       sourceKind: (m['sourceKind'] as String?) ?? 'scan',
+      ext: m['ext'] as String?,
     );
   }
 
@@ -388,6 +406,7 @@ class Store {
       }
 
       final saved = _read(targetDir)!;
+      freshIds.add(id);
       try {
         PaintingBinding.instance.imageCache.evict(FileImage(saved.thumb));
       } catch (_) {}
@@ -712,6 +731,60 @@ class Store {
     m['tags'] = tags;
     await meta.writeAsString(jsonEncode(m));
     revision.value++;
+  }
+
+  /// Makes a copy of a document next to it, named with (copy) added.
+  static Future<ScanDoc> duplicate(ScanDoc d) async {
+    final id = DateTime.now().microsecondsSinceEpoch.toString();
+    final target = Directory('${d.dir.parent.path}/$id');
+    await target.create(recursive: true);
+    await for (final e in d.dir.list()) {
+      if (e is File) {
+        await e.copy('${target.path}/${e.uri.pathSegments.last}');
+      }
+    }
+    final meta = File('${target.path}/meta.json');
+    final m = jsonDecode(await meta.readAsString()) as Map<String, dynamic>;
+    m['name'] = '${d.name} (copy)';
+    await meta.writeAsString(jsonEncode(m));
+    revision.value++;
+    return all().firstWhere((x) => x.id == id);
+  }
+
+  /// The newest saved item. My Files shows it in green until something else is saved.
+  /// Bumped to ask the app shell to show My Files.
+  static final ValueNotifier<int> showMyFiles = ValueNotifier<int>(0);
+
+  static final Set<String> freshIds = <String>{};
+
+  /// Stores a ready file (Word, Text, picture, zip) as its own item in My Files.
+  static Future<ScanDoc> saveFile(File f, {String? name, String folder = ''}) async {
+    final base = f.path.split('/').last;
+    final dot = base.lastIndexOf('.');
+    final ext = dot < 0 ? 'bin' : base.substring(dot + 1).toLowerCase();
+    final id = DateTime.now().microsecondsSinceEpoch.toString();
+    final parent = _folderDir(folder);
+    final target = Directory('${parent.path}/$id');
+    await target.create(recursive: true);
+    await f.copy('${target.path}/file.$ext');
+    await File('${target.path}/meta.json').writeAsString(
+      jsonEncode({
+        'name': name ?? (dot < 0 ? base : base.substring(0, dot)),
+        'created': DateTime.now().toIso8601String(),
+        'pages': 0,
+        'text': '',
+        'pageMeta': const <dynamic>[],
+        'locked': false,
+        'favourite': false,
+        'tags': const <String>[],
+        'sourceKind': 'file',
+        'ext': ext,
+      }),
+      flush: true,
+    );
+    freshIds.add(id);
+    revision.value++;
+    return _read(target)!;
   }
 
   static Future<void> move(ScanDoc d, String folder) async {

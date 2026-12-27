@@ -100,7 +100,7 @@ class _OcrScreenState extends State<OcrScreen> {
   }
 
   Future<void> _pickFromLibrary() async {
-    final docs = Store.all().where((d) => !d.locked).toList();
+    final docs = Store.all().where((d) => !d.locked && !d.isFile).toList();
     if (docs.isEmpty) {
       _msg(t('noDocs'));
       return;

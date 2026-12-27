@@ -35,7 +35,7 @@ NHue hueOfTool(String id) => switch (id) {
       'scan_doc' || 'merge_pdfs' || 'compress_pdf' || 'remove_watermark' || 'solve_math' || 'image_to_docx' || 'pdf_to_docx' || 'to_word' => NHue.blue,
       'id_card' || 'split_pdf' || 'write_hand' || 'lock_pdf' || 'pdf_to_images' || 'docx_to_images' || 'to_image' => NHue.pink,
       'extract_text' || 'reorder_pdf' || 'unlock_pdf' || 'import_photos' || 'to_text' => NHue.green,
-      'edit_pdf' || 'add_text' || 'mask_details' || 'open_file' || 'docx_to_pdf' || 'to_pdf' => NHue.orange,
+      'edit_pdf' || 'add_text' || 'stamp' || 'mask_details' || 'open_file' || 'docx_to_pdf' || 'to_pdf' => NHue.orange,
       'qr_scan' || 'sign_pdf' || 'doodle' || 'unmask_pdf' || 'print_pdf' || 'import_files' => NHue.violet,
       _ => NHue.yellow,
     };
@@ -51,6 +51,7 @@ class NGlass extends StatelessWidget {
     this.onLongPress,
     this.fill,
     this.height,
+    this.border,
   });
 
   final Widget child;
@@ -60,6 +61,7 @@ class NGlass extends StatelessWidget {
   final VoidCallback? onLongPress;
   final Color? fill;
   final double? height;
+  final Color? border;
 
   @override
   Widget build(BuildContext context) {
@@ -78,7 +80,9 @@ class NGlass extends StatelessWidget {
       decoration: BoxDecoration(
         color: solid ? solidPanelColor(context) : (fill ?? tk.glassFill),
         borderRadius: br,
-        border: Border.all(color: solid ? solidBorderColor(context) : tk.glassBorder),
+        border: border != null
+            ? Border.all(color: border!, width: 2)
+            : Border.all(color: solid ? solidBorderColor(context) : tk.glassBorder),
       ),
       child: Material(
         type: MaterialType.transparency,

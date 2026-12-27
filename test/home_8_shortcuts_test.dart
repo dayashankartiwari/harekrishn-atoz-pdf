@@ -134,7 +134,7 @@ void main() {
     await tester.tap(find.text('Compress'));
     await tester.tap(find.text('QR / barcode'));
     await tester.tap(find.text('Split'));
-    await tester.tap(find.text('Lock PDF'));
+    await tester.tap(find.text('Lock File'));
     expect(invoked, const ['compress_pdf', 'qr_scan', 'split_pdf', 'lock_pdf']);
   });
 }

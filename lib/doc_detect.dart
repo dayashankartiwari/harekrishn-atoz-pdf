@@ -41,11 +41,32 @@ Quad? detectDocument(img.Image src) {
     for (final c in cs) {
       final q = c.pts;
       final quad = Quad(f(q[0]), f(q[1]), f(q[2]), f(q[3]));
-      if (isValidQuad(quad)) return quad;
+      if (isValidQuad(quad) && _paperLike(small, quad)) return quad;
     }
   }
   final blob = _detectBlob(src);
-  return (blob != null && isValidQuad(blob)) ? blob : null;
+  return (blob != null && isValidQuad(blob) && _paperLike(small, blob)) ? blob : null;
+}
+
+/// A photo of a street or a room is not a page: the inside of a page is bright and nearly colourless.
+bool _paperLike(img.Image im, Quad q) {
+  var n = 0, bright = 0, grey = 0;
+  const k = 20;
+  for (var i = 0; i < k; i++) {
+    for (var j = 0; j < k; j++) {
+      final u = (i + 0.5) / k, v = (j + 0.5) / k;
+      final tx = q.tl.$1 + (q.tr.$1 - q.tl.$1) * u, ty = q.tl.$2 + (q.tr.$2 - q.tl.$2) * u;
+      final bx = q.bl.$1 + (q.br.$1 - q.bl.$1) * u, by = q.bl.$2 + (q.br.$2 - q.bl.$2) * u;
+      final x = ((tx + (bx - tx) * v) * (im.width - 1)).round().clamp(0, im.width - 1);
+      final y = ((ty + (by - ty) * v) * (im.height - 1)).round().clamp(0, im.height - 1);
+      final p = im.getPixel(x, y);
+      final mx = math.max(p.r, math.max(p.g, p.b)).toDouble(), mn = math.min(p.r, math.min(p.g, p.b)).toDouble();
+      n++;
+      if (mx > 110) bright++;
+      if (mx == 0 || (mx - mn) / mx < 0.3) grey++;
+    }
+  }
+  return bright / n >= 0.6 && grey / n >= 0.6;
 }
 
 /// Validates convexity, non-crossing edges, minimum area (>= 22%), and edge lengths.

@@ -408,6 +408,17 @@ const List<ToolSpec> allTools = [
     aliases: ['text', 'type', 'note', 'annotate'],
   ),
   ToolSpec(
+    id: 'stamp',
+    titleKey: 'stampTool',
+    subtitleKey: 'toolSubStamp',
+    category: ToolCategory.markup,
+    icon: Icons.approval_rounded,
+    iconName: 'stamp',
+    roleColor: ToolRoleColor.edit,
+    sourceType: ToolSourceType.document,
+    aliases: ['stamp', 'paid', 'approved', 'draft', 'confidential'],
+  ),
+  ToolSpec(
     id: 'doodle',
     titleKey: 'doodle',
     subtitleKey: 'toolSubDoodle',

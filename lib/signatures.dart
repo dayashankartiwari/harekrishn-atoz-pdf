@@ -87,3 +87,17 @@ Uint8List? _photoToSignature((Uint8List, int) a) {
   }
   return img.encodePng(out);
 }
+
+/// The same ink in another colour (0xRRGGBB). The transparency is kept.
+Uint8List recolorSignature(Uint8List png, int rgb) {
+  final im = img.decodePng(png);
+  if (im == null) return png;
+  final r = (rgb >> 16) & 0xFF, g = (rgb >> 8) & 0xFF, b = rgb & 0xFF;
+  for (final p in im) {
+    p
+      ..r = r
+      ..g = g
+      ..b = b;
+  }
+  return img.encodePng(im);
+}

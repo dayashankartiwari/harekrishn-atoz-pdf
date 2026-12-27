@@ -76,7 +76,7 @@ class _CropViewState extends State<CropView> {
   Offset? _touch;
   int _gen = 0;
 
-  static const _margin = 36.0;
+  static const _margin = 48.0;
 
   @override
   void initState() {
@@ -576,7 +576,7 @@ class _QuadPainter extends CustomPainter {
       canvas.drawRRect(rr, ring..strokeWidth = active == 4 + i ? 4 : 2.5);
     }
     for (var i = 0; i < 4; i++) {
-      final r = active == i ? 15.0 : 11.5;
+      final r = active == i ? 18.0 : 14.0;
       canvas.drawCircle(c[i], r, fill);
       canvas.drawCircle(c[i], r, ring..strokeWidth = active == i ? 4 : 2.5);
     }

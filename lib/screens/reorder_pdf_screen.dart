@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../design/menu_row.dart';
 import '../design/sf_icons.dart';
 import '../design/tokens.dart';
 import '../l10n.dart';
@@ -273,16 +274,16 @@ class _ReorderPdfScreenState extends State<ReorderPdfScreen> {
                                         if (idx > 0)
                                           const PopupMenuItem(
                                             value: 'earlier',
-                                            child: Text('Move earlier'),
+                                            child: MenuRow('reorder', 'Move earlier'),
                                           ),
                                         if (idx + 1 < _order.length)
                                           const PopupMenuItem(
                                             value: 'later',
-                                            child: Text('Move later'),
+                                            child: MenuRow('reorder', 'Move later'),
                                           ),
                                         const PopupMenuItem(
                                           value: 'to',
-                                          child: Text('Move to page…'),
+                                          child: MenuRow('move', 'Move to page…'),
                                         ),
                                       ],
                                     ),

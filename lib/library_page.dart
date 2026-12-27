@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -26,15 +27,19 @@ import 'rebuild_page.dart';
 import 'screens/files_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/import_session.dart';
+import 'screens/making_page_screen.dart';
 import 'screens/multi_page_review.dart';
 import 'screens/ocr_screen.dart';
 import 'screens/pdf_success_screen.dart';
 import 'screens/reorder_pdf_screen.dart';
 import 'screens/search_screen.dart';
+import 'screens/select_pages_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/split_pdf_screen.dart';
 import 'screens/tools_screen.dart';
 import 'screens/watermark_screen.dart';
+import 'screens/office_edit_page.dart';
+import 'reminders.dart';
 import 'store.dart';
 import 'tools/tool_guide.dart';
 import 'tools/tool_registry.dart';
@@ -82,6 +87,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     });
     _checkInbox();
     Store.revision.addListener(_onStoreChanged);
+    Store.showMyFiles.addListener(_showMyFiles);
     _refresh();
     SharedPreferences.getInstance().then((prefs) {
       final grid = prefs.getBool('home_grid_view') ?? false;
@@ -177,10 +183,15 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
   @override
   void dispose() {
     Store.revision.removeListener(_onStoreChanged);
+    Store.showMyFiles.removeListener(_showMyFiles);
     WidgetsBinding.instance.removeObserver(this);
     _shareChannel.setMethodCallHandler(null);
     _searchFocus.dispose();
     super.dispose();
+  }
+
+  void _showMyFiles() {
+    if (mounted) _selectTab(1);
   }
 
   void _refresh() => setState(() {
@@ -349,74 +360,119 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
 
   Future<void> _scan() => _takePhoto();
 
-  Future<Uint8List?> _scanOne() async {
-    final paths = await Navigator.push<List<String>>(
+  /// Opens the camera. It stays open under the next screens, so Back from them returns to the camera.
+  Future<void> _takePhoto({CameraMode initialMode = CameraMode.document, bool locked = false}) async {
+    await Navigator.push<List<String>>(
       context,
-      MaterialPageRoute(builder: (_) => const CameraPage(maxShots: 1)),
+      MaterialPageRoute(
+        builder: (_) => locked
+            ? CameraPage(lockedMode: initialMode, onFinish: _finishCapture)
+            : CameraPage(showModes: true, initialMode: initialMode, onFinish: _finishCapture),
+      ),
     );
-    if (paths == null || paths.isEmpty) return null;
-    return normalizeImage(await XFile(paths.first).readAsBytes());
   }
 
-  /// [firstPath] is a front picture already taken by the camera. [passport] makes a one-sided page.
-  Future<void> _scanIdCard({String? firstPath, bool passport = false}) async {
-    try {
-      if (firstPath == null) _msg('Scan the front of the card');
-      final front = firstPath != null
-          ? await normalizeImage(await XFile(firstPath).readAsBytes())
-          : await _pickOnePicture();
-      if (front == null || !mounted) return;
-      final both = passport ? false : await showDialog<bool>(
-        context: context,
-        builder: (_) => AlertDialog(
-          title: Text(t('backSide')),
-          content: Text(t('scanBackQ')),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: Text(t('frontOnly')),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: Text(t('scanBack')),
-            ),
-          ],
-        ),
-      );
-      final back = both == true ? await _pickOnePicture() : null;
-      if (!mounted) return;
-      await _openEditor(pages: [await composeIdCard(front, back)]);
-    } catch (e) {
-      if (mounted) _msg('ID card scan failed: $e');
+  /// ID card from the Gallery (Photos on iPhone) or Files: the front, then the back from the same place.
+  Future<void> _idCardFromPictures(_PicSource src) async {
+    Future<String?> pickOne() async {
+      if (src == _PicSource.gallery) return (await ImagePicker().pickImage(source: ImageSource.gallery))?.path;
+      final files = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['jpg', 'jpeg', 'png']);
+      return files.isEmpty ? null : files.first.path;
     }
+
+    final front = await pickOne();
+    if (front == null || !mounted) return;
+    final both = await askCardBackSide(context);
+    String? back;
+    if (both == true) {
+      back = await pickOne();
+      if (!mounted) return;
+    }
+    await _buildIdCard([front, ?back], passport: false);
   }
 
-  Future<void> _takePhoto() async {
-    var mode = CameraMode.document;
-    final paths = await Navigator.push<List<String>>(
-      context,
-      MaterialPageRoute(builder: (_) => CameraPage(showModes: true, onMode: (m) => mode = m)),
-    );
-    if (paths == null || paths.isEmpty || !mounted) return;
+  /// Runs when the camera's tick is pressed, with the camera still open underneath.
+  Future<void> _finishCapture(List<String> paths, CameraMode mode) async {
     if (mode == CameraMode.idCard || mode == CameraMode.passport) {
-      await _scanIdCard(firstPath: paths.first, passport: mode == CameraMode.passport);
+      await _buildIdCard(paths, passport: mode == CameraMode.passport);
       return;
     }
     // A receipt is taken with the clean paper look, so the print is crisp.
     await _openImportSession(loadPaths: () async => paths, cleanLook: mode == CameraMode.receipt);
   }
 
-  Future<void> _fromGallery() => _openImportSession(
-    loadPaths: () async {
-      final f = await ImagePicker().pickMultiImage();
-      return f.map((x) => x.path).toList();
-    },
-  );
+  /// Puts the front (and the back, unless it is a passport) on one page, with a progress screen while it works.
+  Future<void> _buildIdCard(List<String> paths, {required bool passport}) async {
+    final progress = MaterialPageRoute<void>(
+      builder: (_) => const PopScope(canPop: false, child: MakingPageScreen()),
+    );
+    final navigator = Navigator.of(context);
+    unawaited(navigator.push(progress));
+    Uint8List page;
+    try {
+      final sides = await Future.wait([
+        for (final p in paths.take(passport ? 1 : 2)) XFile(p).readAsBytes(),
+      ]);
+      page = await composeIdCard(sides[0], sides.length > 1 ? sides[1] : null);
+    } catch (e) {
+      navigator.removeRoute(progress);
+      if (mounted) _msg('ID card scan failed: $e');
+      return;
+    }
+    navigator.removeRoute(progress);
+    if (!mounted) return;
+    await _openEditor(pages: [page]);
+  }
 
-  Future<void> _fromFiles() => _openImportSession(
-    skipCrop: true,
-    loadBatchWithContext: pickFilesAsTempPaths,
-  );
+  /// Picks photos, then crop and edit. Back from those screens returns to the photo picker, until the pictures
+  /// are saved or the picker is closed without a choice.
+  Future<void> _fromGallery() async {
+    while (mounted) {
+      var picked = false;
+      final before = {for (final d in Store.all()) d.dir.path};
+      await _openImportSession(
+        loadPaths: () async {
+          final f = await ImagePicker().pickMultiImage();
+          picked = f.isNotEmpty;
+          return f.map((x) => x.path).toList();
+        },
+      );
+      final saved = Store.all().any((d) => !before.contains(d.dir.path));
+      if (!picked || saved) return;
+    }
+  }
+
+  Future<void> _fromFiles() async {
+    final picked = await FilePicker.pickFiles(type: FileType.any);
+    if (picked.isEmpty || !mounted) return;
+    final office = RegExp(r'\.(docx|txt)$', caseSensitive: false);
+    final pages = RegExp(r'\.(jpg|jpeg|png|pdf)$', caseSensitive: false);
+    final officeFiles = [for (final f in picked) if (f.path != null && office.hasMatch(f.name)) f];
+    final pageFiles = [for (final f in picked) if (f.path != null && pages.hasMatch(f.name)) f];
+    if (officeFiles.isEmpty && pageFiles.isEmpty) {
+      _msg(t('pickSupported'));
+      return;
+    }
+    ScanDoc? firstOffice;
+    for (final f in officeFiles) {
+      final name = f.name.replaceFirst(RegExp(r'\.\w+$'), '');
+      final saved = await Store.saveFile(File(f.path!), name: name, folder: _folder);
+      firstOffice ??= saved;
+    }
+    if (pageFiles.isNotEmpty) {
+      await _openImportSession(
+        skipCrop: true,
+        loadBatchWithContext: (ctx) => importSharedPaths(
+          ctx,
+          [for (final f in pageFiles) f.path!],
+          names: [for (final f in pageFiles) f.name],
+        ),
+      );
+    } else if (firstOffice != null && mounted) {
+      await _openDoc(firstOffice);
+    }
+    if (mounted) _refresh();
+  }
 
   Future<String?> _ask(String title, {String initial = ''}) async {
     final c = TextEditingController(text: initial);
@@ -487,6 +543,15 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
   Future<void> _openDoc(ScanDoc d, {int initialPage = 0}) async {
     if (!await _allowed(d, 'Open ${d.name}')) return;
     if (!mounted) return;
+    if (d.isFile) {
+      Store.freshIds.remove(d.id);
+      if (const {'docx', 'txt'}.contains(d.ext)) {
+        await Navigator.push(context, MaterialPageRoute(builder: (_) => OfficeEditPage(doc: d)));
+      } else {
+        await SharePlus.instance.share(ShareParams(files: [XFile(d.file.path)]));
+      }
+      return;
+    }
     await Navigator.push(
       context,
       MaterialPageRoute(
@@ -531,6 +596,93 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
         } else {
           await Store.setLocked(d, !d.locked);
         }
+      case 'smaller':
+        try {
+          await exportDialog(context, d, format: ExportFormat.pdfSmall);
+        } catch (e) {
+          if (mounted) _msg('Could not make it smaller: $e');
+        }
+      case 'translate':
+        if (d.text.trim().isEmpty) {
+          await Navigator.push(context, MaterialPageRoute(builder: (_) => OcrScreen(doc: d)));
+          if (mounted) _refresh();
+        } else {
+          await Navigator.push(context, MaterialPageRoute(builder: (_) => TranslatePage(text: d.text)));
+        }
+      case 'pickpages':
+        await Navigator.push(context, MaterialPageRoute(builder: (_) => SelectPagesScreen(doc: d)));
+        if (mounted) _refresh();
+      case 'split':
+        final src = await _pickPdfSource(initialDoc: d);
+        if (src == null || !mounted) return;
+        await Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => SplitPdfScreen(sourceBytes: src.$1, sourceName: src.$2, folder: src.$3)),
+        );
+        if (mounted) _refresh();
+      case 'remind':
+        final existing = await Reminders.get(d.id);
+        if (!mounted) return;
+        if (existing != null) {
+          final remove = await showDialog<bool>(
+            context: context,
+            builder: (_) => AlertDialog(
+              title: Text(t('setReminder')),
+              content: Text(existing.toString().substring(0, 16)),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(context, false), child: Text(t('reminderChange'))),
+                FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(t('reminderRemove'))),
+              ],
+            ),
+          );
+          if (remove == null) return;
+          if (remove) {
+            await Reminders.remove(d.id);
+            return;
+          }
+        }
+        if (!mounted) return;
+        final day = await showDatePicker(
+          context: context,
+          initialDate: DateTime.now().add(const Duration(days: 1)),
+          firstDate: DateTime.now(),
+          lastDate: DateTime.now().add(const Duration(days: 3650)),
+        );
+        if (day == null || !mounted) return;
+        final time = await showTimePicker(context: context, initialTime: const TimeOfDay(hour: 9, minute: 0));
+        if (time == null || !mounted) return;
+        final at = DateTime(day.year, day.month, day.day, time.hour, time.minute);
+        if (!at.isAfter(DateTime.now())) {
+          _msg(t('reminderPast'));
+          return;
+        }
+        final ok = await Reminders.set(
+          docId: d.id,
+          title: d.name,
+          body: t('reminderBody').replaceAll('{name}', d.name),
+          at: at,
+        );
+        _msg(ok ? t('reminderSet') : t('reminderDenied'));
+      case 'copy':
+        await Store.duplicate(d);
+        _msg(t('copyMade'));
+      case 'merge':
+        final others = Store.all().where((o) => o.id != d.id && !o.isFile).toList();
+        if (others.isEmpty) {
+          _msg(t('mergeNone'));
+          return;
+        }
+        final other = await showDialog<ScanDoc>(
+          context: context,
+          builder: (_) => SimpleDialog(
+            title: Text(t('mergeWithAnother')),
+            children: [
+              for (final o in others)
+                SimpleDialogOption(onPressed: () => Navigator.pop(context, o), child: Text(o.name)),
+            ],
+          ),
+        );
+        if (other != null) await _mergeDocs([d, other]);
       case 'fav':
         await _toggleFavourite(d);
       case 'edit':
@@ -540,7 +692,13 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
           context,
           MaterialPageRoute(builder: (_) => RebuildPage(doc: d)),
         );
+      case 'savephone':
+        await saveDocToPhone(context, d);
       case 'share':
+        if (d.isFile) {
+          await SharePlus.instance.share(ShareParams(files: [XFile(d.file.path)]));
+          return;
+        }
         try {
           await exportDialog(context, d);
         } catch (e) {
@@ -606,26 +764,143 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     if (mounted) _refresh();
   }
 
-  Widget _docMenuBuilder(ScanDoc d) => PopupMenuButton<String>(
-    onSelected: (a) => _menu(a, d),
-    itemBuilder: (_) => [
-      PopupMenuItem(
-        value: 'fav',
-        child: Text(d.favourite ? t('unfavourite') : t('favouriteAction')),
-      ),
-      PopupMenuItem(value: 'edit', child: Text(t('editPages'))),
-      PopupMenuItem(value: 'word', child: Text(t('wordEditor'))),
-      PopupMenuItem(value: 'share', child: Text(t('shareBtn'))),
-      PopupMenuItem(value: 'tag', child: Text(t('tagsLabel'))),
-      PopupMenuItem(
-        value: 'lock',
-        child: Text(d.locked ? t('removeLock') : t('lockInApp')),
-      ),
-      PopupMenuItem(value: 'rename', child: Text(t('rename'))),
-      PopupMenuItem(value: 'move', child: Text(t('moveToFolder'))),
-      PopupMenuItem(value: 'delete', child: Text(t('delete'))),
-    ],
+  Widget _docMenuBuilder(ScanDoc d) => Builder(
+    builder: (btn) => IconButton(
+      key: Key('doc_menu_${d.id}'),
+      tooltip: t('more'),
+      icon: const Icon(Icons.more_vert_rounded),
+      onPressed: () => _openDocMenu(btn, d),
+    ),
   );
+
+  /// Small popup next to the three dots. Every action of one document on one list.
+  Future<void> _openDocMenu(BuildContext btn, ScanDoc d) async {
+    final box = btn.findRenderObject() as RenderBox;
+    final overlay = Overlay.of(btn).context.findRenderObject() as RenderBox;
+    final topLeft = box.localToGlobal(Offset.zero, ancestor: overlay);
+    final pos = RelativeRect.fromRect(topLeft & box.size, Offset.zero & overlay.size);
+    final lockLabel = d.locked
+        ? t('removeLock')
+        : (Platform.isIOS ? t('lockPinFaceId') : t('lockPinFaceLock'));
+    final rows = <(String, IconData, String, bool)>[
+      ('share', Icons.ios_share_rounded, t('shareBtn'), false),
+      ('savephone', Icons.download_rounded, t('saveToPhone'), false),
+      ('convert', Icons.swap_horiz_rounded, t('convertToTitle'), false),
+      ('smaller', Icons.compress_rounded, t('docSmaller'), false),
+      ('edit', Icons.edit_note_rounded, t('docPages'), false),
+      ('pickpages', Icons.checklist_rounded, t('pgMenu'), false),
+      ('word', Icons.description_outlined, t('wordEditor'), false),
+      ('translate', Icons.translate_rounded, t('smartTranslate'), false),
+      ('rename', Icons.drive_file_rename_outline_rounded, t('rename'), false),
+      ('move', Icons.folder_open_rounded, t('moveToFolder'), false),
+      ('split', Icons.call_split_rounded, t('docSplit'), false),
+      ('merge', Icons.merge_rounded, t('mergeWithAnother'), false),
+      ('copy', Icons.copy_rounded, t('makeCopy'), false),
+      ('tag', Icons.sell_outlined, t('tagsLabel'), false),
+      ('remind', Icons.notifications_none_rounded, t('setReminder'), false),
+      ('lock', d.locked ? Icons.lock_open_rounded : Icons.lock_outline_rounded, lockLabel, false),
+      ('delete', Icons.delete_outline_rounded, t('delete'), true),
+    ];
+    if (d.isFile) {
+      const keep = {'share', 'savephone', 'convert', 'rename', 'move', 'copy', 'tag', 'remind', 'lock', 'delete'};
+      rows.removeWhere((r) => !keep.contains(r.$1) || (r.$1 == 'convert' && d.ext != 'docx' && d.ext != 'txt'));
+    }
+    final red = AppTokens.of(btn).destructive;
+    final pick = await showMenu<String>(
+      context: btn,
+      position: pos,
+      constraints: const BoxConstraints(minWidth: 200, maxWidth: 240),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      items: [
+        for (final r in rows)
+          PopupMenuItem<String>(
+            key: Key('doc_item_${r.$1}'),
+            value: r.$1,
+            height: 36,
+            child: Row(
+              children: [
+                Icon(r.$2, size: 19, color: r.$4 ? red : null),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(r.$3, style: TextStyle(fontSize: 13.5, color: r.$4 ? red : null)),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+    if (pick == null || !mounted) return;
+    if (pick == 'convert' && d.isFile) {
+      _openConvertFileSheet(d);
+    } else if (pick == 'convert') {
+      _openConvertDocSheet(d);
+    } else {
+      await _menu(pick, d);
+    }
+  }
+
+  void _openConvertFileSheet(ScanDoc d) {
+    final word = d.ext == 'docx';
+    final choices = <(String, String, Future<void> Function(BuildContext))>[
+      if (word) ('pdf', t('docsToPdfTitle'), (c) => convertDocxToPdf(c, folder: d.folder, docxPath: d.file.path)),
+      if (word) ('txt', t('docxToTextTitle'), (c) => convertDocxToText(c, docxPath: d.file.path)),
+      if (!word) ('pdf', t('textToPdfTitle'), (c) async => convertTextToPdf(c, folder: d.folder, givenText: await d.file.readAsString())),
+      if (!word) ('docx', t('textToWordTitle'), (c) async => convertTextToDocx(c, givenText: await d.file.readAsString())),
+    ];
+    showGlassSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+          children: [
+            for (final c in choices)
+              ListTile(
+                key: Key('conv_file_${c.$1}'),
+                title: Text(c.$2),
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  await c.$3(context);
+                  if (mounted) setState(() {});
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _openConvertDocSheet(ScanDoc d) {
+    showGlassSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+          children: [
+            NSheetTitle(t('convertToTitle')),
+            for (final r in [
+              ('to_pdf', 'd2pdf', NHue.blue, 'PDF'),
+              ('to_image', 'p2img', NHue.pink, t('fmtJpg')),
+              ('to_word', 'i2doc', NHue.violet, t('fmtWordTitle')),
+              ('to_text', 'p2doc', NHue.yellow, t('fmtTextTitle')),
+            ])
+              NSheetRow(
+                sf: r.$2,
+                hue: r.$3,
+                title: r.$4,
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _convertDoc(r.$1, d);
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 
   /// Lets the user pick one PDF or picture from the device and saves it in My Files,
   /// so every tool can work on it like on a document the app made itself.
@@ -642,12 +917,15 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       _msg('Could not read ${f.name}');
       return null;
     }
-    if (!RegExp(r'\.(pdf|docx|jpg|jpeg|png)$', caseSensitive: false).hasMatch(path)) {
-      _msg('Pick a PDF, Word or picture file');
+    if (!RegExp(r'\.(pdf|docx|txt|jpg|jpeg|png)$', caseSensitive: false).hasMatch(path)) {
+      _msg('Pick a PDF, Word, text or picture file');
       return null;
     }
     if (path.toLowerCase().endsWith('.docx')) {
       path = await docxToTempPdf(context, path);
+      if (path == null || !mounted) return null;
+    } else if (path.toLowerCase().endsWith('.txt')) {
+      path = await textFileToTempPdf(context, path);
       if (path == null || !mounted) return null;
     }
     try {
@@ -707,7 +985,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
   }
 
   Future<void> _openMergeSourceSheet() async {
-    final src = await _askDocSource();
+    final src = await _askDocSource(withCamera: false);
     if (src == null || !mounted) return;
     switch (src) {
       case _DocSource.camera:
@@ -793,29 +1071,10 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     }
   }
 
-  /// One picture from the camera, the gallery or the device files. Null when cancelled.
-  Future<Uint8List?> _pickOnePicture() async {
-    final src = await _askSource();
-    if (src == null || !mounted) return null;
-    switch (src) {
-      case _PicSource.camera:
-        return _scanOne();
-      case _PicSource.gallery:
-        final f = await ImagePicker().pickImage(source: ImageSource.gallery);
-        return f == null ? null : normalizeImage(await f.readAsBytes());
-      case _PicSource.files:
-        final files = await FilePicker.pickFiles(
-          type: FileType.custom,
-          allowedExtensions: ['jpg', 'jpeg', 'png'],
-        );
-        final path = files.isEmpty ? null : files.first.path;
-        return path == null ? null : normalizeImage(await File(path).readAsBytes());
-    }
-  }
-
-  /// One sheet for every PDF tool: Camera, Gallery (Photos on iPhone), Files and My Files.
-  /// [lockedOnly] shows only Files and My Files, for Unlock and Unmask.
-  Future<_DocSource?> _askDocSource({bool lockedOnly = false}) => showGlassSheet<_DocSource>(
+  /// One sheet for the tools: Camera, Gallery (Photos on iPhone), Files and My Files. [withCamera] false leaves
+  /// out Camera and Gallery, for tools that need a PDF to start from. [lockedOnly] shows only Files and My Files,
+  /// for Unlock and Unmask.
+  Future<_DocSource?> _askDocSource({bool lockedOnly = false, bool withCamera = true}) => showGlassSheet<_DocSource>(
     context: context,
     showDragHandle: true,
     builder: (ctx) => SafeArea(
@@ -824,7 +1083,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           NSheetTitle(t('chooseDoc')),
-          if (!lockedOnly) ...[
+          if (withCamera) ...[
             NSheetRow(
               sf: 'camera',
               hue: NHue.blue,
@@ -844,7 +1103,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
             sf: 'files',
             hue: NHue.green,
             title: t('filesWord'),
-            subtitle: lockedOnly ? t('docLockedFilesSub') : t('addFilesSub'),
+            subtitle: lockedOnly ? t('docLockedFilesSub') : (withCamera ? t('addFilesSub') : t('pdfFilesSub')),
             onTap: () => Navigator.pop(ctx, _DocSource.device),
           ),
           NSheetRow(
@@ -881,14 +1140,14 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     }
   }
 
-  Future<ScanDoc?> _pickDocument({bool lockedOnly = false}) async {
-    final src = await _askDocSource(lockedOnly: lockedOnly);
+  Future<ScanDoc?> _pickDocument({bool lockedOnly = false, bool withCamera = true}) async {
+    final src = await _askDocSource(lockedOnly: lockedOnly, withCamera: withCamera);
     if (src == null || !mounted) return null;
     return _docFromSource(src);
   }
 
   Future<ScanDoc?> _pickAppDocument() async {
-    final pool = Store.all();
+    final pool = Store.all().where((d) => !d.isFile).toList();
     if (pool.isEmpty) {
       _msg(t('noDocs'));
       return null;
@@ -926,6 +1185,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
 
   Future<(Uint8List bytes, String name, String folder)?> _pickPdfSource({
     ScanDoc? initialDoc,
+    bool withCamera = true,
   }) async {
     if (initialDoc != null) {
       if (!await _allowed(initialDoc, 'Open ${initialDoc.name}')) return null;
@@ -935,7 +1195,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
         initialDoc.folder,
       );
     }
-    final src = await _askDocSource();
+    final src = await _askDocSource(withCamera: withCamera);
     if (src == null || !mounted) return null;
     if (src == _DocSource.camera || src == _DocSource.gallery) {
       final fresh = await _docFromSource(src);
@@ -1016,20 +1276,23 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             NSheetTitle(title),
-            NSheetRow(
-              sf: 'camera',
-              hue: NHue.blue,
-              title: t('camera'),
-              subtitle: t('addCamSub'),
-              onTap: () => Navigator.pop(ctx, _ConvSource.camera),
-            ),
-            NSheetRow(
-              sf: 'gallery',
-              hue: NHue.pink,
-              title: Platform.isIOS ? t('photos') : t('galleryWord'),
-              subtitle: Platform.isIOS ? t('addPhotosSub') : t('addGallerySub'),
-              onTap: () => Navigator.pop(ctx, _ConvSource.gallery),
-            ),
+            // To Image starts from a document, so a camera or gallery picture is not offered.
+            if (key != 'to_image') ...[
+              NSheetRow(
+                sf: 'camera',
+                hue: NHue.blue,
+                title: t('camera'),
+                subtitle: t('addCamSub'),
+                onTap: () => Navigator.pop(ctx, _ConvSource.camera),
+              ),
+              NSheetRow(
+                sf: 'gallery',
+                hue: NHue.pink,
+                title: Platform.isIOS ? t('photos') : t('galleryWord'),
+                subtitle: Platform.isIOS ? t('addPhotosSub') : t('addGallerySub'),
+                onTap: () => Navigator.pop(ctx, _ConvSource.gallery),
+              ),
+            ],
             NSheetRow(
               sf: 'files',
               hue: NHue.green,
@@ -1202,7 +1465,13 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       case 'take_photo':
         await _takePhoto();
       case 'id_card':
-        await _scanIdCard();
+        final idSrc = await _askSource();
+        if (idSrc == null || !mounted) return;
+        if (idSrc == _PicSource.camera) {
+          await _takePhoto(initialMode: CameraMode.idCard, locked: true);
+        } else {
+          await _idCardFromPictures(idSrc);
+        }
       case 'import_photos':
       case 'images_to_pdf':
         _openPhotosSheet();
@@ -1238,7 +1507,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       case 'merge_pdfs':
         _openMergeSourceSheet();
       case 'split_pdf':
-        final src = await _pickPdfSource();
+        final src = await _pickPdfSource(withCamera: false);
         if (src == null || !mounted) return;
         await Navigator.push(
           context,
@@ -1252,7 +1521,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
         );
         if (mounted) _refresh();
       case 'reorder_pdf':
-        final src = await _pickPdfSource();
+        final src = await _pickPdfSource(withCamera: false);
         if (src == null || !mounted) return;
         await Navigator.push(
           context,
@@ -1294,12 +1563,12 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
         );
         if (mounted) _refresh();
       case 'edit_pdf':
-        final d = await _pickDocument();
+        final d = await _pickDocument(withCamera: false);
         if (d == null || !mounted) return;
         await _openEditor(doc: d);
       case 'reorder_pages':
       case 'edit_pages':
-        final d = await _pickDocument();
+        final d = await _pickDocument(withCamera: false);
         if (d == null || !mounted) return;
         final pages = await MultiPageReviewScreen.loadFromDoc(d);
         if (!mounted || pages.isEmpty) return;
@@ -1319,6 +1588,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       case 'enhance':
       case 'doodle':
       case 'add_text':
+      case 'stamp':
       case 'edit_text':
       case 'highlight':
       case 'sign_pdf':
@@ -1332,6 +1602,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
           'doodle' => 'sign',
           'highlight' => 'highlight',
           'add_text' => 'text',
+          'stamp' => 'stamp',
           'edit_text' => 'edittext',
           'mask_details' => 'mask',
           'find_sensitive' => 'mask',
@@ -1368,7 +1639,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       case 'docx_to_text':
         await convertDocxToText(context);
       case 'pdf_to_images':
-        final d = await _pickDocument();
+        final d = await _pickDocument(withCamera: false);
         if (d == null || !mounted) return;
         await _exportDocAsImages(d);
       case 'compress_pdf':
@@ -1377,7 +1648,8 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       case 'save_text':
       case 'protect_pdf':
       case 'lock_pdf':
-        final d = await _pickDocument();
+        // Compress and the exports start from a document. Lock can start from a new scan.
+        final d = await _pickDocument(withCamera: const {'protect_pdf', 'lock_pdf'}.contains(tool.id));
         if (d == null || !mounted) return;
         final fmt = switch (tool.id) {
           'compress_pdf' => ExportFormat.pdfSmall,
@@ -1392,7 +1664,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
           if (mounted) _msg('Could not export: $e');
         }
       case 'unmask_pdf':
-        final d = await _pickDocument(lockedOnly: true);
+        final d = await _pickDocument(lockedOnly: true, withCamera: false);
         if (d == null || !mounted) return;
         if (!d.hasMask) {
           _msg('This document has no draft mask boxes.');
@@ -1402,7 +1674,11 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       case 'unlock_pdf':
         final unlockSrc = await _askDocSource(lockedOnly: true);
         if (unlockSrc == null || !mounted) return;
-        if (unlockSrc == _DocSource.device) {
+        if (unlockSrc == _DocSource.camera || unlockSrc == _DocSource.gallery) {
+          // Pictures are never locked, so they are saved as a normal PDF.
+          final made = await _docFromSource(unlockSrc);
+          if (made != null && mounted) _msg(t('photosNotLocked'));
+        } else if (unlockSrc == _DocSource.device) {
           await _fromFiles();
         } else if (Store.all().any((d) => d.locked)) {
           await _selectFolder(Store.safeFolder);
@@ -1411,7 +1687,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
           _msg('No locked documents in My Files');
         }
       case 'print_pdf':
-        final d = await _pickDocument();
+        final d = await _pickDocument(withCamera: false);
         if (d == null || !mounted) return;
         await SharePlus.instance.share(
           ShareParams(files: [XFile(d.pdf.path, mimeType: 'application/pdf')]),
@@ -1456,7 +1732,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     await saveQuickToolIds(updated);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
+      SnackBar(persist: false, 
         content: Text(wasPinned ? t('unpinnedMsg') : t('pinnedMsg')),
         action: SnackBarAction(
           label: t('undo'),

@@ -58,7 +58,7 @@ class DocumentRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final tk = AppTokens.of(context);
     final dateText = formatDocDate(doc.created);
-    final metaParts = [formatPagesCount(doc.pages), dateText];
+    final metaParts = [doc.isFile ? (doc.ext ?? '').toUpperCase() : formatPagesCount(doc.pages), dateText];
 
     final rowContent = Row(
       children: [
@@ -97,10 +97,14 @@ class DocumentRow extends StatelessWidget {
       ],
     );
 
+    final fresh = Store.freshIds.contains(doc.id);
     return NGlass(
       radius: 22,
       height: 64,
-      fill: selected ? tk.primary.withValues(alpha: 0.18) : null,
+      fill: selected
+          ? tk.primary.withValues(alpha: 0.18)
+          : (fresh ? const Color(0xFF2E9E78).withValues(alpha: 0.16) : null),
+      border: fresh ? const Color(0xFF2E9E78) : null,
       padding: const EdgeInsets.symmetric(horizontal: 12),
       onTap: onTap,
       onLongPress: onLongPress,
@@ -135,6 +139,8 @@ class _DocThumb extends StatelessWidget {
           clipBehavior: Clip.antiAlias,
           child: doc.locked
               ? SfIcon('lock', color: tk.protect, size: 20)
+              : doc.isFile
+              ? _extBadge(doc.ext ?? '')
               : (doc.thumb.existsSync()
                   ? Image.file(
                       doc.thumb,
@@ -164,4 +170,20 @@ class _DocThumb extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Small coloured tile with the file type, for items that are not scans.
+Widget _extBadge(String ext) {
+  final e = ext.toLowerCase();
+  final color = switch (e) {
+    'docx' || 'doc' => const Color(0xFF4C7FD5),
+    'txt' => const Color(0xFF7A4CD5),
+    'jpg' || 'jpeg' || 'png' => const Color(0xFFC9A21B),
+    _ => const Color(0xFF6B7794),
+  };
+  return Container(
+    color: color,
+    alignment: Alignment.center,
+    child: Text(e.toUpperCase(), style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w800)),
+  );
 }

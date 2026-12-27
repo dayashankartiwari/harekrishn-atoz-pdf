@@ -1,0 +1,207 @@
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
+import 'package:material_ui/material_ui.dart';
+
+import '../design/n_widgets.dart';
+import '../design/tokens.dart';
+import '../l10n.dart';
+import '../pdf_builder.dart';
+import 'save_pdf_sheet.dart' show PdfQualityMode, SavePdfOptions;
+
+/// What the user chose on the Done page.
+class DoneChoice {
+  const DoneChoice({
+    required this.name,
+    required this.formats,
+    required this.smaller,
+    required this.lock,
+    required this.share,
+  });
+
+  final String name;
+  final Set<String> formats; // pdf, word, text, jpg
+  final bool smaller;
+  final bool lock;
+  final bool share;
+
+  bool get pdf => formats.contains('pdf');
+
+  /// The PDF settings Store.save needs.
+  SavePdfOptions toPdfOptions(bool runOcr) => SavePdfOptions(
+    name: name,
+    pageSize: PdfPageSizeMode.fit,
+    marginMode: PdfMarginMode.none,
+    quality: smaller ? PdfQualityMode.small : PdfQualityMode.recommended,
+    customMaxBytes: null,
+    password: '',
+    runOcr: runOcr,
+  );
+}
+
+/// The one Done page: name, every format as a tile, two options, Save and Share.
+Future<DoneChoice?> showDonePage(
+  BuildContext context, {
+  required String initialName,
+  required List<Uint8List> thumbs,
+}) {
+  return Navigator.push<DoneChoice>(
+    context,
+    MaterialPageRoute(builder: (_) => DonePage(initialName: initialName, thumbs: thumbs)),
+  );
+}
+
+class DonePage extends StatefulWidget {
+  const DonePage({super.key, required this.initialName, required this.thumbs});
+
+  final String initialName;
+  final List<Uint8List> thumbs;
+
+  @override
+  State<DonePage> createState() => _DonePageState();
+}
+
+class _DonePageState extends State<DonePage> {
+  late final TextEditingController _name = TextEditingController(
+    text: widget.initialName.replaceFirst(RegExp(r'\.pdf$', caseSensitive: false), ''),
+  );
+  final Set<String> _formats = {'pdf'};
+  bool _smaller = false;
+  bool _lock = false;
+
+  static const _tiles = <(String, String, String, NHue)>[
+    ('pdf', 'PDF', 'd2pdf', NHue.blue),
+    ('word', 'Word', 'i2doc', NHue.violet),
+    ('text', 'Text', 'p2doc', NHue.yellow),
+    ('jpg', 'JPG', 'p2img', NHue.pink),
+  ];
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  void _done({required bool share}) {
+    final name = _name.text.trim().isEmpty ? 'Scan' : _name.text.trim();
+    Navigator.pop(
+      context,
+      DoneChoice(name: name, formats: {..._formats}, smaller: _smaller, lock: _lock, share: share),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tk = AppTokens.of(context);
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        title: Text(t('doneTitle'), style: const TextStyle(fontWeight: FontWeight.w800)),
+      ),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+          children: [
+            TextField(
+              key: const Key('done_name'),
+              controller: _name,
+              decoration: InputDecoration(
+                filled: true,
+                fillColor: tk.panel,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 74,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: widget.thumbs.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 8),
+                itemBuilder: (_, i) => ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: Image.memory(widget.thumbs[i], width: 54, height: 74, fit: BoxFit.cover, cacheWidth: 120),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(t('saveAsOne'), style: TextStyle(fontSize: 12, letterSpacing: 1, color: tk.textSupporting)),
+            const SizedBox(height: 8),
+            GridView.count(
+              crossAxisCount: 3,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              mainAxisSpacing: 10,
+              crossAxisSpacing: 10,
+              childAspectRatio: 1.25,
+              children: [
+                for (final (key, label, sf, hue) in _tiles)
+                  GestureDetector(
+                    key: Key('done_fmt_$key'),
+                    onTap: () => setState(() {
+                      _formats
+                        ..clear()
+                        ..add(key);
+                    }),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: _formats.contains(key) ? tk.primary.withValues(alpha: .12) : tk.panel,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: _formats.contains(key) ? tk.primary : Colors.transparent, width: 2),
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          NIconTile(sf: sf, hue: hue, size: 34),
+                          const SizedBox(height: 6),
+                          Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            SwitchListTile(
+              key: const Key('done_smaller'),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+              tileColor: tk.panel,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              title: Text(t('docSmaller')),
+              value: _smaller,
+              onChanged: (v) => setState(() => _smaller = v),
+            ),
+            const SizedBox(height: 8),
+            SwitchListTile(
+              key: const Key('done_lock'),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+              tileColor: tk.panel,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              title: Text(_isIos ? t('lockPinFaceId') : t('lockPinFaceLock')),
+              value: _lock,
+              onChanged: (v) => setState(() => _lock = v),
+            ),
+            const SizedBox(height: 18),
+            FilledButton(
+              key: const Key('done_save'),
+              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52), shape: const StadiumBorder()),
+              onPressed: _formats.isEmpty ? null : () => _done(share: false),
+              child: Text(t('save')),
+            ),
+            const SizedBox(height: 10),
+            OutlinedButton(
+              key: const Key('done_share'),
+              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52), shape: const StadiumBorder()),
+              onPressed: _formats.isEmpty ? null : () => _done(share: true),
+              child: Text(t('shareBtn')),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+bool get _isIos => defaultTargetPlatform == TargetPlatform.iOS;
