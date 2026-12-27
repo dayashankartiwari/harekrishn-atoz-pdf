@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' show ImageFilter;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
@@ -242,11 +243,12 @@ class _SelectPagesScreenState extends State<SelectPagesScreen> {
             ),
           ),
           if (_busy) const LinearProgressIndicator(),
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-              child: Row(
+          _GlassBar(
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceAround,
                 children: [
                   _Act(Icons.ios_share_rounded, t('shareBtn'), _busy ? null : _share, 'pg_share'),
@@ -258,8 +260,31 @@ class _SelectPagesScreenState extends State<SelectPagesScreen> {
               ),
             ),
           ),
+          ),
         ],
       ),
+    );
+  }
+}
+
+/// Frosted-glass strip for the action bar. The blur is off when Reduced effects is on.
+class _GlassBar extends StatelessWidget {
+  const _GlassBar({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final tk = AppTokens.of(context);
+    final box = DecoratedBox(
+      decoration: BoxDecoration(
+        color: tk.raised.withValues(alpha: reducedEffects.value ? 0.95 : 0.6),
+        border: Border(top: BorderSide(color: tk.textSupporting.withValues(alpha: 0.25))),
+      ),
+      child: child,
+    );
+    return ClipRect(
+      child: reducedEffects.value ? box : BackdropFilter(filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18), child: box),
     );
   }
 }

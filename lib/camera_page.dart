@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 import 'dart:typed_data';
 import 'dart:io';
 import 'dart:math' as math;
@@ -914,16 +915,18 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
                     GestureDetector(
                       behavior: HitTestBehavior.opaque,
                       onTap: _toggleAutoCapture,
-                      child: SizedBox(
-                        height: 46,
-                        child: Row(mainAxisSize: MainAxisSize.min, children: [
-                          Text(
-                            _autoCapture ? t('modeAuto') : t('modeManual'),
-                            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: fg, shadows: shadows),
-                          ),
-                          const SizedBox(width: 6),
-                          Icon(Icons.swap_horiz_rounded, size: 20, color: fg, shadows: shadows),
-                        ]),
+                      child: _GlassChip(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            Text(
+                              _autoCapture ? t('modeAuto') : t('modeManual'),
+                              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: fg, shadows: shadows),
+                            ),
+                            const SizedBox(width: 6),
+                            Icon(Icons.swap_horiz_rounded, size: 20, color: fg, shadows: shadows),
+                          ]),
+                        ),
                       ),
                     ),
                     _FloatIcon(
@@ -944,6 +947,17 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
                       tooltip: t('gridLines'),
                       onTap: () => setState(() => _grid = !_grid),
                     ),
+                    if (_expectBack)
+                      const SizedBox(width: 46, height: 46)
+                    else
+                      _FloatIcon(
+                        key: const Key('cam_how'),
+                        icon: Icons.play_circle_outline_rounded,
+                        color: fg,
+                        shadows: shadows,
+                        tooltip: t('howItWorks'),
+                        onTap: _showHow,
+                      ),
                   ],
                 ),
               ),
@@ -967,24 +981,6 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
                   ),
                 ),
               ),
-              if (!_expectBack)
-                Positioned(
-                  top: pad.top + 100,
-                  right: 22,
-                  child: GestureDetector(
-                    key: const Key('cam_how'),
-                    onTap: _showHow,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      decoration: BoxDecoration(color: const Color(0xCC000000), borderRadius: BorderRadius.circular(20)),
-                      child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        const Icon(Icons.play_circle_fill, color: Colors.white, size: 20),
-                        const SizedBox(width: 6),
-                        Text(t('howItWorks'), style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w800)),
-                      ]),
-                    ),
-                  ),
-                ),
               if (_mode == CameraMode.count && !_expectBack && _liveDots.isNotEmpty)
                 Positioned(
                   top: pad.top + 100,
@@ -1478,8 +1474,35 @@ class _FloatIcon extends StatelessWidget {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
-        child: SizedBox(width: 46, height: 46, child: Icon(icon, size: 26, color: color, shadows: shadows)),
+        child: _GlassChip(circle: true, child: Icon(icon, size: 24, color: color, shadows: shadows)),
       ),
+    );
+  }
+}
+
+/// Frosted-glass chip behind the camera's top icons. Turns the blur off when Reduced effects is on.
+class _GlassChip extends StatelessWidget {
+  const _GlassChip({required this.child, this.circle = false});
+
+  final Widget child;
+  final bool circle;
+
+  @override
+  Widget build(BuildContext context) {
+    final box = Container(
+      width: circle ? 46 : null,
+      height: 46,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: const Color(0x2EFFFFFF),
+        borderRadius: BorderRadius.circular(23),
+        border: Border.all(color: const Color(0x73FFFFFF)),
+      ),
+      child: child,
+    );
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(23),
+      child: reducedEffects.value ? box : BackdropFilter(filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14), child: box),
     );
   }
 }
