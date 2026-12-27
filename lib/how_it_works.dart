@@ -11,7 +11,6 @@ import 'l10n.dart';
 String _clipName(CameraMode m, bool ar) => switch (m) {
   CameraMode.count => 'count',
   CameraMode.area => ar ? 'area_ar' : 'area_flat',
-  CameraMode.math => 'math',
   CameraMode.qr => 'qr',
   CameraMode.document => 'document',
   CameraMode.idCard => 'id_card',

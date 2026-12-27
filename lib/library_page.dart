@@ -19,7 +19,6 @@ import 'ink_page.dart';
 import 'l10n.dart';
 import 'lock.dart';
 import 'main.dart' show lastStartStoppedAt;
-import 'math_page.dart';
 import 'pdf_builder.dart';
 import 'pickers.dart';
 import 'qr_result.dart';
@@ -1487,11 +1486,6 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
           context,
           MaterialPageRoute(builder: (_) => const InkPage()),
         );
-      case 'solve_math':
-        await Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const MathPage()),
-        );
       case 'extract_text':
         final textDoc = await _pickDocument();
         if (textDoc == null || !mounted) return;
@@ -1884,10 +1878,6 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
         onOpenWriteHand: () {
           if (!embedded) Navigator.pop(context);
           _runTool(findToolById('write_hand')!);
-        },
-        onOpenSolveMath: () {
-          if (!embedded) Navigator.pop(context);
-          _runTool(findToolById('solve_math')!);
         },
       );
 

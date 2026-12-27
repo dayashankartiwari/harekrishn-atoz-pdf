@@ -51,11 +51,10 @@ class ToolIcon extends StatelessWidget {
     'add_watermark': Icons.branding_watermark_outlined,
     'watermark': Icons.branding_watermark_outlined,
     'remove_watermark': Icons.layers_clear_outlined,
-    // Text and maths
+    // Text
     'extract_text': Icons.text_snippet_outlined,
     'translate': Icons.translate_rounded,
     'rebuild_doc': Icons.dashboard_customize_outlined,
-    'solve_math': Icons.calculate_outlined,
     // Save as
     'pdf_to_images': Icons.image_outlined,
     'image_to_docx': Icons.feed_outlined,

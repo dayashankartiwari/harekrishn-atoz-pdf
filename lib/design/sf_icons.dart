@@ -33,7 +33,6 @@ const Map<String, String> _paths = {
   'unmask': '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
   'idc': '<rect x="3" y="5" width="18" height="14" rx="3.5"/><circle cx="9" cy="11" r="2"/><path d="M6.5 16c.6-1.6 4.4-1.6 5 0M14 10h4M14 14h3"/>',
   'qr': '<path d="M3 9V7a4 4 0 0 1 4-4h2M15 3h2a4 4 0 0 1 4 4v2M21 15v2a4 4 0 0 1-4 4h-2M9 21H7a4 4 0 0 1-4-4v-2"/><rect x="7.5" y="7.5" width="3" height="3" rx=".8"/><rect x="13.5" y="7.5" width="3" height="3" rx=".8"/><rect x="7.5" y="13.5" width="3" height="3" rx=".8"/><path d="M13.5 13.5h3v3"/>',
-  'math': '<rect x="4" y="3" width="16" height="18" rx="4"/><path d="M8 8h8M8 13h2M8 17h2M14 12.5v5M11.5 15h5"/>',
   'camera': 'M4 9a3 3 0 0 1 3-3h1.5l1-1.5h5l1 1.5H17a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3zM12 9.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z',
   'stamp': '<path d="M5 21h14M6 17h12v-2.5a3 3 0 0 0-3-3h-1V8a2 2 0 1 0-4 0v3.5H9a3 3 0 0 0-3 3z"/>',
   'tag': '<path d="M3 12V4.5A1.5 1.5 0 0 1 4.5 3H12l9 9-8 8z"/><circle cx="8" cy="8" r="1.2"/>',

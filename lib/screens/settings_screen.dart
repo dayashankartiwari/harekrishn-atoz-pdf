@@ -19,14 +19,12 @@ class SettingsScreen extends StatefulWidget {
     required this.bottomClearance,
     this.onEditQuickTools,
     this.onOpenWriteHand,
-    this.onOpenSolveMath,
   });
 
   final VoidCallback onNewFolder;
   final double bottomClearance;
   final VoidCallback? onEditQuickTools;
   final VoidCallback? onOpenWriteHand;
-  final VoidCallback? onOpenSolveMath;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -272,16 +270,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 title: t('writeByHandTitle'),
                 subtitle: t('writeByHandSub'),
                 onTap: widget.onOpenWriteHand,
-              ),
-            ],
-            if (widget.onOpenSolveMath != null) ...[
-              const _Divider(),
-              _Row(
-                sf: 'math',
-                hue: NHue.green,
-                title: t('math'),
-                subtitle: t('toolSubMath'),
-                onTap: widget.onOpenSolveMath,
               ),
             ],
           ]),
