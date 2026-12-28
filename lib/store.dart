@@ -3,11 +3,12 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/painting.dart' show FileImage, PaintingBinding;
-import 'package:flutter/foundation.dart' show ValueNotifier;
+import 'package:flutter/foundation.dart' show ValueNotifier, debugPrint, kDebugMode;
 import 'package:path_provider/path_provider.dart';
 
 import 'imaging.dart';
 import 'pdf_builder.dart';
+import 'security/safe_vault.dart';
 
 /// One saved document: a folder holding meta.json, doc.pdf and p0.jpg, p1.jpg...
 class ScanDoc {
@@ -709,11 +710,53 @@ class Store {
     revision.value++;
   }
 
+  /// Encrypts sensitive document files (`doc.pdf`, `p*.jpg`, `ocr.json`) inside
+  /// [dir] transactionally via OS-backed AES-256-GCM. Never deletes originals on
+  /// failure; returns the count of newly encrypted files.
+  static Future<int> encryptDocContents(Directory dir) async {
+    var count = 0;
+    if (!dir.existsSync()) return 0;
+    for (final entity in dir.listSync()) {
+      if (entity is! File) continue;
+      final name = entity.path.split('/').last;
+      if (name == 'meta.json' || name.endsWith('.tmp')) continue;
+      try {
+        if (await SafeVault.encryptFileAtomically(entity)) count++;
+      } catch (e) {
+        if (kDebugMode) debugPrint('[VAULT] skip encrypt $name: $e');
+      }
+    }
+    return count;
+  }
+
+  /// Restores encrypted document files inside [dir] back to plaintext after
+  /// explicit user authorization.
+  static Future<int> decryptDocContents(Directory dir) async {
+    var count = 0;
+    if (!dir.existsSync()) return 0;
+    for (final entity in dir.listSync()) {
+      if (entity is! File) continue;
+      final name = entity.path.split('/').last;
+      if (name == 'meta.json' || name.endsWith('.tmp')) continue;
+      try {
+        if (await SafeVault.decryptFileAtomically(entity)) count++;
+      } catch (e) {
+        if (kDebugMode) debugPrint('[VAULT] skip decrypt $name: $e');
+      }
+    }
+    return count;
+  }
+
   static Future<void> setLocked(ScanDoc d, bool locked) async {
     final meta = File('${d.dir.path}/meta.json');
     final m = jsonDecode(await meta.readAsString()) as Map<String, dynamic>;
     m['locked'] = locked;
     await meta.writeAsString(jsonEncode(m));
+    if (locked) {
+      await encryptDocContents(d.dir);
+    } else {
+      await decryptDocContents(d.dir);
+    }
     revision.value++;
   }
 
@@ -791,6 +834,11 @@ class Store {
     final target = Directory('${_folderDir(folder).path}/${d.id}');
     await target.parent.create(recursive: true);
     await d.dir.rename(target.path);
+    if (folder == safeFolder) {
+      await encryptDocContents(target);
+    } else if (d.folder == safeFolder && !d.locked) {
+      await decryptDocContents(target);
+    }
     revision.value++;
   }
 }

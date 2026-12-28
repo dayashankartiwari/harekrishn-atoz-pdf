@@ -1,4 +1,6 @@
+import CryptoKit
 import Flutter
+import Security
 import UserNotifications
 import UIKit
 import Vision
@@ -37,6 +39,79 @@ import Vision
       channel.setMethodCallHandler { [weak self] call, result in
         self?.handleVisionCall(call, result: result)
       }
+    }
+    if let vaultRegistrar = engineBridge.pluginRegistry.registrar(forPlugin: "ScanFamVault") {
+      let vaultChannel = FlutterMethodChannel(
+        name: "com.scanfam.vault",
+        binaryMessenger: vaultRegistrar.messenger()
+      )
+      vaultChannel.setMethodCallHandler { [weak self] call, result in
+        self?.handleVaultCall(call, result: result)
+      }
+    }
+  }
+
+  private let vaultService = "com.scanfam.vault"
+  private let vaultAccount = "safe_folder_aes256"
+
+  private func getOrCreateVaultKey() throws -> SymmetricKey {
+    let query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: vaultService,
+      kSecAttrAccount as String: vaultAccount,
+      kSecReturnData as String: true,
+      kSecMatchLimit as String: kSecMatchLimitOne,
+    ]
+    var item: CFTypeRef?
+    let status = SecItemCopyMatching(query as CFDictionary, &item)
+    if status == errSecSuccess, let data = item as? Data, data.count == 32 {
+      return SymmetricKey(data: data)
+    }
+    if status != errSecItemNotFound {
+      throw NSError(domain: vaultService, code: Int(status), userInfo: [NSLocalizedDescriptionKey: "Keychain read failed (\(status))"])
+    }
+    let key = SymmetricKey(size: .bits256)
+    let keyData = key.withUnsafeBytes { Data($0) }
+    let addQuery: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: vaultService,
+      kSecAttrAccount as String: vaultAccount,
+      kSecValueData as String: keyData,
+      kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+    ]
+    let addStatus = SecItemAdd(addQuery as CFDictionary, nil)
+    guard addStatus == errSecSuccess else {
+      throw NSError(domain: vaultService, code: Int(addStatus), userInfo: [NSLocalizedDescriptionKey: "Keychain write failed (\(addStatus))"])
+    }
+    return key
+  }
+
+  private func handleVaultCall(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    guard let args = call.arguments as? [String: Any],
+          let typedData = args["data"] as? FlutterStandardTypedData else {
+      result(FlutterError(code: "invalid_args", message: "Missing data bytes", details: nil))
+      return
+    }
+    let input = typedData.data
+    do {
+      let key = try getOrCreateVaultKey()
+      switch call.method {
+      case "encrypt":
+        let sealed = try AES.GCM.seal(input, using: key)
+        guard let combined = sealed.combined else {
+          result(FlutterError(code: "vault_error", message: "Combined representation unavailable", details: nil))
+          return
+        }
+        result(FlutterStandardTypedData(bytes: combined))
+      case "decrypt":
+        let box = try AES.GCM.SealedBox(combined: input)
+        let plain = try AES.GCM.open(box, using: key)
+        result(FlutterStandardTypedData(bytes: plain))
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    } catch {
+      result(FlutterError(code: "vault_error", message: error.localizedDescription, details: nil))
     }
   }
 

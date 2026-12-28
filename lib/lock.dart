@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'design/n_widgets.dart';
 import 'design/sf_icons.dart';
 import 'design/tokens.dart';
+import 'security/privacy_guard.dart';
 
 const _key = 'app_lock';
 final _auth = LocalAuthentication();
@@ -22,6 +23,7 @@ class LockGate extends StatefulWidget {
 
 class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
   late bool _locked = widget.prefs.getBool(_key) ?? false;
+  bool _shielded = false;
   bool _asking = false;
   String? _error;
 
@@ -29,23 +31,39 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    PrivacyGuard.setSecureScreen(_locked || (widget.prefs.getBool(_key) ?? false));
     if (_locked) WidgetsBinding.instance.addPostFrameCallback((_) => _unlock());
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    PrivacyGuard.setSecureScreen(false);
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
-    if (s == AppLifecycleState.paused &&
-        (widget.prefs.getBool(_key) ?? false) &&
-        !_asking) {
-      setState(() => _locked = true);
+    final lockOn = widget.prefs.getBool(_key) ?? false;
+    if (s == AppLifecycleState.inactive && lockOn && !_asking) {
+      if (!_shielded) setState(() => _shielded = true);
+      PrivacyGuard.setSecureScreen(true);
     }
-    if (s == AppLifecycleState.resumed && _locked) _unlock();
+    if (s == AppLifecycleState.paused && lockOn && !_asking) {
+      setState(() {
+        _locked = true;
+        _shielded = false;
+      });
+      PrivacyGuard.setSecureScreen(true);
+    }
+    if (s == AppLifecycleState.resumed) {
+      if (_shielded) setState(() => _shielded = false);
+      if (_locked) {
+        _unlock();
+      } else {
+        PrivacyGuard.setSecureScreen(false);
+      }
+    }
   }
 
   Future<void> _unlock() async {
@@ -60,6 +78,7 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
           _locked = !ok;
           _error = null;
         });
+        PrivacyGuard.setSecureScreen(!ok);
       }
     } on LocalAuthException catch (e) {
       if (mounted) setState(() => _error = e.code.name);
@@ -70,6 +89,9 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    if (_shielded && !_locked) {
+      return const ColoredBox(color: Color(0xFF0A1228));
+    }
     if (!_locked) return widget.child;
     final tk = AppTokens.of(context);
     return Scaffold(

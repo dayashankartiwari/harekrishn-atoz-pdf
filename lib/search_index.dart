@@ -25,7 +25,9 @@ class SearchIndex {
   /// Starts watching the store. Call once after [Store.init].
   static void start() {
     if (!isOcrBackendAvailable()) {
-      debugPrint('SearchIndex: skipping automatic background OCR (OCR backend unavailable)');
+      if (kDebugMode) {
+        debugPrint('SearchIndex: skipping automatic background OCR (OCR backend unavailable)');
+      }
       return;
     }
     Store.revision.addListener(_schedule);
@@ -40,6 +42,7 @@ class SearchIndex {
 
   static bool _needsIndex(ScanDoc d) {
     if (d.locked || _failed.contains(d.id)) return false;
+    if (d.dir.path.contains('/${Store.safeFolder}/')) return false;
     if (d.text.trim().isNotEmpty) return false;
     return !File('${d.dir.path}/ocr.json').existsSync();
   }
@@ -58,7 +61,9 @@ class SearchIndex {
           await _indexOne(d, script);
         } catch (e, s) {
           _failed.add(d.id);
-          debugPrint('Search index failed for ${d.id}: $e\n$s');
+          if (kDebugMode) {
+            debugPrint('Search index failed for ${d.id}: $e\n$s');
+          }
         }
         progress.value = (done: ++done, total: todo.length);
         await Future<void>.delayed(const Duration(milliseconds: 150));

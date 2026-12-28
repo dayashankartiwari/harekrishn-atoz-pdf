@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 import 'package:flutter/painting.dart' show Rect, decodeImageFromList;
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
@@ -134,10 +134,12 @@ Future<T> _withOcrLock<T>({
       OcrTelemetry.lastDurationMs = sw.elapsedMilliseconds;
       OcrTelemetry.lastSucceeded = ok;
       final backend = (Platform.isIOS && !isNativeOcrAvailable()) ? 'apple_vision' : 'mlkit';
-      debugPrint(
-        '[OCR] backend=$backend caller=$caller op=$operation script=${script.name} '
-        'count=${OcrTelemetry.invocationCount} ms=${sw.elapsedMilliseconds} ok=$ok',
-      );
+      if (kDebugMode) {
+        debugPrint(
+          '[OCR] backend=$backend caller=$caller op=$operation script=${script.name} '
+          'count=${OcrTelemetry.invocationCount} ms=${sw.elapsedMilliseconds} ok=$ok',
+        );
+      }
       completer.complete();
     }
   });

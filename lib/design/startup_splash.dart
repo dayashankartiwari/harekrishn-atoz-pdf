@@ -10,6 +10,8 @@ import '../onboarding.dart'
     show appTheme, freshLook, langKey, lookKey, themeKey;
 import '../pdf_builder.dart' show loadPdfDefaults;
 import '../search_index.dart';
+import '../security/safe_vault.dart';
+import '../security/temp_cleanup.dart';
 import '../store.dart';
 import 'printer_splash.dart';
 import 'tokens.dart';
@@ -92,6 +94,12 @@ class _StartupHostState extends State<StartupHost> {
       ]);
 
       SearchIndex.start();
+      if (!isTestEnv) {
+        unawaited(TempCleanup.cleanStaleTempFiles());
+        try {
+          SafeVault.recoverInterruptedMigration(Store.root);
+        } catch (_) {}
+      }
 
       final resolvedLang = prefs.getString(langKey);
       if (resolvedLang != null && langs.containsKey(resolvedLang)) {

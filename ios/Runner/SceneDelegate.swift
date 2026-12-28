@@ -34,6 +34,8 @@ enum ScanFamOpenInbox {
 }
 
 class SceneDelegate: FlutterSceneDelegate {
+  private var privacyOverlay: UIView?
+
   override func scene(_ scene: UIScene, willConnectTo session: UISceneSession,
                       options connectionOptions: UIScene.ConnectionOptions) {
     ScanFamOpenInbox.save(connectionOptions.urlContexts.map { $0.url })
@@ -43,5 +45,25 @@ class SceneDelegate: FlutterSceneDelegate {
   override func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
     ScanFamOpenInbox.save(URLContexts.map { $0.url })
     super.scene(scene, openURLContexts: URLContexts)
+  }
+
+  override func sceneWillResignActive(_ scene: UIScene) {
+    super.sceneWillResignActive(scene)
+    guard UserDefaults.standard.bool(forKey: "flutter.app_lock"),
+          privacyOverlay == nil,
+          let windowScene = scene as? UIWindowScene,
+          let window = windowScene.windows.first else { return }
+    let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemMaterial))
+    blur.frame = window.bounds
+    blur.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    blur.tag = 98765
+    window.addSubview(blur)
+    privacyOverlay = blur
+  }
+
+  override func sceneDidBecomeActive(_ scene: UIScene) {
+    super.sceneDidBecomeActive(scene)
+    privacyOverlay?.removeFromSuperview()
+    privacyOverlay = nil
   }
 }
