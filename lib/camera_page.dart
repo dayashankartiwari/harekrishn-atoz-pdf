@@ -109,6 +109,43 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   final Map<CameraMode, GlobalKey> _modeKeys = {for (final m in CameraMode.values) m: GlobalKey()};
 
   /// Keeps the picked mode in the middle of the mode bar, so the bar never jumps back to its start.
+  bool _modeDragging = false;
+
+  /// Scrolling the mode bar with a finger: when it stops, the mode in the centre becomes the selected mode.
+  /// All the way to the left or right picks the first or last mode.
+  bool _onModeScroll(ScrollNotification n) {
+    if (n is ScrollStartNotification && n.dragDetails != null) {
+      _modeDragging = true;
+    } else if (n is ScrollEndNotification && _modeDragging) {
+      _modeDragging = false;
+      final m = n.metrics;
+      CameraMode? pick;
+      if (m.pixels <= m.minScrollExtent + 1) {
+        pick = _shownModes.first;
+      } else if (m.pixels >= m.maxScrollExtent - 1) {
+        pick = _shownModes.last;
+      } else {
+        final box = n.context?.findRenderObject();
+        if (box is RenderBox) {
+          final mid = box.localToGlobal(box.size.center(Offset.zero)).dx;
+          var best = double.infinity;
+          for (final mode in _shownModes) {
+            final r = _modeKeys[mode]?.currentContext?.findRenderObject();
+            if (r is! RenderBox || !r.attached) continue;
+            final d = (r.localToGlobal(r.size.center(Offset.zero)).dx - mid)
+                .abs();
+            if (d < best) {
+              best = d;
+              pick = mode;
+            }
+          }
+        }
+      }
+      if (pick != null && pick != _mode) _setMode(pick);
+    }
+    return false;
+  }
+
   void _centerMode() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final ctx = _modeKeys[_mode]?.currentContext;
@@ -131,6 +168,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   DateTime _lastDetectAt = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _lastCaptureAt = DateTime.fromMillisecondsSinceEpoch(0);
   Quad? _liveQuad;
+  Rect? _sigBox; // Signature mode, Auto: the signature found in the live picture (fractions of the picture)
   Quad? _prevQuad;
   int _stableFrames = 0;
   bool _appActive = true;
@@ -146,6 +184,13 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   Timer? _countTimer;
   Uint8List? _lastPhoto;
   late final BarcodeScanner _barcodes = BarcodeScanner();
+
+  /// Area and Count stay in the code but are hidden from the mode bar for now (to be reworked later).
+  static const _hiddenModes = {CameraMode.area, CameraMode.count};
+  static final _shownModes = [
+    for (final m in CameraMode.values)
+      if (!_hiddenModes.contains(m)) m,
+  ];
 
   bool get _isQr => _mode == CameraMode.qr;
 
@@ -166,11 +211,18 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
 
   /// The newest picture in the Gallery (Photos on iPhone), shown on the button that opens it.
   /// Without access to the photos the button shows a plain gallery icon.
-  Future<void> _loadLastPhoto() async {
+  Future<void> _loadLastPhoto({bool ask = false}) async {
     try {
-      final perm = await PhotoManager.requestPermissionExtend();
+      // At start the phone is only asked what it already knows. The question to the user comes from a tap on the button.
+      var perm = await PhotoManager.getPermissionState(requestOption: const PermissionRequestOption());
+      if (!perm.hasAccess && ask) perm = await PhotoManager.requestPermissionExtend();
       if (!perm.hasAccess) return;
-      final albums = await PhotoManager.getAssetPathList(type: RequestType.image, onlyAll: true);
+      // Newest first, by creation date, so the button shows the latest picture and not the oldest one.
+      final albums = await PhotoManager.getAssetPathList(
+        type: RequestType.image,
+        onlyAll: true,
+        filterOption: FilterOptionGroup(orders: const [OrderOption()]),
+      );
       if (albums.isEmpty) return;
       final latest = await albums.first.getAssetListRange(start: 0, end: 1);
       if (latest.isEmpty) return;
@@ -179,6 +231,13 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     } catch (e) {
       debugPrint('[camera] last photo: $e');
     }
+  }
+
+  /// The gallery button: the first tap asks for access to the photos (if not asked before), then opens the picker.
+  Future<void> _openGallery() async {
+    await _loadLastPhoto(ask: true);
+    if (!mounted) return;
+    await _pickPhotosFallback();
   }
 
   /// Opens the camera. Only one start runs at a time, and a start that finishes after the app went to
@@ -230,10 +289,9 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
         back,
         _presets[_res],
         enableAudio: false,
-        // QR reading needs the raw frame format of each phone, photos stay JPEG.
-        imageFormatGroup: _isQr
-            ? (Platform.isAndroid ? ImageFormatGroup.nv21 : ImageFormatGroup.bgra8888)
-            : ImageFormatGroup.jpeg,
+        // The live pictures (QR, page and signature finding) need the raw frame format of each phone.
+        // Photos taken with the shutter are always JPEG.
+        imageFormatGroup: Platform.isAndroid ? ImageFormatGroup.nv21 : ImageFormatGroup.bgra8888,
       );
       await c.initialize();
       if (!mounted || !_appActive) {
@@ -322,7 +380,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   Future<void> _useSpecial(String path) async {
     final bytes = await File(path).readAsBytes();
     if (_mode == CameraMode.signature) {
-      final png = await signatureFromPhoto(bytes, 0x111111);
+      final png = await signatureFromPhoto(bytes, keepInkColour);
       if (!mounted) return;
       if (png == null) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('sigNoInk'))));
@@ -355,6 +413,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     setState(() {
       _mode = m;
       _liveQuad = null;
+      _sigBox = null;
       _stableFrames = 0;
       // QR codes are read at once as they appear; the other modes wait for the shutter.
       if (m == CameraMode.qr) _autoCapture = true;
@@ -440,7 +499,8 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       }
       if (widget.showModes && (_mode == CameraMode.signature || _mode == CameraMode.count || _mode == CameraMode.area)) {
         await _useSpecial(f.path);
-        if (mounted && _mode == CameraMode.count) _startStreamIfSupported(c);
+        if (mounted && (_mode == CameraMode.count || _autoCapture))
+          _startStreamIfSupported(c);
         if (mounted) setState(() => _busy = false);
         return;
       }
@@ -467,9 +527,9 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     }
   }
 
-  /// ID card: asks once about the back side, then waits for the back picture. A passport has one side.
+  /// ID card: asks once about the back side, then waits for the back picture. A passport works the same way with its address page.
   Future<void> _cardStep() async {
-    if (_mode == CameraMode.passport || _shots.length >= 2) {
+    if (_shots.length >= 2) {
       await _finish();
       return;
     }
@@ -478,6 +538,35 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     } else {
       await _finish();
     }
+  }
+
+  /// One side or both sides (ID card), Photo Page or Photo + Address (passport), in the row with the zoom and quality buttons.
+  Widget _sidesChoice() {
+    return _GlassPill(
+      blue: true,
+      radius: 19,
+      padding: const EdgeInsets.all(3),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        for (final both in [false, true])
+          GestureDetector(
+            key: Key(both ? 'cam_both_sides' : 'cam_one_side'),
+            behavior: HitTestBehavior.opaque,
+            onTap: () => setState(() => _bothSides = both),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+              decoration: BoxDecoration(
+                color: _bothSides == both ? const Color(0xBF78A0FF) : Colors.transparent,
+                borderRadius: BorderRadius.circular(16),
+                border: _bothSides == both ? Border.all(color: const Color(0xB3FFFFFF)) : null,
+              ),
+              child: Text(
+                _mode == CameraMode.passport ? (both ? t('passBothPages') : t('passOnePage')) : (both ? t('camBothSides') : t('camOneSide')),
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Colors.white),
+              ),
+            ),
+          ),
+      ]),
+    );
   }
 
   /// X and the Back button. With [CameraPage.onFinish] the camera closes and the photos are dropped, because
@@ -665,6 +754,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     _lastDetectAt = now;
     _streamBusy = true;
     try {
+      final bgra = frame.format.group == ImageFormatGroup.bgra8888;
       final plane = frame.planes.first;
       final step = math.max(1, math.max(frame.width, frame.height) ~/ 160);
       final dw = math.max(16, frame.width ~/ step);
@@ -675,10 +765,21 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       for (var y = 0; y < dh; y++) {
         final rowOff = (y * step) * stride;
         for (var x = 0; x < dw; x++) {
-          final idx = rowOff + (x * step);
-          final luma = idx < bytes.length ? bytes[idx] : 128;
+          final idx = rowOff + (x * step) * (bgra ? 4 : 1);
+          final luma = bgra
+              ? (idx + 2 < bytes.length
+                    ? ((bytes[idx] * 29 +
+                              bytes[idx + 1] * 150 +
+                              bytes[idx + 2] * 77) >>
+                          8)
+                    : 128)
+              : (idx < bytes.length ? bytes[idx] : 128);
           gray.setPixelRgb(x, y, luma, luma, luma);
         }
+      }
+      if (_mode == CameraMode.signature) {
+        _onSignatureFrame(gray);
+        return;
       }
       final q = detectDocument(gray);
       if (!mounted) return;
@@ -702,12 +803,54 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     }
   }
 
+  /// Signature mode in Auto: finds the signature in the live picture, shows a box on it, and captures when it is steady.
+  void _onSignatureFrame(img.Image gray) {
+    final found = findSignatureLive(gray);
+    if (!mounted) return;
+    Rect? box;
+    if (found != null) {
+      final (l, t0, r, b) = found;
+      final area = (r - l) * (b - t0);
+      // Too small is a speck, too big is the whole screen and not a signature.
+      if (area >= 0.015 && area <= 0.7) {
+        // The frame comes in the sensor's direction; turn the box to the upright picture.
+        final turn = _c?.description.sensorOrientation ?? 90;
+        box = switch (turn) {
+          90 => Rect.fromLTRB(1 - b, l, 1 - t0, r),
+          180 => Rect.fromLTRB(1 - r, 1 - b, 1 - l, 1 - t0),
+          270 => Rect.fromLTRB(t0, 1 - r, b, 1 - l),
+          _ => Rect.fromLTRB(l, t0, r, b),
+        };
+      }
+    }
+    final prev = _sigBox;
+    if (box != null &&
+        prev != null &&
+        (box.center - prev.center).distance < 0.06 &&
+        ((box.width - prev.width).abs() < 0.08)) {
+      _stableFrames++;
+    } else {
+      _stableFrames = box != null ? 1 : 0;
+    }
+    setState(() => _sigBox = box);
+    if (box == null) {
+      _cancelCount();
+    } else if (_stableFrames >= 2 &&
+        _count == null &&
+        DateTime.now().difference(_lastCaptureAt).inMilliseconds >= 1800) {
+      _startCount();
+    }
+  }
+
   /// Auto mode: the page is steady, so 3, 2, 1 shows in the shutter and the photo is taken at 0.
   void _startCount() {
     _countTimer?.cancel();
     setState(() => _count = 3);
     _countTimer = Timer.periodic(const Duration(seconds: 1), (tm) {
-      if (!mounted || !_autoCapture || _liveQuad == null || _busy) {
+      if (!mounted ||
+          !_autoCapture ||
+          (_liveQuad == null && _sigBox == null) ||
+          _busy) {
         _cancelCount();
         return;
       }
@@ -746,6 +889,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     setState(() {
       _autoCapture = next;
       _liveQuad = null;
+      _sigBox = null;
       _stableFrames = 0;
     });
     final c = _c;
@@ -921,7 +1065,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
                       onTap: _toggleFlash,
                     ),
                     _FloatIcon(
-                      icon: _grid ? Icons.grid_on_rounded : Icons.grid_4x4_rounded,
+                      icon: _grid ? Icons.grid_on_rounded : Icons.grid_off_rounded,
                       color: fg,
                       shadows: shadows,
                       tooltip: t('gridLines'),
@@ -947,15 +1091,13 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
                 right: 0,
                 child: IgnorePointer(
                   child: Center(
-                    child: Container(
+                    child: _GlassPill(
+                      blue: true,
+                      radius: 15,
                       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: cardMode && _mode == CameraMode.idCard ? const Color(0xFF2A55D6) : const Color(0x99000000),
-                        borderRadius: BorderRadius.circular(14),
-                      ),
                       child: Text(
                         _hint,
-                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Colors.white),
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Colors.white, shadows: [Shadow(color: Color(0x66000000), blurRadius: 4)]),
                       ),
                     ),
                   ),
@@ -1057,35 +1199,6 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
                     ),
                   ),
                 ),
-              if (cardMode && _mode == CameraMode.idCard && !_expectBack && _shots.isEmpty)
-                Positioned(
-                  bottom: pad.bottom + 250,
-                  left: 0,
-                  right: 0,
-                  child: Center(
-                    child: Container(
-                      padding: const EdgeInsets.all(3),
-                      decoration: BoxDecoration(color: const Color(0x66000000), borderRadius: BorderRadius.circular(18)),
-                      child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        for (final both in [false, true])
-                          GestureDetector(
-                            key: Key(both ? 'cam_both_sides' : 'cam_one_side'),
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () => setState(() => _bothSides = both),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-                              decoration: BoxDecoration(
-                                color: _bothSides == both ? const Color(0xFF6E96FF) : Colors.transparent,
-                                borderRadius: BorderRadius.circular(15),
-                              ),
-                              child: Text(both ? t('camBothSides') : t('camOneSide'),
-                                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Colors.white)),
-                            ),
-                          ),
-                      ]),
-                    ),
-                  ),
-                ),
               Positioned(
                 left: 0,
                 right: 0,
@@ -1093,46 +1206,28 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (_shots.isNotEmpty)
-                      SizedBox(
-                        height: 56,
-                        child: ListView(
-                          scrollDirection: Axis.horizontal,
-                          shrinkWrap: true,
-                          padding: const EdgeInsets.symmetric(horizontal: 20),
-                          children: [
-                            for (final (i, p) in _shots.indexed)
-                              Padding(
-                                key: Key('cam_shot_$i'),
-                                padding: const EdgeInsets.only(right: 6),
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(11),
-                                  child: Image.file(File(p), width: 44, height: 56, fit: BoxFit.cover, cacheWidth: 120),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    if (_shots.isNotEmpty) const SizedBox(height: 14),
                     if (widget.showModes) ...[
                       SizedBox(
                         height: 40,
-                        child: ListView(
-                          key: const PageStorageKey('cam_modes'),
-                          scrollDirection: Axis.horizontal,
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          children: [
-                            for (final m in CameraMode.values)
-                              _ModeLabel(
-                                key: _modeKeys[m],
-                                label: _modeLabel(m).toUpperCase(),
-                                selected: _mode == m,
-                                color: fg,
-                                accent: accent,
-                                shadows: shadows,
-                                onTap: () => _setMode(m),
-                              ),
-                          ],
+                        child: NotificationListener<ScrollNotification>(
+                          onNotification: _onModeScroll,
+                          child: ListView(
+                            key: const PageStorageKey('cam_modes'),
+                            scrollDirection: Axis.horizontal,
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            children: [
+                              for (final m in _shownModes)
+                                _ModeLabel(
+                                  key: _modeKeys[m],
+                                  label: _modeLabel(m).toUpperCase(),
+                                  selected: _mode == m,
+                                  color: fg,
+                                  accent: accent,
+                                  shadows: shadows,
+                                  onTap: () => _setMode(m),
+                                ),
+                            ],
+                          ),
                         ),
                       ),
                       const SizedBox(height: 8),
@@ -1144,14 +1239,14 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
                         children: [
                           GestureDetector(
                             onTap: _cycleZoom,
-                            child: Container(
+                            child: _GlassPill(
+                              radius: 18,
                               width: 36,
                               height: 36,
-                              alignment: Alignment.center,
-                              decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0x99000000)),
-                              child: Text(_zoomLabel(), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Colors.white)),
+                              child: Text(_zoomLabel(), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Colors.white, shadows: [Shadow(color: Color(0x66000000), blurRadius: 4)])),
                             ),
                           ),
+                          if (cardMode && !_expectBack && _shots.isEmpty) _sidesChoice(),
                           PopupMenuButton<int>(
                             tooltip: t('resolutionWord'),
                             initialValue: _res,
@@ -1161,15 +1256,12 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
                               PopupMenuItem(value: 1, child: Text(t('resMedium'))),
                               PopupMenuItem(value: 0, child: Text(t('resLow'))),
                             ],
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(color: fg, width: 1.2),
-                              ),
+                            child: _GlassPill(
+                              radius: 12,
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
                               child: Text(
                                 [t('resLow'), t('resMedium'), t('resHigh')][_res],
-                                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: fg, shadows: shadows),
+                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Colors.white, shadows: [Shadow(color: Color(0x66000000), blurRadius: 4)]),
                               ),
                             ),
                           ),
@@ -1185,7 +1277,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
                           Tooltip(
                             message: t('photos'),
                             child: GestureDetector(
-                              onTap: _pickPhotosFallback,
+                              onTap: _openGallery,
                               child: Container(
                                 width: 48,
                                 height: 48,
@@ -1239,13 +1331,51 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
                             onTap: () => unawaited(_finish()),
                             child: Tooltip(
                               message: t('done'),
-                              child: Container(
-                                width: 44,
-                                height: 44,
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: fg, width: 2)),
-                                child: Icon(Icons.check_rounded, color: fg, size: 24),
-                              ),
+                              child: _shots.isEmpty
+                                  ? Container(
+                                      width: 44,
+                                      height: 44,
+                                      alignment: Alignment.center,
+                                      decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: fg, width: 2)),
+                                      child: Icon(Icons.check_rounded, color: fg, size: 24),
+                                    )
+                                  : SizedBox(
+                                      width: 66,
+                                      height: 56,
+                                      child: Stack(
+                                        clipBehavior: Clip.none,
+                                        children: [
+                                          Positioned(
+                                            left: 0,
+                                            top: 2,
+                                            child: Container(
+                                              key: const Key('cam_shot_0'),
+                                              width: 46,
+                                              height: 48,
+                                              clipBehavior: Clip.antiAlias,
+                                              decoration: BoxDecoration(borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0xB3FFFFFF), width: 1.5)),
+                                              child: Image.file(File(_shots.last), fit: BoxFit.cover, cacheWidth: 120),
+                                            ),
+                                          ),
+                                          Positioned(
+                                            left: -7,
+                                            top: -4,
+                                            child: Container(
+                                              width: 22,
+                                              height: 22,
+                                              alignment: Alignment.center,
+                                              decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF3D6BFF)),
+                                              child: Text('${_shots.length}', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800)),
+                                            ),
+                                          ),
+                                          Positioned(
+                                            right: 0,
+                                            top: 16,
+                                            child: Icon(Icons.chevron_right_rounded, color: fg, size: 22),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
                             ),
                           ),
                         ],
@@ -1271,6 +1401,15 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
         CameraMode.area => null,
         CameraMode.qr => 1.0,
         CameraMode.document => null,
+      };
+
+  /// Every screen with a guide box frosts everything outside it. In Document Auto the box becomes the page outline once a
+  /// page is found, and the frost goes away so the page edges stay sharp. Area and Count are hidden.
+  bool get _frostsOutsideBox => switch (_mode) {
+        CameraMode.area || CameraMode.count => false,
+        CameraMode.signature => !_autoCapture,
+        CameraMode.document => _liveQuad == null,
+        _ => true,
       };
 
   Size _layerSize = Size.zero;
@@ -1323,9 +1462,15 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     return switch (_mode) {
       CameraMode.document => _liveQuad == null ? t('camHintDoc') : (_count != null ? t('camHold') : t('camFound')),
       CameraMode.idCard => _expectBack ? t('cardBack') : t('cardFront'),
-      CameraMode.passport => t('camHintPassport'),
+      CameraMode.passport =>
+        _expectBack ? t('passBackHint') : t('camHintPassport'),
       CameraMode.receipt => t('camHintReceipt'),
-      CameraMode.signature => t('camHintSignature'),
+      CameraMode.signature =>
+        !_autoCapture
+            ? t('camHintSignature')
+            : (_sigBox == null
+                  ? t('sigAim')
+                  : (_count != null ? t('camHold') : t('sigFound'))),
       CameraMode.count => t('camHintCount'),
       CameraMode.area => t('camHintArea'),
       CameraMode.qr => t('camHintQr'),
@@ -1375,11 +1520,15 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
                       ),
                     ),
                   ),
+                  if (_frostsOutsideBox && _boxRect() != null)
+                    IgnorePointer(child: _FrostOutside(hole: _boxRect()!, radius: _boxAspect == null ? 18 : 14, blur: !reducedEffects.value)),
                   if (_grid) const IgnorePointer(child: CustomPaint(painter: _GridPainter())),
                   IgnorePointer(
-                    child: _liveQuad != null
-                        ? CustomPaint(painter: _LiveQuadPainter(_liveQuad!, const Color(0xFF7CA3FF)))
-                        : _modeBox(pad),
+                    child: _mode == CameraMode.signature && _autoCapture
+                        ? (_sigBox != null ? CustomPaint(painter: _SigBoxPainter(_sigBox!)) : const SizedBox.shrink())
+                        : _liveQuad != null
+                            ? CustomPaint(painter: _LiveQuadPainter(_liveQuad!, const Color(0xFF7CA3FF)))
+                            : _modeBox(pad),
                   ),
                 ],
               ),
@@ -1459,6 +1608,37 @@ class _FloatIcon extends StatelessWidget {
 }
 
 /// Frosted-glass chip behind the camera's top icons. Turns the blur off when Reduced effects is on.
+/// The glass chip of Flash and Grid, for the hint line, the zoom and quality buttons: blur, light fill, thin white edge.
+class _GlassPill extends StatelessWidget {
+  const _GlassPill({required this.child, required this.radius, this.width, this.height, this.padding, this.blue = false});
+
+  final Widget child;
+  final double radius;
+  final double? width, height;
+  final EdgeInsetsGeometry? padding;
+  final bool blue;
+
+  @override
+  Widget build(BuildContext context) {
+    final box = Container(
+      width: width,
+      height: height,
+      padding: padding,
+      alignment: width != null || height != null ? Alignment.center : null,
+      decoration: BoxDecoration(
+        color: blue ? const Color(0x802A55D6) : const Color(0x2EFFFFFF),
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(color: blue ? const Color(0x99FFFFFF) : const Color(0x73FFFFFF)),
+      ),
+      child: child,
+    );
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: reducedEffects.value ? box : BackdropFilter(filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14), child: box),
+    );
+  }
+}
+
 class _GlassChip extends StatelessWidget {
   const _GlassChip({required this.child, this.circle = false});
 
@@ -1536,6 +1716,67 @@ class _ModeLabel extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Blur with a light blue tint everywhere outside the guide box. Without the blur (reduced effects) only the tint is drawn.
+class _FrostOutside extends StatelessWidget {
+  const _FrostOutside({required this.hole, required this.radius, required this.blur});
+
+  final Rect hole;
+  final double radius;
+  final bool blur;
+
+  @override
+  Widget build(BuildContext context) {
+    final tint = ColoredBox(color: Color(blur ? 0x382A55D6 : 0x662A55D6), child: const SizedBox.expand());
+    return ClipPath(
+      clipper: _OutsideClipper(hole, radius),
+      child: blur ? BackdropFilter(filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10), child: tint) : tint,
+    );
+  }
+}
+
+class _OutsideClipper extends CustomClipper<Path> {
+  const _OutsideClipper(this.hole, this.radius);
+
+  final Rect hole;
+  final double radius;
+
+  @override
+  Path getClip(Size size) => Path()
+    ..fillType = PathFillType.evenOdd
+    ..addRect(Offset.zero & size)
+    ..addRRect(RRect.fromRectAndRadius(hole, Radius.circular(radius)));
+
+  @override
+  bool shouldReclip(_OutsideClipper old) => old.hole != hole || old.radius != radius;
+}
+
+/// The green box on the signature found in Auto mode.
+class _SigBoxPainter extends CustomPainter {
+  const _SigBoxPainter(this.box);
+
+  final Rect box;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = Rect.fromLTRB(
+      box.left * size.width,
+      box.top * size.height,
+      box.right * size.width,
+      box.bottom * size.height,
+    ).inflate(6);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(r, const Radius.circular(8)),
+      Paint()
+        ..color = const Color(0xFF35D07F)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_SigBoxPainter old) => old.box != box;
 }
 
 class _LiveQuadPainter extends CustomPainter {

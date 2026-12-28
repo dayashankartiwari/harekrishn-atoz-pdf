@@ -147,9 +147,12 @@ ThemeData buildAppTheme(Brightness b) {
       labelStyle: const TextStyle(fontWeight: FontWeight.w800),
     ),
     popupMenuTheme: PopupMenuThemeData(
-      color: dark ? const Color(0xFF17203F) : const Color(0xFFFFFFFF),
+      color: dark ? const Color(0xF217203F) : const Color(0xF2FFFFFF),
       surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: tk.glassBorder),
+      ),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
@@ -209,18 +212,22 @@ ThemeData buildAppTheme(Brightness b) {
       ),
     ),
     dialogTheme: DialogThemeData(
-      backgroundColor: dark ? const Color(0xFF17203F) : const Color(0xFFFFFFFF),
+      backgroundColor: dark ? const Color(0xF217203F) : const Color(0xF2FFFFFF),
       surfaceTintColor: Colors.transparent,
       elevation: 8,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(28),
+        side: BorderSide(color: tk.glassBorder),
       ),
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
-      backgroundColor: tk.raised,
+      backgroundColor: dark ? const Color(0xF2141E3C) : const Color(0xF2FFFFFF),
       contentTextStyle: TextStyle(color: tk.textPrimary),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: tk.glassBorder),
+      ),
     ),
   );
 }

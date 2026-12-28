@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
@@ -11,10 +12,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:pdfrx/pdfrx.dart';
 
-import '../design/glass_surface.dart' show showGlassSheet;
+import '../design/glass_surface.dart' show GlassSurface, showGlassSheet;
 import '../design/n_sheet.dart';
 import '../design/n_widgets.dart' show NHue;
 import '../design/progress_sheet.dart';
+import '../design/tokens.dart' show AppTokens;
 import '../export_dialog.dart' show deliverFile, deliverFiles;
 import '../imaging.dart' show jpgToPng;
 import '../pdf_builder.dart' show OcrPage;
@@ -192,18 +194,30 @@ Future<Uint8List> _renderPageJpg(PdfDocument doc, int i, int maxSide) async {
   return compute(_bgraToJpg, (px, rw, rh));
 }
 
-/// Pictures on a text page: the page is drawn once with the text painted white, the areas that
-/// still hold ink are the pictures, and each is cut out as a JPEG.
+/// Pictures on a text page. The PDF itself says where each picture sits, so those boxes are used and each
+/// is cut from the drawn page. Only when the page has no picture objects (drawn shapes) the page is drawn
+/// once with the text painted white and the areas that still hold ink are taken as pictures.
 Future<List<PicRegion>> _pagePictures(PdfPage page, List<LineBox> pieces) async {
-  const side = 1100;
+  const side = 1600;
   final k = side / (page.width > page.height ? page.width : page.height);
   final w = (page.width * k).round().clamp(1, side), h = (page.height * k).round().clamp(1, side);
+  final objects = await page.loadImages();
+  final boxes = mergePictureBoxes([
+    for (final o in objects) [o.bounds.left, page.height - o.bounds.top, o.bounds.right, page.height - o.bounds.bottom],
+  ], page.width, page.height);
   final r = await page.render(fullWidth: w.toDouble(), fullHeight: h.toDouble(), backgroundColor: 0xFFFFFFFF);
   if (r == null) return const [];
   final px = Uint8List.fromList(r.pixels);
   final rw = r.width, rh = r.height;
   r.dispose();
   final sx = rw / page.width, sy = rh / page.height;
+  if (boxes.isNotEmpty) {
+    final px4 = [
+      for (final b in boxes) [(b[0] * sx).floor(), (b[1] * sy).floor(), (b[2] * sx).ceil(), (b[3] * sy).ceil()],
+    ];
+    final crops = await compute(_cropBoxes, (px, rw, rh, px4));
+    return [for (final c in crops) PicRegion(c.$1 / sx, c.$2 / sy, c.$3 / sx, c.$4 / sy, c.$5)];
+  }
   final text = [
     for (final p in pieces) [(p.left * sx - 3).floor(), (p.top * sy - 3).floor(), (p.right * sx + 3).ceil(), (p.bottom * sy + 3).ceil()],
   ];
@@ -211,6 +225,18 @@ Future<List<PicRegion>> _pagePictures(PdfPage page, List<LineBox> pieces) async 
   return [
     for (final c in crops) PicRegion(c.$1 / sx, c.$2 / sy, c.$3 / sx, c.$4 / sy, c.$5),
   ];
+}
+
+List<(int, int, int, int, Uint8List)> _cropBoxes((Uint8List, int, int, List<List<int>>) a) {
+  final (px, w, h, boxes) = a;
+  final full = img.Image.fromBytes(width: w, height: h, bytes: px.buffer, order: img.ChannelOrder.bgra, numChannels: 4);
+  final out = <(int, int, int, int, Uint8List)>[];
+  for (final b in boxes) {
+    final x0 = b[0].clamp(0, w - 1), y0 = b[1].clamp(0, h - 1), x1 = b[2].clamp(x0 + 1, w), y1 = b[3].clamp(y0 + 1, h);
+    final crop = img.copyCrop(full, x: x0, y: y0, width: x1 - x0, height: y1 - y0);
+    out.add((x0, y0, x1, y1, Uint8List.fromList(img.encodeJpg(crop, quality: 88))));
+  }
+  return out;
 }
 
 List<(int, int, int, int, Uint8List)> _cutPictures((Uint8List, int, int, List<List<int>>) a) {
@@ -326,6 +352,14 @@ Future<void> convertPdfToDocx(
 ) async {
   final src = await pickPdf();
   if (src == null || !context.mounted) return;
+  var looksSame = false;
+  if (await _hasPictureOnlyPages(src.$1)) {
+    if (!context.mounted) return;
+    final choice = await _askPictureOnly(context);
+    if (choice == null || !context.mounted) return;
+    looksSame = choice;
+  }
+  if (!context.mounted) return;
   final file = await _withProgress<File>(context, t('pdfToDocsTitle'), (job) async {
     await pdfrxFlutterInitialize();
     final doc = await PdfDocument.openData(src.$1);
@@ -351,7 +385,11 @@ Future<void> convertPdfToDocx(
           final jpg = await _renderPageJpg(doc, i, 2000);
           script ??= await loadOcrScript();
           final ocr = await recognizePages([jpg], script, caller: 'pdfToDocx');
-          if (ocr.isNotEmpty) blocks.addAll(await _ocrToBlocksRich(ocr.first, i > 0, jpg));
+          if (looksSame) {
+            blocks.addAll(_lookSamePage(page.width, page.height, jpg, ocr.isEmpty ? null : ocr.first, i > 0));
+          } else if (ocr.isNotEmpty) {
+            blocks.addAll(await _ocrToBlocksRich(ocr.first, i > 0, jpg));
+          }
         }
       }
     } finally {
@@ -364,6 +402,78 @@ Future<void> convertPdfToDocx(
   });
   if (file == null || !context.mounted) return;
   await deliverFile(context, file);
+}
+
+/// True when at least one page of the PDF has no text of its own (a scan or a picture).
+Future<bool> _hasPictureOnlyPages(Uint8List bytes) async {
+  await pdfrxFlutterInitialize();
+  final doc = await PdfDocument.openData(bytes);
+  try {
+    for (final page in doc.pages) {
+      final pt = await page.loadStructuredText();
+      if (pt.fullText.trim().length < 12) return true;
+    }
+    return false;
+  } finally {
+    await doc.dispose();
+  }
+}
+
+/// The choice for picture-only pages: true is Looks The Same, false is Editable Text, null is Cancel.
+Future<bool?> _askPictureOnly(BuildContext context) => showGlassSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) {
+        final tk = AppTokens.of(ctx);
+        Widget option(String title, String sub, bool value, {bool recommended = false}) => Padding(
+              padding: const EdgeInsets.fromLTRB(20, 5, 20, 5),
+              child: GlassSurface(
+                radius: 20,
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                borderColor: recommended ? tk.primary : null,
+                fillColor: recommended ? tk.primary.withValues(alpha: 0.14) : null,
+                onTap: () => Navigator.pop(ctx, value),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [
+                    Expanded(child: Text(title, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: tk.textPrimary))),
+                    if (recommended)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                        decoration: BoxDecoration(color: tk.primary, borderRadius: BorderRadius.circular(10)),
+                        child: Text(t('pdfRecommended'), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: tk.onPrimary)),
+                      ),
+                  ]),
+                  const SizedBox(height: 4),
+                  Text(sub, style: TextStyle(fontSize: 13, color: tk.textSupporting)),
+                ]),
+              ),
+            );
+        return SafeArea(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            NSheetTitle(t('pdfPicTitle'), subtitle: t('pdfPicSub')),
+            const SizedBox(height: 6),
+            option(t('pdfLooksSame'), t('pdfLooksSameSub'), true, recommended: true),
+            option(t('pdfEditable'), t('pdfEditableSub'), false),
+            TextButton(onPressed: () => Navigator.pop(ctx), child: Text(t('cancel'))),
+          ]),
+        );
+      },
+    );
+
+/// A page that is only a picture keeps its look: the page picture fills the Word page, and the words read from
+/// it sit above as a tiny white line, so search, select and copy still find them.
+List<DBlock> _lookSamePage(double pageW, double pageH, Uint8List jpg, OcrPage? ocr, bool pageBreak) {
+  const maxW = 487.0, maxH = 700.0;
+  final k = math.min(maxW / pageW, maxH / pageH);
+  final words = ocr == null ? '' : ocr.lines.map((l) => l.$1).join(' ').trim();
+  return [
+    DPara(
+      [DRun(words.isEmpty ? ' ' : words, size: 1, color: 0xFFFFFF)],
+      spaceAfter: 0,
+      pageBreakBefore: pageBreak,
+    ),
+    DImage(jpg, pageW * k, pageH * k, align: DAlign.center),
+  ];
 }
 
 /// Image to Docs: pictures (or a scanned document) become a Word file with the words as text.

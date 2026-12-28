@@ -17,6 +17,7 @@ class LineBox {
 List<LineBox> mergeIntoLines(List<LineBox> pieces) {
   final out = <LineBox>[];
   LineBox? cur;
+  var curEndsSpace = false;
   for (final p in pieces) {
     if (p.text.trim().isEmpty) continue;
     if (cur != null) {
@@ -24,7 +25,9 @@ List<LineBox> mergeIntoLines(List<LineBox> pieces) {
       final sameRow = mid > cur.top && mid < cur.bottom;
       if (sameRow && p.left >= cur.right - cur.height * 0.3) {
         final gap = p.left - cur.right;
-        cur.text = cur.text + (gap > cur.height * 0.15 || cur.text.endsWith(' ') ? ' ' : '') + p.text.trim();
+        final space = gap > cur.height * 0.15 || curEndsSpace || p.text.startsWith(RegExp(r'\s'));
+        cur.text = cur.text + (space ? ' ' : '') + p.text.trim();
+        curEndsSpace = RegExp(r'\s$').hasMatch(p.text);
         cur.right = math.max(cur.right, p.right);
         cur.top = math.min(cur.top, p.top);
         cur.bottom = math.max(cur.bottom, p.bottom);
@@ -33,6 +36,7 @@ List<LineBox> mergeIntoLines(List<LineBox> pieces) {
       out.add(cur);
     }
     cur = LineBox(p.text.trim(), p.left, p.top, p.right, p.bottom);
+    curEndsSpace = RegExp(r'\s$').hasMatch(p.text);
   }
   if (cur != null) out.add(cur);
   return out;

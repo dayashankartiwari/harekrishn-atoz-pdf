@@ -13,6 +13,8 @@
 	<string>Unlock the app with Face ID</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Take photos to put in a PDF</string>
+	<key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key>
+	<true/>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Choose photos to put in a PDF</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
