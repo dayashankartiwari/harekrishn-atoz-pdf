@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'design/glass_surface.dart';
 import 'l10n.dart';
 
 enum TextBoxBorder { none, thin, dashed, thick }
@@ -247,13 +248,9 @@ class TextBoxResult {
 
 /// The Add text sheet. [editing] shows the Copy, Delete, Front and Back buttons of a box already on the page.
 Future<TextBoxResult?> showTextBoxEditor(BuildContext context, {TextBoxSpec? initial, bool editing = false, bool document = false}) {
-  return showModalBottomSheet<TextBoxResult>(
+  return showGlassSheet<TextBoxResult>(
     context: context,
     isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: Theme.of(context).colorScheme.surface.withValues(alpha: 1),
-    barrierColor: Colors.black54,
-    showDragHandle: true,
     builder: (_) => _TextBoxEditor(initial: initial ?? const TextBoxSpec(), editing: editing, document: document),
   );
 }

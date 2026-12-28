@@ -12,7 +12,7 @@ import '../store.dart';
 
 enum FilesSort { date, name, size }
 
-enum FilesScope { all, scans, pdfs, signed, favourites, folder }
+enum FilesScope { all, scans, pdfs, word, text, pictures, signed, favourites, folder }
 
 class FilesScreen extends StatefulWidget {
   const FilesScreen({
@@ -76,9 +76,15 @@ class _FilesScreenState extends State<FilesScreen> {
         case FilesScope.favourites:
           list = list.where((d) => d.favourite && !d.locked);
         case FilesScope.scans:
-          list = list.where((d) => !d.isPdfBacked);
+          list = list.where((d) => !d.isPdfBacked && !d.isFile);
         case FilesScope.pdfs:
-          list = list.where((d) => d.isPdfBacked);
+          list = list.where((d) => !d.isFile);
+        case FilesScope.word:
+          list = list.where((d) => d.isFile && const ['docx', 'doc'].contains((d.ext ?? '').toLowerCase()));
+        case FilesScope.text:
+          list = list.where((d) => d.isFile && (d.ext ?? '').toLowerCase() == 'txt');
+        case FilesScope.pictures:
+          list = list.where((d) => d.isFile && const ['jpg', 'jpeg', 'png'].contains((d.ext ?? '').toLowerCase()));
         case FilesScope.signed:
           list = list.where((d) => d.tags.any((t) => t.toLowerCase() == 'signed'));
         case FilesScope.all || FilesScope.folder:
@@ -360,6 +366,9 @@ class _FilesScreenState extends State<FilesScreen> {
                     chip(t('allScans'), atRoot && _scope == FilesScope.all, () => pick(FilesScope.all)),
                     chip(t('filterScans'), atRoot && _scope == FilesScope.scans, () => pick(FilesScope.scans)),
                     chip(t('filterPdfs'), atRoot && _scope == FilesScope.pdfs, () => pick(FilesScope.pdfs)),
+                    chip(t('filterWord'), atRoot && _scope == FilesScope.word, () => pick(FilesScope.word)),
+                    chip(t('filterText'), atRoot && _scope == FilesScope.text, () => pick(FilesScope.text)),
+                    chip(t('filterPictures'), atRoot && _scope == FilesScope.pictures, () => pick(FilesScope.pictures)),
                     chip(t('filterSigned'), atRoot && _scope == FilesScope.signed, () => pick(FilesScope.signed)),
                     chip(t('favourites'), atRoot && _scope == FilesScope.favourites, () => pick(FilesScope.favourites),
                         sf: 'star'),

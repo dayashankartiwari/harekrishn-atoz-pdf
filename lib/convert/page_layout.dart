@@ -14,6 +14,33 @@ class PicRegion {
   final Uint8List bytes;
 }
 
+/// Joins picture boxes that touch or overlap (a screenshot stored as several tiles is one picture).
+/// Boxes are [left, top, right, bottom] in page points. Boxes smaller than [minSide] are dropped,
+/// and so is a box that covers most of the page (a background, not a picture).
+List<List<double>> mergePictureBoxes(List<List<double>> boxes, double pageW, double pageH, {double minSide = 20, double gap = 2}) {
+  var cur = [for (final b in boxes) [...b]];
+  var changed = true;
+  while (changed) {
+    changed = false;
+    outer:
+    for (var i = 0; i < cur.length; i++) {
+      for (var j = i + 1; j < cur.length; j++) {
+        final a = cur[i], b = cur[j];
+        if (a[0] <= b[2] + gap && b[0] <= a[2] + gap && a[1] <= b[3] + gap && b[1] <= a[3] + gap) {
+          cur[i] = [math.min(a[0], b[0]), math.min(a[1], b[1]), math.max(a[2], b[2]), math.max(a[3], b[3])];
+          cur.removeAt(j);
+          changed = true;
+          break outer;
+        }
+      }
+    }
+  }
+  return [
+    for (final b in cur)
+      if (b[2] - b[0] >= minSide && b[3] - b[1] >= minSide && (b[2] - b[0]) * (b[3] - b[1]) < pageW * pageH * 0.85) b,
+  ];
+}
+
 class _Cell {
   _Cell(this.text, this.left, this.right);
 
@@ -130,6 +157,9 @@ _Found? _asTable(List<_Row> run) {
   if (fit < total * 0.85) return null;
   final firstCol = [for (final r in run) if (r.cells.isNotEmpty && (r.cells.first.left - keep.first).abs() <= tol) r.cells.first.text];
   if (firstCol.isNotEmpty && firstCol.every((t) => _listLead.hasMatch(t))) return null;
+  // Columns of running text are not a table: their cells hold whole sentences.
+  final words = [for (final r in run) for (final c in r.cells) c.text.trim().split(RegExp(r'\s+')).length];
+  if (words.reduce((x, y) => x + y) / words.length >= 5) return null;
   final multi = run.where((r) => r.cells.length >= 2).length;
   if (multi < run.length * 0.7) return null;
 
@@ -161,8 +191,9 @@ _Found? _asTable(List<_Row> run) {
 /// in top-to-bottom order. Pieces and pictures are in page points with a top-left origin.
 List<DBlock> layoutPage(List<LineBox> pieces, double pageWidth, List<PicRegion> pics, {bool firstBreak = false}) {
   bool inside(LineBox p, double l, double t, double r, double b) {
+    const m = 2.0; // text that lies on a picture, even a little past its edge, belongs to the picture
     final cx = (p.left + p.right) / 2, cy = (p.top + p.bottom) / 2;
-    return cx >= l && cx <= r && cy >= t && cy <= b;
+    return cx >= l - m && cx <= r + m && cy >= t - m && cy <= b + m;
   }
 
   var rest = [
@@ -175,10 +206,21 @@ List<DBlock> layoutPage(List<LineBox> pieces, double pageWidth, List<PicRegion> 
       if (!tables.any((t) => (p.top + p.bottom) / 2 >= t.top - 0.5 && (p.top + p.bottom) / 2 <= t.bottom + 0.5)) p,
   ];
 
-  final items = <(double, DBlock)>[
-    for (final t in tables) (t.top, t.table),
-    for (final q in pics) (q.top, DImage(q.bytes, q.right - q.left, q.bottom - q.top)),
-  ]..sort((a, b) => a.$1.compareTo(b.$1));
+  // Every piece of the page gets a place: which band (separated by wide items), which column, and its height.
+  final entries = <_Entry>[
+    for (final p in rest) _Entry(p.left, p.right, (p.top + p.bottom) / 2, text: p),
+    for (final t in tables) _Entry(null, null, t.top, block: t.table),
+    for (final q in pics) _Entry(q.left, q.right, q.top, block: DImage(q.bytes, q.right - q.left, q.bottom - q.top), bottom: q.bottom),
+  ];
+  // A table is as wide as the page text, so it separates bands like a heading does.
+  final textLeft = pieces.isEmpty ? 0.0 : pieces.map((x) => x.left).reduce(math.min);
+  for (final t in tables) {
+    final e = entries.firstWhere((e) => identical(e.block, t.table));
+    e.left = textLeft;
+    e.right = pageWidth - textLeft;
+    e.bottom = t.bottom;
+  }
+  _orderColumns(entries, pageWidth);
 
   final out = <DBlock>[];
   var first = firstBreak;
@@ -188,23 +230,74 @@ List<DBlock> layoutPage(List<LineBox> pieces, double pageWidth, List<PicRegion> 
     first = false;
   }
 
-  rest.sort((a, b) {
-    final c = ((a.top + a.bottom) / 2).compareTo((b.top + b.bottom) / 2);
-    return c != 0 ? c : a.left.compareTo(b.left);
-  });
-  var at = 0;
-  for (final (top, block) in items) {
-    final before = <LineBox>[];
-    while (at < rest.length && (rest[at].top + rest[at].bottom) / 2 < top) {
-      before.add(rest[at++]);
+  var run = <LineBox>[];
+  for (final e in entries) {
+    if (e.text != null) {
+      run.add(e.text!);
+      continue;
     }
-    text(before);
+    text(run);
+    run = [];
     if (first && out.isEmpty) out.add(DPageBreak());
     first = false;
-    out.add(block);
+    out.add(e.block!);
   }
-  text(rest.sublist(at));
+  text(run);
   return out;
+}
+
+class _Entry {
+  _Entry(this.left, this.right, this.y, {this.text, this.block, this.bottom});
+
+  double? left, right;
+  final double y;
+  double? bottom;
+  final LineBox? text;
+  final DBlock? block;
+  int major = 0, col = 0;
+}
+
+/// Sorts [entries] in reading order. A page with columns of text (a clear empty strip running down
+/// the page with text on both sides) is read column by column; items as wide as the page split it into bands.
+void _orderColumns(List<_Entry> entries, double pageWidth) {
+  int byY(_Entry a, _Entry b) => a.y.compareTo(b.y) != 0 ? a.y.compareTo(b.y) : (a.left ?? 0).compareTo(b.left ?? 0);
+  final texts = entries.where((e) => e.text != null).toList();
+  if (texts.length >= 8) {
+    final lo = texts.map((e) => e.left!).reduce(math.min), hi = texts.map((e) => e.right!).reduce(math.max);
+    final span = hi - lo;
+    final wide = {for (final e in entries) if (e.left != null && e.right! - e.left! > span * 0.6) e};
+    final narrow = [for (final e in entries) if (e.left != null && !wide.contains(e)) e]..sort((a, b) => a.left!.compareTo(b.left!));
+    // Gaps in the union of the narrow items' horizontal ranges.
+    final gutters = <double>[];
+    var reach = narrow.isEmpty ? 0.0 : narrow.first.right!;
+    for (final e in narrow.skip(1)) {
+      if (e.left! - reach >= 12) {
+        final l = narrow.where((n) => n.right! <= reach + 0.01).length;
+        final r = narrow.where((n) => n.left! >= e.left! - 0.01).length;
+        if (l >= 3 && r >= 3) gutters.add((reach + e.left!) / 2);
+      }
+      reach = math.max(reach, e.right!);
+    }
+    if (gutters.isNotEmpty) {
+      final wideSorted = wide.toList()..sort(byY);
+      for (final e in entries) {
+        if (e.left == null) continue;
+        if (wide.contains(e)) {
+          e.major = 2 * (wideSorted.indexOf(e)) + 1;
+        } else {
+          final band = wideSorted.where((w) => (w.bottom ?? w.y + 1) <= e.y).length;
+          e.major = 2 * band;
+          e.col = gutters.where((g) => (e.left! + e.right!) / 2 > g).length;
+        }
+      }
+    }
+  }
+  entries.sort((a, b) {
+    var c = a.major.compareTo(b.major);
+    if (c != 0) return c;
+    c = a.col.compareTo(b.col);
+    return c != 0 ? c : byY(a, b);
+  });
 }
 
 /// Finds picture areas in a rendered page. [bgra] is the page with the text already painted white.
