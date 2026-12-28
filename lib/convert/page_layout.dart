@@ -18,7 +18,11 @@ class PicRegion {
 /// Boxes are [left, top, right, bottom] in page points. Boxes smaller than [minSide] are dropped,
 /// and so is a box that covers most of the page (a background, not a picture).
 List<List<double>> mergePictureBoxes(List<List<double>> boxes, double pageW, double pageH, {double minSide = 20, double gap = 2}) {
-  var cur = [for (final b in boxes) [...b]];
+  // A box that covers most of the page is a background. Drop it first, or it would swallow every picture on top of it.
+  var cur = [
+    for (final b in boxes)
+      if ((b[2] - b[0]) * (b[3] - b[1]) < pageW * pageH * 0.85) [...b],
+  ];
   var changed = true;
   while (changed) {
     changed = false;
